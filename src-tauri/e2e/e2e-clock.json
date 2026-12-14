@@ -1,0 +1,6 @@
+{
+  "identifier": "e2e-clock",
+  "description": "Test-only clock control, added at runtime by builds with the e2e-clock feature.",
+  "windows": ["main"],
+  "permissions": ["allow-e2e-advance-clock"]
+}

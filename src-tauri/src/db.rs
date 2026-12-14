@@ -1,0 +1,71 @@
+use rusqlite::Connection;
+
+const MIGRATIONS: &[&str] = &[r#"
+CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE tasks (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 120),
+  estimate INTEGER CHECK (estimate IS NULL OR estimate BETWEEN 1 AND 4),
+  created_at INTEGER NOT NULL,
+  done_at INTEGER,
+  deleted INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE sessions (
+  id TEXT PRIMARY KEY,
+  device_id TEXT NOT NULL,
+  category TEXT NOT NULL DEFAULT 'General',
+  started_at INTEGER NOT NULL,
+  ended_at INTEGER,
+  outcome TEXT NOT NULL CHECK (outcome IN ('running','partial','completed')),
+  credited_at INTEGER,
+  credit_day TEXT,
+  CHECK ((outcome = 'completed') = (credited_at IS NOT NULL))
+);
+CREATE TABLE segments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  session_id TEXT NOT NULL REFERENCES sessions(id),
+  task_id TEXT REFERENCES tasks(id),
+  start INTEGER NOT NULL,
+  end INTEGER NOT NULL,
+  CHECK (end >= start)
+);
+CREATE INDEX segments_session ON segments(session_id);
+CREATE INDEX segments_task ON segments(task_id);
+CREATE TABLE gaps (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL UNIQUE REFERENCES sessions(id),
+  start INTEGER NOT NULL,
+  end INTEGER,
+  extra_min INTEGER NOT NULL DEFAULT 0 CHECK (extra_min >= 0)
+);
+CREATE TABLE breaks (
+  id TEXT PRIMARY KEY,
+  device_id TEXT NOT NULL,
+  after_session_id TEXT REFERENCES sessions(id),
+  started_at INTEGER NOT NULL,
+  deadline INTEGER NOT NULL,
+  ended_at INTEGER
+);
+CREATE TABLE notifications (
+  key TEXT PRIMARY KEY,
+  attempted_at INTEGER NOT NULL,
+  result TEXT NOT NULL
+);
+CREATE TABLE runtime (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  phase_json TEXT NOT NULL,
+  heartbeat_at INTEGER
+);
+"#];
+
+pub fn migrate(conn: &mut Connection) -> rusqlite::Result<()> {
+    conn.pragma_update(None, "foreign_keys", "ON")?;
+    let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    for (i, sql) in MIGRATIONS.iter().enumerate().skip(version as usize) {
+        let tx = conn.transaction()?;
+        tx.execute_batch(sql)?;
+        tx.pragma_update(None, "user_version", (i + 1) as i64)?;
+        tx.commit()?;
+    }
+    Ok(())
+}

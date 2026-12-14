@@ -1,0 +1,22 @@
+[[set]]
+identifier = "timer-commands"
+description = "Commands the main window uses to drive the timer and the Today ledger."
+permissions = [
+  "allow-get-snapshot",
+  "allow-start-focus",
+  "allow-pause",
+  "allow-resume",
+  "allow-finish",
+  "allow-start-break",
+  "allow-set-extra-focus",
+  "allow-resolve-gap",
+  "allow-task-create",
+  "allow-task-set-done",
+  "allow-request-quit",
+  "allow-confirm-quit",
+  "allow-hide-window",
+  "allow-auth-state",
+  "allow-auth-start",
+  "allow-auth-cancel",
+  "allow-auth-sign-out",
+]
