@@ -83,3 +83,14 @@ export async function screenshot(s: Session): Promise<Uint8Array> {
 }
 
 export const KEY = { Escape: "\uE00C", Space: " ", Enter: "\uE007", Tab: "\uE004" };
+
+export const windowHandles = (s: Session) =>
+  call<string[]>(s.base, "GET", sp(s, "/window/handles"));
+
+export const currentWindow = (s: Session) => call<string>(s.base, "GET", sp(s, "/window"));
+
+export const switchTo = (s: Session, handle: string) =>
+  call(s.base, "POST", sp(s, "/window"), { handle });
+
+export const setWindowSize = (s: Session, width: number, height: number) =>
+  call(s.base, "POST", sp(s, "/window/rect"), { width, height });

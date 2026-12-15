@@ -5,7 +5,10 @@
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Subprocess } from "bun";
-import type { AuthView, Snapshot } from "../src/lib/types";
+import type { AuthView, Snapshot, SyncView } from "../src/lib/types";
+import { createHandler } from "../sync-service/server";
+import { SyncStore } from "../sync-service/store";
+import { clerkVerifier } from "../sync-service/verify";
 import { startFakeClerk } from "./fake-clerk";
 import * as wd from "./webdriver";
 
@@ -72,6 +75,26 @@ async function waitFor(what: string, fn: () => Promise<boolean>, timeout = 8000)
   throw new Error(`timed out waiting for ${what}`);
 }
 
+/** WebKitWebDriver can briefly return empty element text right after a view switch. */
+async function waitForText(css: string, expected: string, timeout = 3000) {
+  const end = Date.now() + timeout;
+  let text = "";
+  let error = "";
+  let polls = 0;
+  while (true) {
+    polls += 1;
+    try {
+      text = await wd.text(s, css);
+      error = "";
+      if (text.includes(expected)) return { text, polls, error };
+    } catch (e) {
+      error = String(e);
+    }
+    if (Date.now() >= end) return { text, polls, error };
+    await sleep(100);
+  }
+}
+
 const snap = () =>
   wd.execAsync<Snapshot>(
     s,
@@ -97,6 +120,12 @@ const authState = () =>
   wd.execAsync<AuthView>(
     s,
     "const done = arguments[arguments.length - 1]; window.__TAURI_INTERNALS__.invoke('auth_state').then(done, (e) => done({ error: e }));",
+  );
+
+const syncState = () =>
+  wd.execAsync<SyncView>(
+    s,
+    "const done = arguments[arguments.length - 1]; window.__TAURI_INTERNALS__.invoke('sync_state').then(done, (e) => done({ error: e }));",
   );
 
 /** Opens the account panel; retries when a closing panel or a re-render swallowed the click. */
@@ -173,10 +202,16 @@ try {
   await wd.keys(s, "t");
   await waitFor("today visible", () => visible(".today:not([data-hidden])"));
   check("T switches to Today, deadline unchanged", (await snap()).deadlineMs === deadline);
+  const expectedEnd = endsScene.split(" · ")[0] as string;
+  const todaySub = await waitForText(".sub", expectedEnd);
+  const todayMatches =
+    /^ends \d{2}:\d{2}$/.test(expectedEnd) && todaySub.text.includes(expectedEnd);
   check(
     "Today shows the same end time",
-    (await wd.text(s, ".sub")).includes(endsScene.split(" · ")[0] as string),
-    endsScene,
+    todayMatches,
+    todayMatches
+      ? endsScene
+      : `expected ${JSON.stringify(expectedEnd)} in Today .sub; last text ${JSON.stringify(todaySub.text)} after ${todaySub.polls} poll(s)${todaySub.error ? `; last error ${JSON.stringify(todaySub.error)}` : ""}`,
   );
 
   // Add mid-run from Today.
@@ -534,6 +569,291 @@ try {
     ((await authState()).message ?? "").includes("may stay active on the server"),
     (await authState()).message ?? "",
   );
+
+  // Sync (NAU-27): the real sync service on this computer, checking tokens with the fake Clerk.
+  const SYNC_PORT = 4556;
+  const store = new SyncStore();
+  const handler = createHandler(
+    store,
+    clerkVerifier({ apiUrl: clerk.apiUrl, secretKey: clerk.secret }),
+  );
+  let service: ReturnType<typeof Bun.serve> | null = null;
+  const serviceUp = () => {
+    service = Bun.serve({ port: SYNC_PORT, hostname: "127.0.0.1", fetch: handler });
+  };
+  const serviceDown = () => {
+    service?.stop(true);
+    service = null;
+  };
+  serviceUp();
+  const syncUrl = `http://127.0.0.1:${SYNC_PORT}`;
+  /** Another computer signed in to the same account, talking to the service directly. */
+  const otherComputer = (sub: string, email: string) => {
+    const token = clerk.mint({ sub, email }).access_token;
+    const auth = { authorization: `Bearer ${token}` };
+    return {
+      async titles() {
+        const out: { title: string; deleted: boolean }[] = [];
+        let after = 0;
+        for (;;) {
+          const page = (await (
+            await fetch(`${syncUrl}/v1/changes?after=${after}`, { headers: auth })
+          ).json()) as {
+            records: { kind: string; fields: Record<string, { v: unknown }> }[];
+            cursor: number;
+            more: boolean;
+          };
+          for (const r of page.records)
+            if (r.kind === "task")
+              out.push({
+                title: String(r.fields.title?.v),
+                deleted: r.fields.deleted?.v === true,
+              });
+          after = page.cursor;
+          if (!page.more) break;
+        }
+        return out.map((t) => t.title).sort();
+      },
+      async sessions() {
+        const page = (await (
+          await fetch(`${syncUrl}/v1/changes?after=0&limit=500`, { headers: auth })
+        ).json()) as { records: { kind: string }[] };
+        return page.records.filter((r) => r.kind === "session").length;
+      },
+      async addTask(title: string) {
+        const hlc = `${String(Date.now()).padStart(13, "0")}-0000-windows-pc`;
+        const id = crypto.randomUUID();
+        const res = await fetch(`${syncUrl}/v1/push`, {
+          method: "POST",
+          headers: { ...auth, "content-type": "application/json" },
+          body: JSON.stringify({
+            deviceId: "windows-pc",
+            ops: [
+              {
+                opId: crypto.randomUUID(),
+                kind: "task",
+                id,
+                fields: {
+                  title: { v: title, hlc },
+                  created_at: { v: Date.now(), hlc },
+                  deleted: { v: false, hlc },
+                  done_at: { v: null, hlc },
+                  estimate: { v: null, hlc },
+                },
+              },
+            ],
+          }),
+        });
+        return res.ok;
+      },
+    };
+  };
+  const syncedNow = async () => {
+    await wd.click(s, ".panel .sync-now-link").catch(() => undefined);
+    await waitFor(
+      "synced",
+      async () => {
+        const v = await syncState();
+        return v.state === "synced" && v.pending === 0;
+      },
+      15000,
+    );
+  };
+
+  extraEnv = {
+    WORK_TIME_CLERK_ISSUER: clerk.issuer,
+    WORK_TIME_CLERK_CLIENT_ID: "client_e2e",
+    WORK_TIME_E2E_FAKE_BROWSER: "1",
+    WORK_TIME_SYNC_URL: syncUrl,
+  };
+  await kill();
+  offsetMs += 5_000;
+  await launch();
+  check(
+    "signed out, sync stays off and makes no requests",
+    (await syncState()).state === "off",
+    (await syncState()).state,
+  );
+  clerk.user = { sub: "user_ana", email: "ana@example.com" };
+  await openAccount();
+  await wd.click(s, ".panel .btn.solid");
+  await waitFor("ana signed in", async () => (await authState()).status === "signedIn", 15000);
+  await waitFor("merge offer", async () => (await syncState()).mergeOffer !== null, 10000);
+  await waitFor("merge prompt shown", () => visible(".panel .merge"));
+  check(
+    "first sign-in asks before moving signed-out work into the account (P13)",
+    (await wd.text(s, ".panel .merge")).includes("from before you signed in") &&
+      JSON.stringify(await titles()) === JSON.stringify(["Ana's second task"]),
+    await wd.text(s, ".panel .merge"),
+  );
+  await shot("30-sync-merge-offer");
+  await wd.click(s, ".panel .merge-move");
+  const merged = [...localTitles, "Ana's second task"].sort();
+  await waitFor("merged", async () => JSON.stringify(await titles()) === JSON.stringify(merged));
+  check("Move brings the signed-out to-dos into the account", true);
+  await syncedNow();
+  const win = otherComputer("user_ana", "ana@example.com");
+  check(
+    "the account's to-dos and finished focus reach the service once",
+    JSON.stringify(await win.titles()) === JSON.stringify(merged) && (await win.sessions()) > 0,
+    `${await win.titles()} / ${await win.sessions()} sessions`,
+  );
+  await waitFor("panel synced label", async () =>
+    (await wd.text(s, ".panel .sync-line")).includes("Synced"),
+  );
+  await shot("31-sync-synced");
+
+  check("another computer's new to-do is accepted", await win.addTask("From Windows"));
+  await syncedNow();
+  await waitFor("pulled", async () => (await titles()).includes("From Windows"), 10000);
+  await wd.keys(s, wd.KEY.Escape);
+  const fromWindows = await taskIdByTitle("From Windows");
+  await waitFor("row shown", () => visible(row(fromWindows)));
+  check("a to-do added on the other computer shows in Today after sync", true);
+  await shot("32-sync-pulled-from-other-computer");
+
+  // Offline: work queues, the panel says so, and reconnecting uploads it once.
+  serviceDown();
+  await addTask("Written offline");
+  await openAccount();
+  await wd.click(s, ".panel .sync-now-link");
+  await waitFor("offline", async () => (await syncState()).state === "offline", 20000);
+  await waitFor("offline label", async () =>
+    (await wd.text(s, ".panel .sync-line")).includes("Offline · 1 pending"),
+  );
+  check(
+    "offline shows the pending count and keeps the to-do",
+    (await titles()).includes("Written offline"),
+  );
+  await shot("33-sync-offline-pending");
+  serviceUp();
+  await syncedNow();
+  const afterReconnect = await win.titles();
+  check(
+    "reconnecting uploads the offline to-do exactly once",
+    afterReconnect.filter((t) => t === "Written offline").length === 1,
+    afterReconnect.join(","),
+  );
+
+  // Sign-out with unsynced work warns first and keeps that work for the next sign-in.
+  serviceDown();
+  await wd.keys(s, wd.KEY.Escape);
+  await addTask("Not synced yet");
+  await openAccount();
+  await wd.click(s, ".panel .sync-now-link");
+  await waitFor("offline again", async () => (await syncState()).pending > 0, 20000);
+  const warned = async () => (await wd.text(s, ".panel")).includes("1 change not yet synced");
+  await waitFor("pending warning", async () => {
+    if (!(await warned())) await wd.click(s, ".panel .sign-out").catch(() => undefined);
+    await sleep(300);
+    return warned();
+  });
+  check("sign-out with unsynced work warns with Sync now / Sign out anyway", true);
+  await shot("34-sync-signout-pending");
+  await wd.click(s, ".panel .sign-out-anyway");
+  await waitFor("ana signed out", async () => (await authState()).status === "signedOut");
+  check(
+    "after moving, the signed-out profile no longer holds the moved to-dos",
+    (await titles()).length === 0,
+    (await titles()).join(","),
+  );
+
+  // Account B on the same computer sees nothing of A's.
+  serviceUp();
+  clerk.user = { sub: "user_ben", email: "ben@example.com" };
+  await wd.click(s, ".panel .btn.solid");
+  await waitFor("ben signed in", async () => (await authState()).status === "signedIn", 15000);
+  await syncedNow();
+  check(
+    "account B starts empty: none of A's to-dos or sessions",
+    (await titles()).length === 0 &&
+      (await snap()).today.pomodoros === 0 &&
+      (await syncState()).mergeOffer === null,
+    (await titles()).join(","),
+  );
+  await shot("35-sync-account-b-empty");
+  await wd.keys(s, wd.KEY.Escape);
+  await addTask("Ben's task");
+  await openAccount();
+  await syncedNow();
+  const ben = otherComputer("user_ben", "ben@example.com");
+  check(
+    "A's unsynced work never uploads under B",
+    JSON.stringify(await ben.titles()) === JSON.stringify(["Ben's task"]),
+    (await ben.titles()).join(","),
+  );
+  await wd.click(s, ".panel .sign-out");
+  await waitFor("ben signed out", async () => (await authState()).status === "signedOut");
+
+  clerk.user = { sub: "user_ana", email: "ana@example.com" };
+  await wd.click(s, ".panel .btn.solid");
+  await waitFor("ana back", async () => (await authState()).status === "signedIn", 15000);
+  await syncedNow();
+  const anaAll = [...merged, "From Windows", "Not synced yet", "Written offline"].sort();
+  check(
+    "back on A, the kept unsynced change uploads to A only",
+    JSON.stringify(await titles()) === JSON.stringify(anaAll) &&
+      (await win.titles()).includes("Not synced yet") &&
+      !(await ben.titles()).includes("Not synced yet"),
+    (await titles()).join(","),
+  );
+  await shot("36-sync-account-a-back");
+
+  // A delete confirmation never outlives the panel: closing it and adding offline work in
+  // between can't leave a stale "everything is synced" promise on screen.
+  await wd.click(s, ".panel .panel-link:not(.sync-now-link)");
+  await waitFor("delete warning shown", () => visible(".panel .btn.danger"));
+  await wd.keys(s, wd.KEY.Escape);
+  await waitFor("panel closed", async () => !(await visible('[data-slot="popover-content"]')));
+  serviceDown();
+  await addTask("Offline before delete");
+  await openAccount();
+  check(
+    "reopening the panel after an offline edit shows no stale delete confirmation",
+    !(await visible(".panel .btn.danger")),
+  );
+  await wd.click(s, ".panel .panel-link:not(.sync-now-link)");
+  await waitFor("unsynced delete warning", async () =>
+    (await wd.text(s, ".panel")).includes("1 change from this computer hasn't synced"),
+  );
+  check("the delete warning counts the new unsynced change", true);
+  await shot("37a-sync-delete-warns-unsynced");
+  await wd.click(s, ".panel .btn.quiet");
+  serviceUp();
+  await syncedNow();
+  anaAll.push("Offline before delete");
+  anaAll.sort();
+
+  // Deleting this computer's copy, then signing in again, restores A from the service.
+  const effort = async () =>
+    JSON.stringify(
+      (await snap()).tasks.map((t) => [t.title, t.pomodoros, t.focusMs, t.partialMs]).sort(),
+    );
+  const effortBefore = await effort();
+  await wd.click(s, ".panel .panel-link:not(.sync-now-link)");
+  await waitFor("delete warning", async () =>
+    (await wd.text(s, ".panel")).includes("Everything here is synced"),
+  );
+  await shot("37-sync-delete-confirm");
+  await wd.click(s, ".panel .btn.danger");
+  await waitFor("deleted", async () => (await authState()).status === "signedOut");
+  await wd.click(s, ".panel .btn.solid");
+  await waitFor("ana restored", async () => (await authState()).status === "signedIn", 15000);
+  await waitFor(
+    "restored from sync",
+    async () => JSON.stringify(await titles()) === JSON.stringify(anaAll),
+    20000,
+  );
+  check("signing back in restores A's to-dos from the sync service", true);
+  const effortAfter = await effort();
+  check(
+    "restored Pomodoros and focus minutes, extra focus included, match exactly",
+    effortAfter === effortBefore,
+    effortAfter,
+  );
+  await wd.keys(s, wd.KEY.Escape);
+  await shot("38-sync-restored-today");
+  serviceDown();
   clerk.stop();
 } catch (e) {
   check("flow completed", false, e instanceof Error ? e.message : e);

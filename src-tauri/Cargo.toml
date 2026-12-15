@@ -33,6 +33,12 @@ keyring = { version = "3", features = ["apple-native", "windows-native", "linux-
 tauri-plugin-opener = "2"
 tiny_http = { version = "0.12", optional = true }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+mac-notification-sys = "0.6"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+tauri-winrt-notification = "0.8"
+
 [features]
 # Test-only clock control for real-flow E2E runs. Never enabled in release builds.
 e2e-clock = []

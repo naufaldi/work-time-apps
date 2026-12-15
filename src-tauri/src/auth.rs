@@ -34,6 +34,8 @@ pub enum AuthError {
     Storage(String),
     #[error("{0}")]
     Busy(String),
+    #[error("Your sign-in ended. Sign in again to keep syncing.")]
+    SessionEnded,
 }
 
 /// Public identifiers only. The Clerk secret key never belongs in this app.
@@ -53,7 +55,7 @@ fn is_loopback(url: &Url) -> bool {
 
 /// Provider URLs must be https. Plain http to this computer is allowed only in debug builds,
 /// for the local fake provider used by tests; release builds always require https.
-fn secure_url(url: &Url) -> bool {
+pub(crate) fn secure_url(url: &Url) -> bool {
     url.scheme() == "https"
         || (cfg!(debug_assertions) && url.scheme() == "http" && is_loopback(url))
 }
@@ -293,7 +295,7 @@ pub fn parse_callback(
     get("code").map(|c| Ok(Callback::Code(c)))
 }
 
-fn respond(stream: &mut TcpStream, status: &str, body: &str) {
+pub(crate) fn respond(stream: &mut TcpStream, status: &str, body: &str) {
     let page = format!(
         "<!doctype html><meta charset=utf-8><title>Work Time</title><body style=\"font:16px system-ui;margin:15vh auto;max-width:28rem;text-align:center;color:#17171c;background:#f6f2e9\"><h1 style=\"font-size:22px\">{body}</h1><p>You can close this tab and return to Work Time.</p></body>"
     );
@@ -309,7 +311,7 @@ const CALLBACK_READ_LIMIT: Duration = Duration::from_secs(3);
 
 /// Reads the first request line with a byte cap and one deadline for the whole read,
 /// so a slow or silent connection can't hold the sign-in past a cancel or timeout.
-fn read_request_line(stream: &mut TcpStream) -> Option<String> {
+pub(crate) fn read_request_line(stream: &mut TcpStream) -> Option<String> {
     stream.set_nonblocking(false).ok()?;
     let end = Instant::now() + CALLBACK_READ_LIMIT;
     let mut buf = Vec::new();
@@ -525,6 +527,50 @@ pub fn exchange(
         expires_at: res.expires_in.map(|s| now_ms + s * 1000),
     };
     Ok((tokens, account))
+}
+
+#[derive(Deserialize)]
+struct RefreshResponse {
+    access_token: String,
+    refresh_token: Option<String>,
+    expires_in: Option<i64>,
+}
+
+/// Renews the access token with the refresh token, which Clerk rotates on every use (TRD §6.3).
+/// `invalid_grant` (revoked, reused or removed) ends the session; anything else is transient.
+pub fn refresh(
+    cfg: &AuthConfig,
+    disc: &Discovery,
+    refresh_token: &str,
+    now_ms: i64,
+) -> Result<Tokens, AuthError> {
+    let res = agent().post(&disc.token_endpoint).send_form(&[
+        ("grant_type", "refresh_token"),
+        ("refresh_token", refresh_token),
+        ("client_id", &cfg.client_id),
+    ]);
+    let res: RefreshResponse = match res {
+        Ok(r) => r
+            .into_json()
+            .map_err(|e| AuthError::Network(e.to_string()))?,
+        Err(ureq::Error::Status(code, r)) if (400..500).contains(&code) => {
+            let body: serde_json::Value = r.into_json().unwrap_or_default();
+            return Err(match body.get("error").and_then(|e| e.as_str()) {
+                Some("invalid_grant") | Some("invalid_client") | Some("unauthorized_client") => {
+                    AuthError::SessionEnded
+                }
+                _ => AuthError::Network(format!("HTTP {code}")),
+            });
+        }
+        Err(e) => return Err(http_err(e)),
+    };
+    Ok(Tokens {
+        access_token: res.access_token,
+        refresh_token: res
+            .refresh_token
+            .or_else(|| Some(refresh_token.to_string())),
+        expires_at: res.expires_in.map(|s| now_ms + s * 1000),
+    })
 }
 
 /// Best effort: revokes the refresh token at Clerk. Failure only changes the message shown.

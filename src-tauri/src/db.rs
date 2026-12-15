@@ -1,6 +1,7 @@
 use rusqlite::Connection;
 
-const MIGRATIONS: &[&str] = &[r#"
+const MIGRATIONS: &[&str] = &[
+    r#"
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE tasks (
   id TEXT PRIMARY KEY,
@@ -56,7 +57,24 @@ CREATE TABLE runtime (
   phase_json TEXT NOT NULL,
   heartbeat_at INTEGER
 );
-"#];
+"#,
+    crate::sync::store::SCHEMA,
+    r#"
+CREATE TABLE water (
+  id TEXT PRIMARY KEY,
+  at INTEGER NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('drank','skip','nudge')),
+  break_id TEXT,
+  answer TEXT CHECK (answer IS NULL OR answer IN ('drank','skip')),
+  answered_at INTEGER,
+  CHECK ((kind = 'nudge') = (break_id IS NOT NULL)),
+  CHECK (kind = 'nudge' OR answer IS NULL)
+);
+CREATE INDEX water_kind_at ON water(kind, at);
+"#,
+    crate::sync::store::WATER_SCHEMA,
+    crate::sync::store::EDIT_SCHEMA,
+];
 
 pub fn migrate(conn: &mut Connection) -> rusqlite::Result<()> {
     conn.pragma_update(None, "foreign_keys", "ON")?;

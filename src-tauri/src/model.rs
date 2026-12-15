@@ -6,6 +6,8 @@ pub const REMIND_AFTER_MS: i64 = 5 * 60 * 1000;
 pub const GAP_THRESHOLD_MS: i64 = 60 * 1000;
 pub const HEARTBEAT_EVERY_MS: i64 = 15 * 1000;
 pub const TITLE_MAX: usize = 120;
+pub const CATEGORY_MAX: usize = 40;
+pub const DEFAULT_CATEGORY: &str = "General";
 
 /// The one representable timer state (TRD §3.1). Persisted as JSON in `runtime`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -126,10 +128,78 @@ pub struct DayStats {
     pub partial_ms: i64,
 }
 
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryDay {
+    pub day: String,
+    pub focus_ms: i64,
+}
+
+/// One finished focus session or break, with the time it counts toward one local day.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryEntry {
+    pub id: String,
+    /// `focus` or `break`.
+    pub kind: &'static str,
+    pub start_ms: i64,
+    pub end_ms: i64,
+    /// Counted time on this day: segments clipped to the day, plus extra focus on its gap day.
+    pub counted_ms: i64,
+    pub category: String,
+    /// `completed` or `partial` for a focus; `None` for a break.
+    pub outcome: Option<&'static str>,
+    /// The to-do the session's credit and minutes belong to (US-120).
+    pub task_id: Option<String>,
+    pub task_title: Option<String>,
+    pub extra_min: i64,
+    /// The session's Outside-cycle gap when it starts on this day (US-110).
+    pub gap_id: Option<String>,
+    /// Whole minutes that gap allows, once it has ended; `None` while it is still open.
+    pub max_extra_min: Option<i64>,
+    pub this_device: bool,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CategoryTotal {
+    pub name: String,
+    /// `focus` or `break`.
+    pub kind: &'static str,
+    pub ms: i64,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DayHistory {
+    pub day: String,
+    pub focus_ms: i64,
+    pub break_ms: i64,
+    pub partial_ms: i64,
+    pub pomodoros: i64,
+    /// Focus categories with time, largest first, then the Break row.
+    pub categories: Vec<CategoryTotal>,
+    pub entries: Vec<HistoryEntry>,
+}
+
+/// History for the Mon–Sun week holding the selected day (US-119).
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryWeek {
+    /// The profile the data was read from (same value as \`Snapshot::profile\`).
+    pub profile: String,
+    pub week_start: String,
+    pub today: String,
+    pub days: Vec<HistoryDay>,
+    pub selected: DayHistory,
+}
+
 /// What the renderer draws. It never advances the timer itself (TRD §3.2).
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
+    /// The open profile's folder name; History data is shown only for the same profile.
+    pub profile: String,
     pub phase: &'static str,
     pub now_ms: i64,
     pub session_id: Option<String>,
@@ -144,8 +214,13 @@ pub struct Snapshot {
     pub break_deadline_ms: Option<i64>,
     pub away_ms: Option<i64>,
     pub gap_edit: Option<GapEdit>,
+    /// Categories already used in this profile, most used first (P15 suggestions).
+    pub categories: Vec<String>,
+    /// Category of the session the timer is on (focus, away or Outside cycle); `None` otherwise.
+    pub session_category: Option<String>,
     pub today: DayStats,
     pub tasks: Vec<TaskView>,
+    pub water: crate::water::WaterView,
 }
 
 #[derive(Debug, thiserror::Error, Serialize, PartialEq, Eq)]

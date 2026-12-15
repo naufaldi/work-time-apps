@@ -111,6 +111,7 @@ pub fn finish_sign_out(
         remove_file(&saved_path(base))?;
     }
     store.delete(account_id).map_err(|e| e.to_string())?;
+    crate::calendar::store::clear(&account_profile(base, account_id))?;
     if delete_data {
         remove_dir(&account_profile(base, account_id))?;
     }
@@ -245,6 +246,15 @@ impl Session {
         }
     }
 
+    /// The profile folder the timer engine has open: the account's while one is held,
+    /// otherwise this computer's signed-out profile.
+    pub fn active_profile_dir(&self) -> PathBuf {
+        match self.inner.lock().ok().and_then(|i| i.account.clone()) {
+            Some(a) => account_profile(&self.base, &a.id),
+            None => local_profile(&self.base),
+        }
+    }
+
     fn set(&self, f: impl FnOnce(&mut Inner)) {
         if let Ok(mut i) = self.inner.lock() {
             f(&mut i);
@@ -356,6 +366,72 @@ impl Session {
         Ok(())
     }
 
+    /// The signed-in account and the generation it belongs to, for background sync.
+    pub fn sync_target(&self) -> Option<(u64, Account)> {
+        let i = self.inner.lock().ok()?;
+        if i.status != Status::SignedIn {
+            return None;
+        }
+        let account = i.account.clone()?;
+        Some((self.generation.load(Ordering::SeqCst), account))
+    }
+
+    /// Runs `f` with the account this computer holds (signed in or needing sign-in), under the
+    /// transition lock so its profile can't be removed meanwhile.
+    pub fn with_held_account<T>(&self, f: impl FnOnce(&Account) -> T) -> Option<T> {
+        let _t = self.transition.lock().ok()?;
+        let account = self.inner.lock().ok()?.account.clone()?;
+        Some(f(&account))
+    }
+
+    pub fn base(&self) -> &Path {
+        &self.base
+    }
+
+    pub fn auth_config(&self) -> Result<AuthConfig, AuthError> {
+        self.config.clone()
+    }
+
+    pub fn save_tokens(&self, account_id: &str, tokens: &auth::Tokens) -> Result<(), AuthError> {
+        self.store.save(account_id, tokens)
+    }
+
+    pub fn load_tokens(&self, account_id: &str) -> Option<auth::Tokens> {
+        self.store.load(account_id).ok().flatten()
+    }
+
+    /// Runs `f` only while `account_id` is still the signed-in account of generation `gen`,
+    /// holding the transition lock so no sign-in, sign-out or switch can interleave.
+    pub fn while_current<T>(&self, gen: u64, account_id: &str, f: impl FnOnce() -> T) -> Option<T> {
+        let _t = self.transition.lock().ok()?;
+        if !self.is_current(gen) {
+            return None;
+        }
+        {
+            let i = self.inner.lock().ok()?;
+            if i.status != Status::SignedIn
+                || i.account.as_ref().map(|a| a.id.as_str()) != Some(account_id)
+            {
+                return None;
+            }
+        }
+        Some(f())
+    }
+
+    /// The Clerk session ended (revoked, reused or removed): sync pauses, local work stays.
+    pub fn end_session(&self, gen: u64, account_id: &str) -> bool {
+        self.while_current(gen, account_id, || {
+            self.set(|i| {
+                i.status = Status::NeedsSignIn;
+                i.message = Some(
+                    "Your sign-in ended. Sync is paused and your work stays on this computer."
+                        .into(),
+                );
+            });
+        })
+        .is_some()
+    }
+
     fn resting_status(&self, i: &Inner) -> Status {
         match (&i.account, &self.config) {
             (Some(_), _) => Status::NeedsSignIn,
@@ -377,6 +453,10 @@ fn session(app: &AppHandle) -> tauri::State<'_, Session> {
 
 pub fn publish(app: &AppHandle) {
     let _ = app.emit(AUTH_EVENT, session(app).view());
+}
+
+pub fn switch_blocker_now(app: &AppHandle) -> Option<&'static str> {
+    current_blocker(app)
 }
 
 fn current_blocker(app: &AppHandle) -> Option<&'static str> {
@@ -411,7 +491,7 @@ fn refresh(app: &AppHandle) {
 }
 
 #[cfg(feature = "e2e-clock")]
-fn open_browser(app: &AppHandle, url: &str) -> Result<(), AuthError> {
+pub(crate) fn open_browser(app: &AppHandle, url: &str) -> Result<(), AuthError> {
     if std::env::var_os("WORK_TIME_E2E_FAKE_BROWSER").is_some() {
         let url = url.to_string();
         std::thread::spawn(move || {
@@ -424,7 +504,7 @@ fn open_browser(app: &AppHandle, url: &str) -> Result<(), AuthError> {
 }
 
 #[cfg(not(feature = "e2e-clock"))]
-fn open_browser(app: &AppHandle, url: &str) -> Result<(), AuthError> {
+pub(crate) fn open_browser(app: &AppHandle, url: &str) -> Result<(), AuthError> {
     open_system_browser(app, url)
 }
 
@@ -462,6 +542,8 @@ pub fn start(app: &AppHandle, mode: AuthMode) -> CmdResult<AuthView> {
         if result.is_ok() {
             refresh(&worker);
             publish(&worker);
+            crate::calendar::commands::publish(&worker);
+            crate::sync::app::kick(&worker);
             return;
         }
         let _t = s.transition.lock();
@@ -524,10 +606,52 @@ pub fn cancel(app: &AppHandle) -> AuthView {
 /// server-side revoke is best effort afterwards. A failed or interrupted cleanup is finished
 /// at the next launch.
 pub fn sign_out(app: &AppHandle, delete_data: bool) -> CmdResult<AuthView> {
+    sign_out_as(app, delete_data, None)
+}
+
+const ACCOUNT_DELETED: &str = "Your account's data was deleted from the sync service and this computer, and you're signed out.";
+
+/// After the service deleted the account: removes this computer's copy like a delete-and-sign-
+/// out, but only while the same account, in the same session the deletion was confirmed in, is
+/// still the one held here.
+pub fn sign_out_after_account_delete(
+    app: &AppHandle,
+    account_id: &str,
+    gen: u64,
+) -> CmdResult<AuthView> {
+    if let Some(msg) = current_blocker(app) {
+        return Err(CommandError::NotAllowed(format!(
+            "Your account's data was deleted from the sync service. {msg} Then use Delete this computer's copy."
+        )));
+    }
+    sign_out_as(app, true, Some((account_id, gen, ACCOUNT_DELETED)))
+}
+
+/// Keeps the session and says why this computer's copy stayed, after the service deleted the
+/// account while the copy here changed.
+pub fn note_after_account_delete(
+    app: &AppHandle,
+    gen: u64,
+    account_id: &str,
+    message: &str,
+) -> bool {
+    let s = session(app);
+    s.while_current(gen, account_id, || {
+        s.set(|i| i.message = Some(message.to_string()))
+    })
+    .is_some()
+}
+
+fn sign_out_as(
+    app: &AppHandle,
+    delete_data: bool,
+    deleted_account: Option<(&str, u64, &str)>,
+) -> CmdResult<AuthView> {
     if let Some(msg) = current_blocker(app) {
         return Err(CommandError::NotAllowed(msg.into()));
     }
     let s = session(app);
+    let calendar_revoke;
     {
         let _t = s
             .transition
@@ -537,6 +661,19 @@ pub fn sign_out(app: &AppHandle, delete_data: bool) -> CmdResult<AuthView> {
         let Some(account) = account else {
             return Ok(s.view());
         };
+        // Never clean up a session that moved on while the deletion was in flight.
+        if deleted_account.is_some_and(|(id, gen, _)| id != account.id || !s.is_current(gen)) {
+            return Ok(s.view());
+        }
+        calendar_revoke = crate::calendar::commands::forget_for_sign_out(
+            app,
+            &account_profile(&s.base, &account.id),
+        )
+        .map_err(|e| {
+            CommandError::Storage(format!(
+                "Couldn't remove Google Calendar access from this computer, so you're still signed in ({e})."
+            ))
+        })?;
         record_sign_out_intent(&s.base, &account.id, delete_data).map_err(|e| {
             CommandError::Storage(format!("Couldn't sign out, nothing was changed ({e})."))
         })?;
@@ -548,10 +685,11 @@ pub fn sign_out(app: &AppHandle, delete_data: bool) -> CmdResult<AuthView> {
         let tokens = s.store.load(&account.id).ok().flatten();
         let cleaned = finish_sign_out(&s.base, s.store.as_ref(), &account.id, delete_data);
         let revoking = tokens.is_some() && s.config.is_ok();
-        let done = match cleaned {
-            Ok(()) if delete_data => "Signed out. This account's data was deleted from this computer.",
-            Ok(()) => "Signed out. This account's to-dos stay on this computer, separate from other accounts, for when you sign in again.",
-            Err(_) => UNFINISHED_CLEANUP,
+        let done = match (cleaned, deleted_account) {
+            (Ok(()), Some((_, _, msg))) => msg,
+            (Ok(()), None) if delete_data => "Signed out. This account's data was deleted from this computer.",
+            (Ok(()), None) => "Signed out. This account's to-dos stay on this computer, separate from other accounts, for when you sign in again.",
+            (Err(_), _) => UNFINISHED_CLEANUP,
         };
         let done = done.to_string();
         let message = if revoking {
@@ -586,5 +724,8 @@ pub fn sign_out(app: &AppHandle, delete_data: bool) -> CmdResult<AuthView> {
     }
     refresh(app);
     publish(app);
+    crate::calendar::commands::publish(app);
+    crate::calendar::commands::revoke_after_sign_out(app, calendar_revoke);
+    crate::sync::app::kick(app);
     Ok(s.view())
 }

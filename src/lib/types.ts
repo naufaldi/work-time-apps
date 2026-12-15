@@ -24,7 +24,29 @@ export interface DayStats {
   partialMs: number;
 }
 
+export interface WaterNudge {
+  id: string;
+  at: number;
+}
+
+export interface WaterView {
+  enabled: boolean;
+  intervalMin: number;
+  target: number | null;
+  drinksToday: number;
+  nudge: WaterNudge | null;
+}
+
+export type WaterKind = "drank" | "skip";
+
+export interface WaterSettings {
+  enabled: boolean;
+  intervalMin: number;
+  target: number | null;
+}
+
 export interface Snapshot {
+  profile: string;
   phase: PhaseName;
   nowMs: number;
   sessionId: string | null;
@@ -38,8 +60,67 @@ export interface Snapshot {
   breakDeadlineMs: number | null;
   awayMs: number | null;
   gapEdit: GapEdit | null;
+  /** Categories already used in this profile, most used first (P15 suggestions). */
+  categories: string[];
+  /** Category of the session the timer is on; null when nothing is running. */
+  sessionCategory: string | null;
   today: DayStats;
   tasks: TaskView[];
+  water: WaterView;
+}
+
+/** The mini window's one action, as the button showed it (Rust re-checks it). */
+export type MiniAction = "startFocus" | "pause" | "resume" | "startBreak" | "showMain";
+
+export interface MiniView {
+  alwaysOnTop: boolean;
+}
+
+export interface HistoryDay {
+  day: string;
+  focusMs: number;
+}
+
+export interface HistoryEntry {
+  id: string;
+  kind: "focus" | "break";
+  startMs: number;
+  endMs: number;
+  countedMs: number;
+  category: string;
+  outcome: "completed" | "partial" | null;
+  taskId: string | null;
+  taskTitle: string | null;
+  extraMin: number;
+  /** The session's Outside-cycle gap when it starts on this day; null otherwise. */
+  gapId: string | null;
+  /** Whole minutes that gap allows, once it has ended; null while it is still open. */
+  maxExtraMin: number | null;
+  thisDevice: boolean;
+}
+
+export interface CategoryTotal {
+  name: string;
+  kind: "focus" | "break";
+  ms: number;
+}
+
+export interface DayHistory {
+  day: string;
+  focusMs: number;
+  breakMs: number;
+  partialMs: number;
+  pomodoros: number;
+  categories: CategoryTotal[];
+  entries: HistoryEntry[];
+}
+
+export interface HistoryWeek {
+  profile: string;
+  weekStart: string;
+  today: string;
+  days: HistoryDay[];
+  selected: DayHistory;
 }
 
 export type CommandError =
@@ -58,9 +139,52 @@ export interface Account {
   name: string | null;
 }
 
+export interface SyncView {
+  state:
+    | "off"
+    | "unconfigured"
+    | "syncing"
+    | "synced"
+    | "offline"
+    | "needsSignIn"
+    | "error"
+    | "deleted"
+    | "preview";
+  pending: number;
+  lastSyncedAt: number | null;
+  message: string | null;
+  mergeOffer: { tasks: number; sessions: number; drinks: number } | null;
+}
+
 export interface AuthView {
   status: "unconfigured" | "signedOut" | "pending" | "signedIn" | "needsSignIn" | "preview";
   mode: AuthMode | null;
   account: Account | null;
   message: string | null;
+}
+
+export interface Meeting {
+  id: string;
+  title: string;
+  startMs: number;
+  endMs: number;
+  color: string | null;
+}
+
+export interface CalendarView {
+  status: "unavailable" | "signedOut" | "notConnected" | "pending" | "connected";
+  epoch: number;
+  email: string | null;
+  meetings: Meeting[];
+  fetchedAtMs: number | null;
+  stale: boolean;
+  message: string | null;
+}
+
+export type ExportFormat = "csv" | "json";
+
+/** Where an export was saved. */
+export interface SavedExport {
+  fileName: string;
+  folder: string;
 }

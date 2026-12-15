@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-water-settings"
+description = "Enables the water_settings command without any pre-configured scope."
+commands.allow = ["water_settings"]
+
+[[permission]]
+identifier = "deny-water-settings"
+description = "Denies the water_settings command without any pre-configured scope."
+commands.deny = ["water_settings"]

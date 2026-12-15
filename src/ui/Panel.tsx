@@ -10,6 +10,7 @@ import type { ReactNode } from "react";
 interface PanelProps {
   trigger: ReactNode;
   triggerLabel: string;
+  triggerClassName?: string;
   title: ReactNode;
   description?: ReactNode;
   children: ReactNode;
@@ -21,6 +22,7 @@ interface PanelProps {
 export function Panel({
   trigger,
   triggerLabel,
+  triggerClassName = "acct-trigger",
   title,
   description,
   children,
@@ -29,7 +31,7 @@ export function Panel({
 }: PanelProps) {
   return (
     <Popover open={open} onOpenChange={onOpenChange ? (next) => onOpenChange(next) : undefined}>
-      <PopoverTrigger className="acct-trigger" aria-label={triggerLabel}>
+      <PopoverTrigger className={triggerClassName} aria-label={triggerLabel}>
         {trigger}
       </PopoverTrigger>
       <PopoverContent

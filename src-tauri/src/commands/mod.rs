@@ -1,13 +1,15 @@
 use serde::Deserialize;
 use tauri::{AppHandle, Manager};
 
-use crate::model::{CmdResult, GapAnswer, Snapshot};
+use crate::model::{CmdResult, GapAnswer, HistoryWeek, Snapshot};
 use crate::shell::{apply, clock_now};
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct StartFocusArgs {
     pub task_id: Option<String>,
+    /// Category for the new session (P15); omitted means the default.
+    pub category: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -26,6 +28,19 @@ pub struct TaskDoneArgs {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TaskRenameArgs {
+    pub task_id: String,
+    pub title: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TaskDeleteArgs {
+    pub task_id: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ExtraFocusArgs {
     pub gap_id: String,
     pub minutes: i64,
@@ -33,8 +48,56 @@ pub struct ExtraFocusArgs {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LinkSessionArgs {
+    pub session_id: String,
+    /// The to-do the finished session belongs to; omitted or null makes it untitled.
+    pub task_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SessionCategoryArgs {
+    pub session_id: String,
+    pub category: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ResolveGapArgs {
     pub answer: GapAnswer,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct HistoryArgs {
+    /// Local day, `YYYY-MM-DD`.
+    pub day: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WaterLogArgs {
+    pub kind: crate::water::WaterKind,
+    /// The card being answered; omitted for a drink logged from the panel.
+    pub nudge_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WaterSettingsArgs {
+    pub enabled: bool,
+    pub interval_min: i64,
+    pub target: Option<i64>,
+}
+
+impl From<WaterSettingsArgs> for crate::water::WaterSettings {
+    fn from(a: WaterSettingsArgs) -> Self {
+        Self {
+            enabled: a.enabled,
+            interval_min: a.interval_min,
+            target: a.target,
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -69,6 +132,27 @@ pub fn auth_sign_out(app: AppHandle, args: AuthSignOutArgs) -> CmdResult<crate::
     crate::session::sign_out(&app, args.delete_data)
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SyncMergeArgs {
+    pub accept: bool,
+}
+
+#[tauri::command]
+pub fn sync_state(app: AppHandle) -> crate::sync::SyncView {
+    crate::sync::app::view(&app)
+}
+
+#[tauri::command]
+pub fn sync_now(app: AppHandle) -> crate::sync::SyncView {
+    crate::sync::app::sync_now(&app)
+}
+
+#[tauri::command]
+pub fn sync_merge_local(app: AppHandle, args: SyncMergeArgs) -> CmdResult<crate::sync::SyncView> {
+    crate::sync::app::merge_local(&app, args.accept)
+}
+
 #[tauri::command]
 pub fn get_snapshot(app: AppHandle) -> CmdResult<Snapshot> {
     apply(&app, |_, _| Ok(Vec::new()))
@@ -76,7 +160,9 @@ pub fn get_snapshot(app: AppHandle) -> CmdResult<Snapshot> {
 
 #[tauri::command]
 pub fn start_focus(app: AppHandle, args: StartFocusArgs) -> CmdResult<Snapshot> {
-    apply(&app, |e, now| e.start_focus(now, args.task_id))
+    apply(&app, |e, now| {
+        e.start_focus_in(now, args.task_id, args.category)
+    })
 }
 
 #[tauri::command]
@@ -108,6 +194,22 @@ pub fn set_extra_focus(app: AppHandle, args: ExtraFocusArgs) -> CmdResult<Snapsh
 }
 
 #[tauri::command]
+pub fn link_session(app: AppHandle, args: LinkSessionArgs) -> CmdResult<Snapshot> {
+    apply(&app, |e, _| {
+        e.link_session(&args.session_id, args.task_id.as_deref())?;
+        Ok(Vec::new())
+    })
+}
+
+#[tauri::command]
+pub fn set_session_category(app: AppHandle, args: SessionCategoryArgs) -> CmdResult<Snapshot> {
+    apply(&app, |e, _| {
+        e.set_session_category(&args.session_id, &args.category)?;
+        Ok(Vec::new())
+    })
+}
+
+#[tauri::command]
 pub fn resolve_gap(app: AppHandle, args: ResolveGapArgs) -> CmdResult<Snapshot> {
     apply(&app, |e, now| e.resolve_gap(now, args.answer))
 }
@@ -129,6 +231,106 @@ pub fn task_set_done(app: AppHandle, args: TaskDoneArgs) -> CmdResult<Snapshot> 
 }
 
 #[tauri::command]
+pub fn task_rename(app: AppHandle, args: TaskRenameArgs) -> CmdResult<Snapshot> {
+    apply(&app, |e, _| {
+        e.task_rename(&args.task_id, &args.title)?;
+        Ok(Vec::new())
+    })
+}
+
+#[tauri::command]
+pub fn task_delete(app: AppHandle, args: TaskDeleteArgs) -> CmdResult<Snapshot> {
+    apply(&app, |e, _| {
+        e.task_delete(&args.task_id)?;
+        Ok(Vec::new())
+    })
+}
+
+/// Reads the active profile's history under the engine lock, so a profile switch can't mix data.
+#[tauri::command]
+pub fn history_query(app: AppHandle, args: HistoryArgs) -> CmdResult<HistoryWeek> {
+    let state = app.state::<crate::shell::AppState>();
+    let now = state.clock.now();
+    let engine = state
+        .engine
+        .lock()
+        .map_err(|_| crate::model::CommandError::Storage("timer engine is unavailable".into()))?;
+    engine.history(&args.day, now)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ExportArgs {
+    pub format: crate::export::ExportFormat,
+}
+
+/// US-121: saves the active profile's work to the Downloads folder. The data is read under the
+/// engine lock, so a profile switch can't mix two accounts in one file.
+#[tauri::command]
+pub async fn export_data(
+    app: AppHandle,
+    args: ExportArgs,
+) -> CmdResult<crate::export::SavedExport> {
+    use crate::model::CommandError;
+    let export = {
+        let state = app.state::<crate::shell::AppState>();
+        let now = state.clock.now();
+        let engine = state
+            .engine
+            .lock()
+            .map_err(|_| CommandError::Storage("timer engine is unavailable".into()))?;
+        engine.export(args.format, now)?
+    };
+    let dir = app.path().download_dir().map_err(|_| {
+        CommandError::NotFound("Couldn't find your Downloads folder, so nothing was saved.".into())
+    })?;
+    let path = crate::export::save(&dir, &export).map_err(|e| {
+        CommandError::Storage(format!("Couldn't save the export in Downloads ({e})."))
+    })?;
+    Ok(crate::export::SavedExport {
+        file_name: path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or(export.file_name),
+        folder: dir.display().to_string(),
+    })
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AccountDeleteArgs {
+    /// The unsynced count the person was shown when they confirmed.
+    pub confirmed_pending: i64,
+}
+
+/// US-131: deletes the signed-in account's data on the sync service and this computer. Runs off
+/// the main thread, so the window stays responsive while the service answers. Nothing is sent
+/// unless this computer still holds exactly the count the person confirmed.
+#[tauri::command]
+pub async fn account_delete(
+    app: AppHandle,
+    args: AccountDeleteArgs,
+) -> CmdResult<crate::auth::AuthView> {
+    crate::sync::app::delete_account_everywhere(&app, args.confirmed_pending)
+}
+
+#[tauri::command]
+pub fn water_log(app: AppHandle, args: WaterLogArgs) -> CmdResult<Snapshot> {
+    apply(&app, |e, now| {
+        e.water_log(now, args.kind, args.nudge_id.as_deref())?;
+        Ok(Vec::new())
+    })
+}
+
+#[tauri::command]
+pub fn water_settings(app: AppHandle, args: WaterSettingsArgs) -> CmdResult<Snapshot> {
+    apply(&app, |e, now| {
+        e.water_settings(now, args.into())?;
+        Ok(Vec::new())
+    })
+}
+
+#[tauri::command]
 pub fn request_quit(app: AppHandle) {
     crate::shell::request_quit(&app);
 }
@@ -141,6 +343,57 @@ pub fn confirm_quit(app: AppHandle) {
 #[tauri::command]
 pub fn hide_window(window: tauri::WebviewWindow) {
     let _ = window.hide();
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MiniPrimaryArgs {
+    /// The action the mini window's button showed when it was pressed.
+    pub shown: crate::mini::PrimaryAction,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MiniOnTopArgs {
+    pub always_on_top: bool,
+}
+
+/// Async so the window is built off the main thread (Tauri: sync commands creating windows can
+/// deadlock on Windows).
+#[tauri::command]
+pub async fn mini_open(app: AppHandle) -> CmdResult<()> {
+    crate::mini::open(&app)
+}
+
+#[tauri::command]
+pub fn mini_primary(app: AppHandle, args: MiniPrimaryArgs) -> CmdResult<Snapshot> {
+    let mut show_main = false;
+    let snap = apply(&app, |e, now| {
+        let out = crate::mini::run_primary(e, now, args.shown)?;
+        show_main = out.show_main;
+        Ok(out.alerts)
+    })?;
+    if show_main {
+        crate::shell::show_main(&app);
+    }
+    Ok(snap)
+}
+
+#[tauri::command]
+pub fn mini_show_main(app: AppHandle) {
+    crate::shell::show_main(&app);
+}
+
+#[tauri::command]
+pub fn mini_state(app: AppHandle) -> crate::mini::MiniView {
+    app.try_state::<crate::mini::MiniPrefs>()
+        .map(|p| p.view())
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+pub fn mini_set_on_top(app: AppHandle, args: MiniOnTopArgs) -> CmdResult<crate::mini::MiniView> {
+    crate::mini::set_always_on_top(&app, args.always_on_top)
 }
 
 #[cfg(feature = "e2e-clock")]
@@ -169,9 +422,16 @@ pub fn register(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wr
         finish,
         start_break,
         set_extra_focus,
+        link_session,
+        set_session_category,
         resolve_gap,
         task_create,
         task_set_done,
+        task_rename,
+        task_delete,
+        history_query,
+        water_log,
+        water_settings,
         request_quit,
         confirm_quit,
         hide_window,
@@ -179,6 +439,21 @@ pub fn register(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wr
         auth_start,
         auth_cancel,
         auth_sign_out,
+        crate::calendar::commands::calendar_state,
+        crate::calendar::commands::calendar_connect,
+        crate::calendar::commands::calendar_cancel,
+        crate::calendar::commands::calendar_disconnect,
+        crate::calendar::commands::calendar_refresh,
+        sync_state,
+        sync_now,
+        sync_merge_local,
+        mini_open,
+        mini_primary,
+        mini_show_main,
+        mini_state,
+        mini_set_on_top,
+        export_data,
+        account_delete,
         e2e_advance_clock
     ]);
     #[cfg(not(feature = "e2e-clock"))]
@@ -190,16 +465,38 @@ pub fn register(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wr
         finish,
         start_break,
         set_extra_focus,
+        link_session,
+        set_session_category,
         resolve_gap,
         task_create,
         task_set_done,
+        task_rename,
+        task_delete,
+        history_query,
+        water_log,
+        water_settings,
         request_quit,
         confirm_quit,
         hide_window,
         auth_state,
         auth_start,
         auth_cancel,
-        auth_sign_out
+        auth_sign_out,
+        crate::calendar::commands::calendar_state,
+        crate::calendar::commands::calendar_connect,
+        crate::calendar::commands::calendar_cancel,
+        crate::calendar::commands::calendar_disconnect,
+        crate::calendar::commands::calendar_refresh,
+        sync_state,
+        sync_now,
+        sync_merge_local,
+        mini_open,
+        mini_primary,
+        mini_show_main,
+        mini_state,
+        mini_set_on_top,
+        export_data,
+        account_delete
     ]);
     builder
 }

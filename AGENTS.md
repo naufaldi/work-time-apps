@@ -13,7 +13,7 @@
 bun run check   # biome check, tsc --noEmit, bun test, cargo fmt --check, clippy -D warnings, cargo test
 ```
 
-To run the real flow on Linux, build with the test-only clock: `bun tauri build --debug --no-bundle --features e2e-clock`. Then run `bun e2e/flow.ts <binary> <data dir> <screens dir>` under Xvfb with `tauri-driver` and `WebKitWebDriver` installed. The `e2e-clock` and `preview` cargo features are test and preview tools. Never enable them in a release build.
+To run the real flow on Linux, build with the test-only clock: `bun tauri build --debug --no-bundle --features e2e-clock`. Then run `bun e2e/flow.ts <binary> <data dir> <screens dir>` (and `bun e2e/calendar.ts` with the same arguments for Calendar) under Xvfb with `tauri-driver` and `WebKitWebDriver` installed. `bun e2e/mini.ts` (same arguments) checks the mini window in real windows; it also needs a window manager such as openbox, plus `wmctrl`, `xdotool`, `xprop` and ImageMagick `import`. The `e2e-clock` and `preview` cargo features are test and preview tools. Never enable them in a release build.
 
 ## Environment variables
 
@@ -24,8 +24,23 @@ This repository is public. It holds no secrets and no encrypted env file. Every 
 | `WORK_TIME_CLERK_ISSUER`                                                                                      | public, runtime or build time | Clerk Frontend API URL (https). Unset means sign-in shows "isn't set up".                                                                       |
 | `WORK_TIME_CLERK_CLIENT_ID`                                                                                   | public, runtime or build time | Client id of the Clerk OAuth application (public client, PKCE).                                                                                 |
 | `WORK_TIME_CLERK_SIGN_UP_URL`                                                                                 | public, optional              | Hosted sign-up page for Register.                                                                                                               |
+| `WORK_TIME_GOOGLE_CLIENT_ID`                                                                                  | public, runtime or build time | App-owned Google OAuth desktop client for the read-only Calendar grant. Unset means Calendar shows "isn't set up".                              |
+| `WORK_TIME_GOOGLE_CLIENT_SECRET`                                                                              | local, optional               | Secret Google issues to desktop clients (documented as not confidential). PKCE is used either way. Never commit it.                             |
+| `WORK_TIME_GOOGLE_STANDIN_URL`                                                                                | test only, debug builds       | Loopback base URL of a local Google stand-in for the Calendar real-flow check. Ignored in release builds.                                       |
+| `WORK_TIME_SYNC_URL`                                                                                          | public, runtime or build time | Sync service base URL (https; loopback http in debug builds only). Unset means sync is off.                                                     |
 | `WORK_TIME_DATA_DIR`                                                                                          | local                         | Overrides the app data folder (tests).                                                                                                          |
 | `WORK_TIME_E2E_CLOCK_OFFSET_MS`, `WORK_TIME_E2E_FAKE_BROWSER`                                                 | test only, `e2e-clock` builds | Clock offset and scripted browser for the real-flow check.                                                                                      |
 | `WORK_TIME_PREVIEW_PORT`, `WORK_TIME_PREVIEW_DB`, `WORK_TIME_PREVIEW_HOST`, `WORK_TIME_PREVIEW_ALLOWED_HOSTS` | local, preview only           | Browser preview bridge and dev server. The DB defaults to a throwaway temp file. Allowed hosts is a comma-separated list for a proxied preview. |
 
 The Clerk secret key never belongs in this app.
+
+The sync service in `sync-service/` (Bun, `bun run sync-service`) reads its own variables. They are set where the service runs, never committed and never given to the desktop app:
+
+| Variable                 | Scope                | Purpose                                                                 |
+| ------------------------ | -------------------- | ----------------------------------------------------------------------- |
+| `CLERK_SECRET_KEY`       | secret, service only | Verifies each request's Clerk access token through Clerk's Backend API. |
+| `CLERK_API_URL`          | public, service only | Clerk Backend API base. Defaults to `https://api.clerk.com/v1`.         |
+| `SYNC_DB`                | local, service only  | SQLite file for synced records. Defaults to in-memory (tests only).     |
+| `SYNC_HOST`, `SYNC_PORT` | local, service only  | Listen address. Default `127.0.0.1:8787`.                               |
+
+`bun test` covers the service. `cargo test --test sync_flow` runs two devices against it through `e2e/sync-fixture.ts`, so it needs `bun` on the PATH.

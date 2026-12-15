@@ -1,5 +1,17 @@
 import { expect, test } from "bun:test";
-import { clock, effort, live, since } from "./format";
+import {
+  clock,
+  duration,
+  effort,
+  live,
+  longDay,
+  share,
+  shiftDay,
+  since,
+  span,
+  weekRange,
+  weekStartOf,
+} from "./format";
 import type { Snapshot } from "./types";
 
 const MIN = 60_000;
@@ -24,6 +36,7 @@ test("the countdown reads 25:00 at the start and 00:00 only at the deadline", ()
 });
 
 const base: Snapshot = {
+  profile: "local",
   phase: "focus",
   nowMs: 0,
   sessionId: "s",
@@ -37,8 +50,11 @@ const base: Snapshot = {
   breakDeadlineMs: null,
   awayMs: null,
   gapEdit: null,
+  categories: ["General"],
+  sessionCategory: "General",
   today: { pomodoros: 0, focusMs: 0, partialMs: 0 },
   tasks: [],
+  water: { enabled: true, intervalMin: 60, target: null, drinksToday: 0, nudge: null },
 };
 
 test("the display is derived from the deadline, and a paused run holds still", () => {
@@ -47,4 +63,35 @@ test("the display is derived from the deadline, and a paused run holds still", (
   expect(live(paused, 99 * MIN).remainingMs).toBe(12 * MIN);
   const over = { ...base, phase: "focusOver" as const, gapStartMs: 25 * MIN };
   expect(live(over, 31 * MIN).sinceMs).toBe(6 * MIN);
+});
+
+test("history durations read as US-119 writes them", () => {
+  expect(duration(25 * MIN)).toBe("25min");
+  expect(duration(0)).toBe("0min");
+  expect(duration(30_000)).toBe("<1min");
+  expect(duration(59_999)).toBe("<1min");
+  expect(duration(65 * MIN)).toBe("1h 5min");
+  expect(duration(120 * MIN)).toBe("2h");
+});
+
+test("an empty day shows no misleading ratio", () => {
+  expect(share(25 * MIN, 25 * MIN)).toBe("100%");
+  expect(share(0, 25 * MIN)).toBe("—");
+  expect(share(0, 0)).toBe("—");
+  expect(share(10 * MIN, 30 * MIN)).toBe("33%");
+});
+
+test("a session reads start → end in local time", () => {
+  const start = new Date(2026, 11, 14, 13, 58).getTime();
+  expect(span(start, start + 25 * MIN)).toBe("13:58 → 14:23");
+});
+
+test("weeks run Monday to Sunday, across months and years", () => {
+  expect(weekStartOf("2026-12-14")).toBe("2026-12-14");
+  expect(weekStartOf("2026-12-20")).toBe("2026-12-14");
+  expect(weekStartOf("2027-01-01")).toBe("2026-12-28");
+  expect(shiftDay("2026-12-28", 7)).toBe("2027-01-04");
+  expect(weekRange("2026-12-14")).toBe("14–20 Dec 2026");
+  expect(weekRange("2026-12-28")).toBe("28 Dec 2026 – 3 Jan 2027");
+  expect(longDay("2026-12-14")).toBe("Monday, 14 December 2026");
 });

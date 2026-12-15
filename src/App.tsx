@@ -1,13 +1,19 @@
 import { useCallback, useState } from "react";
-import { api, isPreview } from "./lib/api";
+import { api, errorMessage, isPreview } from "./lib/api";
+import { nextMeeting, viewForAccount } from "./lib/calendar";
+import { DEFAULT_CATEGORY } from "./lib/edits";
 import { clock, live as liveOf, since } from "./lib/format";
 import type { Snapshot } from "./lib/types";
+import { useCalendar } from "./lib/useCalendar";
 import { useTimer } from "./lib/useTimer";
-import { type Surface, showToast, Toasts, useShortcut, ViewSwitch } from "./ui";
+import { MiniIcon, type Surface, showToast, Toasts, useShortcut, ViewSwitch } from "./ui";
 import { Account } from "./views/Account";
+import { UpNext } from "./views/Calendar";
+import { History } from "./views/History";
 import { ExtraFocusSheet, GapPrompt, QuitConfirm } from "./views/Overlays";
 import { Scene } from "./views/Scene";
 import { Today } from "./views/Today";
+import { WaterNudge, WaterPanel } from "./views/Water";
 
 function typingOrPressing(): boolean {
   const el = document.activeElement;
@@ -22,14 +28,29 @@ export function App() {
   const [surface, setSurface] = useState<Surface>("today");
   const [quitOpen, setQuitOpen] = useState(false);
   const [newTaskId, setNewTaskId] = useState<string | null>(null);
-  const { snapshot, auth, now, run, runAuth } = useTimer(() => setQuitOpen(true));
+  const { snapshot, auth, sync, now, run, edit, runAuth, runSync } = useTimer(() =>
+    setQuitOpen(true),
+  );
+  /** Category the next focus started from Scene is tagged with (P15); never required. */
+  const [nextCategory, setNextCategory] = useState(DEFAULT_CATEGORY);
+  const calendarAccount = `${auth?.status}:${auth?.account?.id ?? ""}`;
+  const { calendar, runCalendar } = useCalendar(calendarAccount);
+  // Scene must never draw meetings read for another account: once the account changes, only
+  // a view from a later Calendar generation is drawn.
+  const [seen, setSeen] = useState(() => ({
+    account: calendarAccount,
+    view: calendar,
+    epoch: calendar?.epoch ?? -1,
+  }));
+  const tagged = viewForAccount(seen, calendarAccount, calendar);
+  if (tagged !== seen) setSeen(tagged);
 
   const primary = useCallback(() => {
     if (!snapshot) return;
     switch (snapshot.phase) {
       case "idle":
       case "breakOver":
-        run(() => api.startFocus(null));
+        run(() => api.startFocus(null, nextCategory));
         break;
       case "focus":
         run(snapshot.paused ? api.resume : api.pause);
@@ -40,7 +61,7 @@ export function App() {
       default:
         break;
     }
-  }, [snapshot, run]);
+  }, [snapshot, run, nextCategory]);
 
   useShortcut("t", () => setSurface("today"), {
     description: "Show Today",
@@ -48,7 +69,7 @@ export function App() {
   });
   useShortcut("escape", () => setSurface("today"), {
     description: "Back to Today",
-    when: () => surface === "scene",
+    when: () => surface === "scene" || surface === "history",
   });
   useShortcut("space", primary, {
     description: "Start, pause or resume",
@@ -71,26 +92,51 @@ export function App() {
         ? since(live.sinceMs)
         : "";
   const isScene = surface === "scene";
+  const meeting = tagged.view ? nextMeeting(tagged.view, now) : null;
+  const revision = [
+    snapshot.phase,
+    snapshot.sessionId,
+    snapshot.today.focusMs,
+    snapshot.today.pomodoros,
+    snapshot.gapEdit?.extraMin,
+    sync?.lastSyncedAt,
+  ].join("|");
 
   return (
     <div className={isScene ? "app is-scene" : "app"} data-phase={snapshot.phase}>
       <Today
+        key={`today:${snapshot.profile}`}
         snapshot={snapshot}
         live={live}
-        hidden={isScene}
+        hidden={surface !== "today"}
         run={run}
         openScene={() => setSurface("scene")}
         newTaskId={newTaskId}
         onTaskAdded={onTaskAdded}
+        upNext={calendar ? <UpNext view={calendar} now={now} run={runCalendar} /> : null}
       />
       <Scene
+        key={`scene:${snapshot.profile}`}
         snapshot={snapshot}
         live={live}
         hidden={!isScene}
         run={run}
+        edit={edit}
         primary={primary}
         backToToday={() => setSurface("today")}
         onTaskAdded={onTaskAdded}
+        meeting={meeting}
+        nextCategory={nextCategory}
+        onNextCategoryChange={setNextCategory}
+      />
+      <History
+        hidden={surface !== "history"}
+        nowMs={now}
+        profile={snapshot.profile}
+        revision={revision}
+        tasks={snapshot.tasks}
+        categories={snapshot.categories}
+        edit={edit}
       />
       <header className="bar">
         <span className="brand">
@@ -113,7 +159,20 @@ export function App() {
           </span>
           {snapshot.today.pomodoros === 0 ? "No Pomodoros yet today" : null}
         </span>
-        <Account auth={auth} snapshot={snapshot} runAuth={runAuth} />
+        {isPreview ? null : (
+          <button
+            type="button"
+            className="mini-open"
+            aria-label="Mini window"
+            title="Mini window"
+            onClick={() => api.miniOpen().catch((e) => showToast(errorMessage(e)))}
+          >
+            <MiniIcon />
+            <span className="mini-open-label">Mini window</span>
+          </button>
+        )}
+        <WaterPanel snapshot={snapshot} run={run} />
+        <Account auth={auth} sync={sync} snapshot={snapshot} runAuth={runAuth} runSync={runSync} />
       </header>
       {isPreview ? (
         <aside className="preview-bar" aria-label="Browser preview">
@@ -128,6 +187,7 @@ export function App() {
           </button>
         </aside>
       ) : null}
+      <WaterNudge snapshot={snapshot} run={run} />
       <GapPrompt snapshot={snapshot} run={run} />
       <ExtraFocusSheet snapshot={snapshot} run={run} />
       <QuitConfirm open={quitOpen} onClose={() => setQuitOpen(false)} />

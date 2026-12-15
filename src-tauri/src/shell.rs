@@ -57,6 +57,13 @@ struct TrayItems {
     secondary: MenuItem<tauri::Wry>,
 }
 
+#[cfg(target_os = "windows")]
+struct TrayIcons {
+    base: tauri::image::Image<'static>,
+    badge: tauri::image::Image<'static>,
+    showing_badge: AtomicBool,
+}
+
 fn lock_err() -> CommandError {
     CommandError::Storage("timer engine is unavailable".into())
 }
@@ -81,26 +88,28 @@ where
 
 fn deliver(app: &AppHandle, alerts: &[Alert]) {
     for alert in alerts {
-        let mut builder = app.notification().builder();
-        builder = match alert {
-            Alert::FocusDone { task_title, .. } => {
-                builder.title("Focus done").body(match task_title {
-                    Some(t) => format!("+1 Pomodoro on {t}. Start break when you're ready."),
-                    None => "+1 Pomodoro. Start break when you're ready.".to_string(),
-                })
+        let message = crate::notify::alert_message(alert);
+        let ok = if message.silent {
+            match crate::notify::show_silent_reminder(app, message.title, &message.body) {
+                Some(result) => result.is_ok(),
+                None => app
+                    .notification()
+                    .builder()
+                    .title(message.title)
+                    .body(message.body)
+                    .silent()
+                    .show()
+                    .is_ok(),
             }
-            Alert::Reminder { .. } => builder
-                .title("Still outside the cycle")
-                .body("Focus ended 5 minutes ago. Start break from the tray or the app.")
-                .silent(),
-            Alert::BreakOver { .. } => builder
-                .title("Break over")
-                .body("Start focus when you're ready."),
+        } else {
+            app.notification()
+                .builder()
+                .title(message.title)
+                .body(message.body)
+                .show()
+                .is_ok()
         };
-        let result = match builder.show() {
-            Ok(()) => "sent",
-            Err(_) => "failed",
-        };
+        let result = if ok { "sent" } else { "failed" };
         let state = app.state::<AppState>();
         if let Ok(engine) = state.engine.lock() {
             let _ = engine.record_alert_result(alert.key(), result);
@@ -179,6 +188,8 @@ fn publish(app: &AppHandle, snap: &Snapshot) {
         let _ = tray.set_title(Some(title.as_str()));
         let _ = tray.set_tooltip(Some(tip.as_str()));
     }
+    #[cfg(target_os = "windows")]
+    update_tray_icon(app, crate::tray::tray_icon_kind(snap));
     if let Some(items) = app.try_state::<TrayItems>() {
         let _ = items.primary.set_text(primary.0);
         let _ = items.primary.set_enabled(primary.1);
@@ -253,6 +264,10 @@ fn on_tray_action(app: &AppHandle, id: &str) {
             show_main(app);
             return;
         }
+        ("mini", _) => {
+            crate::mini::open_from_tray(app);
+            return;
+        }
         ("quit", _) => {
             request_quit(app);
             return;
@@ -272,6 +287,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         None::<&str>,
     )?;
     let show = MenuItem::with_id(app, "show", "Show Work Time", true, None::<&str>)?;
+    let mini = MenuItem::with_id(app, "mini", "Mini window", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
@@ -280,6 +296,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             &secondary,
             &PredefinedMenuItem::separator(app)?,
             &show,
+            &mini,
             &quit,
         ],
     )?;
@@ -289,11 +306,46 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         .show_menu_on_left_click(true)
         .on_menu_event(|app, event| on_tray_action(app, event.id().as_ref()));
     if let Some(icon) = app.default_window_icon() {
-        builder = builder.icon(icon.clone());
+        let base =
+            tauri::image::Image::new_owned(icon.rgba().to_vec(), icon.width(), icon.height());
+        #[cfg(target_os = "windows")]
+        {
+            let badge = crate::tray::badge_icon(&base);
+            app.manage(TrayIcons {
+                base: base.clone(),
+                badge,
+                showing_badge: AtomicBool::new(false),
+            });
+        }
+        builder = builder.icon(base);
     }
     builder.build(app)?;
     app.manage(TrayItems { primary, secondary });
     Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn update_tray_icon(app: &AppHandle, kind: crate::tray::TrayIconKind) {
+    use crate::tray::TrayIconKind;
+
+    let Some(icons) = app.try_state::<TrayIcons>() else {
+        return;
+    };
+    let show_badge = kind == TrayIconKind::Badge;
+    if icons.showing_badge.load(Ordering::SeqCst) == show_badge {
+        return;
+    }
+    let Some(tray) = app.tray_by_id("main") else {
+        return;
+    };
+    let image = if show_badge {
+        icons.badge.clone()
+    } else {
+        icons.base.clone()
+    };
+    if tray.set_icon(Some(image)).is_ok() {
+        icons.showing_badge.store(show_badge, Ordering::SeqCst);
+    }
 }
 
 fn data_dir(app: &AppHandle) -> std::path::PathBuf {
@@ -325,12 +377,17 @@ pub fn run() {
             let handle = app.handle().clone();
             let clock = Clock::new();
             let base = data_dir(&handle);
+            std::fs::create_dir_all(&base)?;
+            app.manage(crate::mini::MiniPrefs::load(&base));
             let store = Box::new(crate::auth::KeyringStore {
                 service: handle.config().identifier.clone(),
             });
             let (session, dir) =
                 crate::session::Session::load(base, crate::auth::AuthConfig::from_env(), store);
             app.manage(session);
+            app.manage(crate::sync::SyncState::new(
+                crate::sync::SyncConfig::from_env(),
+            ));
             std::fs::create_dir_all(&dir)?;
             let now = clock.now();
             let mut engine = Engine::open(&dir.join("work-time.db"), now)
@@ -345,14 +402,22 @@ pub fn run() {
             });
             #[cfg(feature = "e2e-clock")]
             app.add_capability(include_str!("../e2e/e2e-clock.json"))?;
+            app.manage(crate::calendar::CalendarService::new(
+                crate::calendar::CalendarConfig::from_env(),
+                Box::new(crate::calendar::store::CalendarKeyring {
+                    service: handle.config().identifier.clone(),
+                }),
+            ));
             build_tray(&handle)?;
             deliver(&handle, &alerts);
+            crate::calendar::commands::start_refresher(handle.clone());
+            crate::sync::app::start_worker(handle.clone());
             start_scheduler(handle);
             Ok(())
         })
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
-                if window.label() == "main" {
+                if window.label() == "main" || window.label() == crate::mini::LABEL {
                     api.prevent_close();
                     let _ = window.hide();
                 }
