@@ -1,17 +1,27 @@
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { api } from "../lib/api";
-import { clock, hhmm, type Live, since } from "../lib/format";
-import type { Snapshot } from "../lib/types";
-import { PauseIcon, PlayIcon } from "../ui";
+import { meetingHint } from "../lib/calendar";
+import { categoryError } from "../lib/edits";
+import { dial, hhmm, type Live } from "../lib/format";
+import type { Meeting, Snapshot } from "../lib/types";
+import { PauseIcon, PlayIcon, Sheet, SheetClose } from "../ui";
 
 interface SceneProps {
   snapshot: Snapshot;
   live: Live;
   hidden: boolean;
   run: (command: () => Promise<Snapshot>) => Promise<boolean>;
+  /** Runs one edit command; resolves to the failure message, or null when it worked. */
+  edit: (command: () => Promise<Snapshot>) => Promise<string | null>;
   primary: () => void;
   backToToday: () => void;
   onTaskAdded: (before: Snapshot, after: Snapshot) => void;
+  /** The next meeting from this account's connected Calendar, or null. A quiet line, never
+   * a control. */
+  meeting: Meeting | null;
+  /** Category the next focus started here is tagged with (P15). */
+  nextCategory: string;
+  onNextCategoryChange: (category: string) => void;
 }
 
 const SKY = {
@@ -37,7 +47,7 @@ export function primaryLabel(s: Snapshot): { text: string; pause: boolean; disab
   }
 }
 
-function kind(s: Snapshot): string {
+export function kind(s: Snapshot): string {
   switch (s.phase) {
     case "focus":
       return s.paused ? "Paused" : "Focus";
@@ -81,11 +91,18 @@ export function Scene({
   live,
   hidden,
   run,
+  edit,
   primary,
   backToToday,
   onTaskAdded,
+  meeting,
+  nextCategory,
+  onNextCategoryChange,
 }: SceneProps) {
   const [jot, setJot] = useState("");
+  const [catOpen, setCatOpen] = useState(false);
+  const [catDraft, setCatDraft] = useState("");
+  const [catError, setCatError] = useState<string | null>(null);
   const s = snapshot;
   const palette =
     s.phase === "focus" || s.phase === "gapPending"
@@ -98,12 +115,7 @@ export function Scene({
   const angle = Math.PI * (1 - progress);
   const sunX = 600 + Math.cos(angle) * 430;
   const sunY = 470 - Math.sin(angle) * 300;
-  const time =
-    s.phase === "focusOver"
-      ? since(live.sinceMs)
-      : s.phase === "idle" || s.phase === "breakOver"
-        ? "25:00"
-        : clock(live.remainingMs);
+  const time = dial(s, live);
   const p = primaryLabel(s);
   const taskText =
     s.phase === "idle" || s.phase === "breakOver"
@@ -112,6 +124,41 @@ export function Scene({
         ? "Stand up, look far away"
         : (s.taskTitle ?? "Untitled focus — name it from Today");
   const untitled = s.taskTitle === null && (s.phase === "focus" || s.phase === "focusOver");
+  // The session the timer is on can be tagged now; otherwise the chip sets the next focus's tag.
+  const onSession =
+    (s.phase === "focus" || s.phase === "gapPending" || s.phase === "focusOver") &&
+    s.sessionId !== null;
+  const catShown = onSession ? (s.sessionCategory ?? "General") : nextCategory;
+  const catSuggestions = Array.from(new Set([catShown, ...s.categories]));
+
+  useEffect(() => {
+    if (hidden) setCatOpen(false);
+  }, [hidden]);
+
+  const openCategory = () => {
+    setCatDraft(catShown);
+    setCatError(null);
+    setCatOpen(true);
+  };
+
+  const saveCategory = async (e: FormEvent) => {
+    e.preventDefault();
+    const problem = categoryError(catDraft);
+    if (problem) {
+      setCatError(problem);
+      return;
+    }
+    if (onSession && s.sessionId !== null) {
+      const message = await edit(() => api.setSessionCategory(s.sessionId as string, catDraft));
+      if (message) {
+        setCatError(message);
+        return;
+      }
+    } else {
+      onNextCategoryChange(catDraft.trim());
+    }
+    setCatOpen(false);
+  };
 
   const addJot = async (e: FormEvent) => {
     e.preventDefault();
@@ -191,12 +238,36 @@ export function Scene({
           <span className={untitled ? "t untitled" : "t"} title={taskText}>
             {taskText}
           </span>
+          {s.phase === "break" ? null : (
+            <button
+              type="button"
+              className="cat-chip"
+              onClick={openCategory}
+              aria-label={
+                onSession
+                  ? `Category of this focus: ${catShown}`
+                  : `Category for the next focus: ${catShown}`
+              }
+            >
+              <i aria-hidden="true" />
+              <span className="chip-text">{catShown}</span>
+            </button>
+          )}
         </div>
         <div className="time" role="timer" aria-label={`${kind(s)} ${time}`}>
           {time}
           {s.badge ? <span className="badge">+5 · break waiting</span> : null}
         </div>
         <p className="ssub">{subtitle(s)}</p>
+        {meeting ? (
+          <p className="meeting">
+            <i
+              aria-hidden="true"
+              style={meeting.color ? { background: meeting.color } : undefined}
+            />
+            {meetingHint(meeting)}
+          </p>
+        ) : null}
         <div className="acts">
           <button
             type="button"
@@ -216,6 +287,61 @@ export function Scene({
           </button>
         </div>
       </div>
+      <Sheet
+        open={catOpen}
+        onOpenChange={setCatOpen}
+        title={onSession ? "Category of this focus" : "Category for the next focus"}
+        description={
+          onSession
+            ? "History totals focus by category. You can change it later, from here or from History."
+            : "Applies to the next focus you start here. It is never required: a focus without a tag counts as General."
+        }
+      >
+        <form onSubmit={saveCategory} noValidate>
+          <label className="cat-field">
+            <input
+              value={catDraft}
+              maxLength={40}
+              onChange={(e) => {
+                setCatDraft(e.target.value);
+                setCatError(null);
+              }}
+              aria-label="Category"
+              aria-invalid={catError ? true : undefined}
+            />
+            <span>up to 40 characters</span>
+          </label>
+          {catSuggestions.length > 0 ? (
+            <fieldset className="edit-suggest">
+              <legend>Categories already used</legend>
+              <div className="edit-suggest-row">
+                {catSuggestions.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    className="ghost-btn"
+                    onClick={() => {
+                      setCatDraft(c);
+                      setCatError(null);
+                    }}
+                  >
+                    {c}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+          ) : null}
+          <p className="extra-error" role="alert">
+            {catError}
+          </p>
+          <div className="row-acts">
+            <SheetClose className="btn quiet">Cancel</SheetClose>
+            <button type="submit" className="btn solid">
+              Save category
+            </button>
+          </div>
+        </form>
+      </Sheet>
       <form className="slip" autoComplete="off" onSubmit={addJot}>
         <input
           value={jot}

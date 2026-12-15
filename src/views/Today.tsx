@@ -1,8 +1,19 @@
-import { type FormEvent, useState } from "react";
+import { type FormEvent, type ReactNode, useCallback, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { clock, effort, hhmm, type Live, since } from "../lib/format";
+import { titleLength } from "../lib/tasks";
 import type { Snapshot, TaskView } from "../lib/types";
-import { DoneCheckbox, EffortSelect, PauseIcon, PlayIcon, StopIcon } from "../ui";
+import {
+  DoneCheckbox,
+  EffortSelect,
+  LedgerItem,
+  LedgerNav,
+  PauseIcon,
+  PencilIcon,
+  PlayIcon,
+  StopIcon,
+} from "../ui";
+import { TaskEditSheet } from "./TaskEdit";
 
 interface TodayProps {
   snapshot: Snapshot;
@@ -12,6 +23,7 @@ interface TodayProps {
   openScene: () => void;
   newTaskId: string | null;
   onTaskAdded: (before: Snapshot, after: Snapshot) => void;
+  upNext?: ReactNode;
 }
 
 function Pips({ done, est }: { done: number; est: number | null }) {
@@ -105,11 +117,31 @@ export function Today({
   openScene,
   newTaskId,
   onTaskAdded,
+  upNext,
 }: TodayProps) {
   const [title, setTitle] = useState("");
   const [estimate, setEstimate] = useState(2);
   const [error, setError] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  const section = useRef<HTMLElement | null>(null);
   const s = snapshot;
+  const opener = useRef<HTMLElement | null>(null);
+  const closeEdit = useCallback(() => setEditing(null), []);
+  const openEdit = useCallback((taskId: string) => {
+    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setEditing(taskId);
+  }, []);
+  const phaseTarget = useCallback(
+    () =>
+      section.current?.querySelector<HTMLElement>("[data-phase-target]") ??
+      section.current?.querySelector<HTMLElement>(".qa input") ??
+      null,
+    [],
+  );
+  const editFinalFocus = useCallback(() => {
+    const el = opener.current;
+    return el?.isConnected ? el : phaseTarget();
+  }, [phaseTarget]);
   const running = s.phase === "focus";
   const canStart = s.phase !== "break" && s.phase !== "gapPending";
   const open = s.tasks.filter((t) => t.doneAt === null);
@@ -122,7 +154,7 @@ export function Today({
       setError("Give the to-do a title.");
       return;
     }
-    if (trimmed.length > 120) {
+    if (titleLength(trimmed) > 120) {
       setError("Keep the title under 120 characters.");
       return;
     }
@@ -149,6 +181,7 @@ export function Today({
       <button
         type="button"
         className="ib"
+        data-phase-target
         aria-label={s.paused ? "Resume focus" : "Pause focus"}
         onClick={() => run(s.paused ? api.resume : api.pause)}
       >
@@ -185,9 +218,10 @@ export function Today({
           onCheckedChange={(next) => run(() => api.setTaskDone(t.id, next))}
         />
         <div style={{ minWidth: 0 }}>
-          <div className="rt" title={t.title}>
-            {t.title}
-          </div>
+          <LedgerItem value={t.id} className="rt" title={t.title} aria-label={`Edit ${t.title}`}>
+            <span className="rt-text">{t.title}</span>
+            <PencilIcon />
+          </LedgerItem>
           <div className="rm">
             <Pips done={t.pomodoros} est={t.estimate} />
             {t.estimate !== null ? (
@@ -227,6 +261,7 @@ export function Today({
 
   return (
     <section
+      ref={section}
       className="view today"
       aria-label="Today"
       data-hidden={hidden || undefined}
@@ -237,6 +272,7 @@ export function Today({
           <Sentence snapshot={s} live={live} />
         </h1>
         <p className="sub">{subline(s)}</p>
+        {upNext}
 
         {s.phase === "focusOver" ? (
           <div className="cycle-card" data-name="outside-cycle">
@@ -252,7 +288,12 @@ export function Today({
               >
                 Start focus
               </button>
-              <button type="button" className="go" onClick={() => run(api.startBreak)}>
+              <button
+                type="button"
+                className="go"
+                data-phase-target
+                onClick={() => run(api.startBreak)}
+              >
                 <span>
                   <PlayIcon />
                 </span>
@@ -263,9 +304,31 @@ export function Today({
         ) : null}
         {s.phase === "break" && s.breakDeadlineMs !== null ? (
           <div className="cycle-card" data-name="break">
+            <h2 className="break-head" tabIndex={-1} data-phase-target>
+              Break · {clock(live.remainingMs)} left
+            </h2>
+            <p>Until {hhmm(s.breakDeadlineMs)} · always the full 5 minutes</p>
+          </div>
+        ) : null}
+
+        {s.phase === "breakOver" ? (
+          <div className="cycle-card" data-name="break-over">
             <p>
-              <b>Break</b> until {hhmm(s.breakDeadlineMs)} · always the full 5 minutes
+              <b>Break’s over.</b> Start the next focus when you’re ready.
             </p>
+            <div className="acts">
+              <button
+                type="button"
+                className="go"
+                data-phase-target
+                onClick={() => run(() => api.startFocus(null))}
+              >
+                <span>
+                  <PlayIcon />
+                </span>
+                Start focus
+              </button>
+            </div>
           </div>
         ) : null}
 
@@ -292,41 +355,44 @@ export function Today({
           </p>
         ) : null}
 
-        <ul className="list" aria-label="To-dos">
-          {running && s.taskId === null ? (
-            <li className="row is-active untitled" data-task-id="untitled">
-              <span className="check ghost" aria-hidden="true" />
-              <div style={{ minWidth: 0 }}>
-                <div className="rt">Untitled focus</div>
-                <div className="rm">
-                  Press play on a to-do to give this run its name — time carries over
+        <LedgerNav onOpen={openEdit}>
+          <ul className="list" aria-label="To-dos">
+            {running && s.taskId === null ? (
+              <li className="row is-active untitled" data-task-id="untitled">
+                <span className="check ghost" aria-hidden="true" />
+                <div style={{ minWidth: 0 }}>
+                  <div className="rt">Untitled focus</div>
+                  <div className="rm">
+                    Press play on a to-do to give this run its name — time carries over
+                  </div>
+                  <div className="fuse">
+                    <span style={{ transform: `scaleX(${live.progress})` }} />
+                  </div>
                 </div>
-                <div className="fuse">
-                  <span style={{ transform: `scaleX(${live.progress})` }} />
-                </div>
-              </div>
-              <div className="rr">{activeControls}</div>
-            </li>
+                <div className="rr">{activeControls}</div>
+              </li>
+            ) : null}
+            {open.map(row)}
+            {open.length === 0 && !(running && s.taskId === null) ? (
+              <li className="empty">No to-dos yet. Add one above, or just focus.</li>
+            ) : null}
+          </ul>
+          {done.length > 0 ? (
+            <>
+              <h2 className="row-heading">Done today and earlier</h2>
+              <ul className="list" aria-label="Done">
+                {done.map(row)}
+              </ul>
+            </>
           ) : null}
-          {open.map(row)}
-          {open.length === 0 && !(running && s.taskId === null) ? (
-            <li className="empty">No to-dos yet. Add one above, or just focus.</li>
-          ) : null}
-        </ul>
-        {done.length > 0 ? (
-          <>
-            <h2 className="row-heading">Done today and earlier</h2>
-            <ul className="list" aria-label="Done">
-              {done.map(row)}
-            </ul>
-          </>
-        ) : null}
+        </LedgerNav>
 
         {s.phase === "idle" || s.phase === "breakOver" || s.phase === "focusOver" ? (
           <div className="just">
             <span>No task in mind?</span>
             <button
               type="button"
+              data-phase-target={s.phase === "breakOver" ? undefined : true}
               onClick={async () => {
                 if (await run(() => api.startFocus(null))) openScene();
               }}
@@ -336,6 +402,13 @@ export function Today({
           </div>
         ) : null}
       </div>
+      <TaskEditSheet
+        snapshot={s}
+        taskId={editing}
+        onClose={closeEdit}
+        run={run}
+        finalFocus={editFinalFocus}
+      />
     </section>
   );
 }

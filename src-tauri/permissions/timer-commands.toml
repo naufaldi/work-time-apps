@@ -1,6 +1,6 @@
 [[set]]
 identifier = "timer-commands"
-description = "Commands the main window uses to drive the timer and the Today ledger."
+description = "Commands the main window uses to drive the timer, the Today ledger and History."
 permissions = [
   "allow-get-snapshot",
   "allow-start-focus",
@@ -9,9 +9,16 @@ permissions = [
   "allow-finish",
   "allow-start-break",
   "allow-set-extra-focus",
+  "allow-link-session",
+  "allow-set-session-category",
   "allow-resolve-gap",
   "allow-task-create",
   "allow-task-set-done",
+  "allow-task-rename",
+  "allow-task-delete",
+  "allow-history-query",
+  "allow-water-log",
+  "allow-water-settings",
   "allow-request-quit",
   "allow-confirm-quit",
   "allow-hide-window",
@@ -19,4 +26,26 @@ permissions = [
   "allow-auth-start",
   "allow-auth-cancel",
   "allow-auth-sign-out",
+  "allow-calendar-state",
+  "allow-calendar-connect",
+  "allow-calendar-cancel",
+  "allow-calendar-disconnect",
+  "allow-calendar-refresh",
+  "allow-sync-state",
+  "allow-sync-now",
+  "allow-sync-merge-local",
+  "allow-mini-open",
+  "allow-export-data",
+  "allow-account-delete",
+]
+
+[[set]]
+identifier = "mini-commands"
+description = "The only commands the mini window may call: read the timer, its one primary action, show the app, and its always-on-top setting."
+permissions = [
+  "allow-get-snapshot",
+  "allow-mini-primary",
+  "allow-mini-show-main",
+  "allow-mini-state",
+  "allow-mini-set-on-top",
 ]

@@ -5,7 +5,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 use work_time_lib::commands::{
-    ExtraFocusArgs, ResolveGapArgs, StartFocusArgs, TaskCreateArgs, TaskDoneArgs,
+    ExtraFocusArgs, HistoryArgs, LinkSessionArgs, ResolveGapArgs, SessionCategoryArgs,
+    StartFocusArgs, TaskCreateArgs, TaskDeleteArgs, TaskDoneArgs, TaskRenameArgs, WaterLogArgs,
+    WaterSettingsArgs,
 };
 use work_time_lib::engine::Engine;
 use work_time_lib::model::{CmdResult, CommandError};
@@ -34,7 +36,7 @@ fn handle(st: &mut State, cmd: &str, body: &Value) -> CmdResult<Value> {
         "get_snapshot" => {}
         "start_focus" => {
             let a: StartFocusArgs = args(body)?;
-            e.start_focus(now, a.task_id)?;
+            e.start_focus_in(now, a.task_id, a.category)?;
         }
         "pause" => {
             e.pause(now)?;
@@ -52,6 +54,14 @@ fn handle(st: &mut State, cmd: &str, body: &Value) -> CmdResult<Value> {
             let a: ExtraFocusArgs = args(body)?;
             e.set_extra_focus(&a.gap_id, a.minutes)?;
         }
+        "link_session" => {
+            let a: LinkSessionArgs = args(body)?;
+            e.link_session(&a.session_id, a.task_id.as_deref())?;
+        }
+        "set_session_category" => {
+            let a: SessionCategoryArgs = args(body)?;
+            e.set_session_category(&a.session_id, &a.category)?;
+        }
         "resolve_gap" => {
             let a: ResolveGapArgs = args(body)?;
             e.resolve_gap(now, a.answer)?;
@@ -63,6 +73,26 @@ fn handle(st: &mut State, cmd: &str, body: &Value) -> CmdResult<Value> {
         "task_set_done" => {
             let a: TaskDoneArgs = args(body)?;
             e.task_set_done(now, &a.task_id, a.done)?;
+        }
+        "task_rename" => {
+            let a: TaskRenameArgs = args(body)?;
+            e.task_rename(&a.task_id, &a.title)?;
+        }
+        "task_delete" => {
+            let a: TaskDeleteArgs = args(body)?;
+            e.task_delete(&a.task_id)?;
+        }
+        "history_query" => {
+            let a: HistoryArgs = args(body)?;
+            return Ok(serde_json::to_value(e.history(&a.day, now)?)?);
+        }
+        "water_log" => {
+            let a: WaterLogArgs = args(body)?;
+            e.water_log(now, a.kind, a.nudge_id.as_deref())?;
+        }
+        "water_settings" => {
+            let a: WaterSettingsArgs = args(body)?;
+            e.water_settings(now, a.into())?;
         }
         "preview_advance" => {
             let ms = body
@@ -87,6 +117,15 @@ fn handle(st: &mut State, cmd: &str, body: &Value) -> CmdResult<Value> {
                 "mode": null,
                 "account": null,
                 "message": "This is the browser preview. Sign in and Register open Clerk in your system browser from the desktop app only."
+            }));
+        }
+        "sync_state" | "sync_now" | "sync_merge_local" => {
+            return Ok(json!({
+                "state": "preview",
+                "pending": 0,
+                "lastSyncedAt": null,
+                "message": null,
+                "mergeOffer": null
             }));
         }
         _ => {

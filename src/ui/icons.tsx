@@ -37,6 +37,14 @@ export function CupIcon() {
   );
 }
 
+export function DropIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+      <path d="M7 1.6c2.3 2.8 4 5 4 7a4 4 0 0 1-8 0c0-2 1.7-4.2 4-7z" fill="currentColor" />
+    </svg>
+  );
+}
+
 export function TickIcon() {
   return (
     <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
@@ -46,6 +54,38 @@ export function TickIcon() {
         stroke="currentColor"
         strokeWidth="2.2"
         strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+export function MiniIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+      <rect
+        x="1.75"
+        y="3.25"
+        width="12.5"
+        height="9.5"
+        rx="2.25"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+      />
+      <rect x="7.5" y="7.25" width="5" height="3.75" rx="1" fill="currentColor" />
+    </svg>
+  );
+}
+
+export function PencilIcon() {
+  return (
+    <svg className="pencil" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+      <path
+        d="M9.2 2.3l2.5 2.5-6.9 6.9-3.1.6.6-3.1z"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.6"
         strokeLinejoin="round"
       />
     </svg>
