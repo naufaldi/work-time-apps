@@ -604,6 +604,109 @@ fn work_saved_before_sync_existed_uploads_after_the_upgrade() {
 }
 
 #[test]
+fn an_undone_drink_is_deleted_on_the_other_computer_and_never_comes_back() {
+    use work_time_lib::water::WaterKind;
+    let f = fixture();
+    let (mut mac, win) = pair(&f, "user_ana");
+    mac.engine.water_log(T0, WaterKind::Drank, None).unwrap();
+    let keep = mac
+        .engine
+        .snapshot(T0)
+        .unwrap()
+        .water
+        .last_drink_id
+        .unwrap();
+    mac.sync().unwrap();
+    win.sync().unwrap();
+    assert_eq!(water(&win, "drank"), 1);
+
+    // Undo a drink before it ever syncs: no drink reaches the other computer.
+    mac.engine
+        .water_log(T0 + MIN, WaterKind::Drank, None)
+        .unwrap();
+    let early = mac
+        .engine
+        .snapshot(T0 + MIN)
+        .unwrap()
+        .water
+        .last_drink_id
+        .unwrap();
+    mac.engine.water_undo(T0 + MIN + SEC, &early).unwrap();
+    assert_eq!(water(&mac, "drank"), 1);
+
+    // Log and sync a second drink, then undo it on this computer.
+    mac.engine
+        .water_log(T0 + 2 * MIN, WaterKind::Drank, None)
+        .unwrap();
+    let gone = mac
+        .engine
+        .snapshot(T0 + 2 * MIN)
+        .unwrap()
+        .water
+        .last_drink_id
+        .unwrap();
+    assert_ne!(gone, keep);
+    mac.sync().unwrap();
+    win.sync().unwrap();
+    assert_eq!(water(&win, "drank"), 2);
+    assert_eq!(
+        win.count(&format!("SELECT COUNT(*) FROM water WHERE id = '{gone}'")),
+        1
+    );
+    mac.engine.water_undo(T0 + 2 * MIN + SEC, &gone).unwrap();
+    mac.sync().unwrap();
+    win.sync().unwrap();
+    assert_eq!(water(&mac, "drank"), 1);
+    assert_eq!(
+        water(&win, "drank"),
+        1,
+        "the tombstone removes the undone drink"
+    );
+    assert_eq!(
+        win.count(&format!("SELECT COUNT(*) FROM water WHERE id = '{gone}'")),
+        0
+    );
+    assert_eq!(
+        win.count(&format!("SELECT COUNT(*) FROM water WHERE id = '{keep}'")),
+        1
+    );
+
+    // A device that has never seen the drink pulls core and tombstone together: it never adds it.
+    mac.engine
+        .water_log(T0 + 5 * MIN, WaterKind::Drank, None)
+        .unwrap();
+    let unseen = mac
+        .engine
+        .snapshot(T0 + 5 * MIN)
+        .unwrap()
+        .water
+        .last_drink_id
+        .unwrap();
+    mac.sync().unwrap();
+    mac.engine.water_undo(T0 + 5 * MIN + SEC, &unseen).unwrap();
+    mac.sync().unwrap();
+    win.sync().unwrap();
+    assert_eq!(water(&win, "drank"), 1);
+    assert_eq!(
+        win.count(&format!("SELECT COUNT(*) FROM water WHERE id = '{unseen}'")),
+        0
+    );
+
+    // Syncing again never revives it, and another account sees nothing.
+    mac.sync().unwrap();
+    win.sync().unwrap();
+    let ben = device(&f, "user_ben", f.sign_in("user_ben"));
+    ben.sync().unwrap();
+    assert_eq!(water(&mac, "drank"), 1);
+    assert_eq!(water(&win, "drank"), 1);
+    assert_eq!(water(&ben, "drank"), 0);
+    assert_eq!(
+        ben.count(&format!("SELECT COUNT(*) FROM water WHERE id = '{gone}'")),
+        0
+    );
+}
+
+#[test]
 fn extra_focus_minutes_survive_moving_into_the_account_and_syncing() {
     let f = fixture();
     let (mac, win) = pair(&f, "user_ana");

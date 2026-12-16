@@ -27,6 +27,8 @@ export interface DayStats {
 export interface WaterNudge {
   id: string;
   at: number;
+  /** True for a timed reminder, false for a card raised at break start. */
+  timed: boolean;
 }
 
 export interface WaterView {
@@ -35,6 +37,9 @@ export interface WaterView {
   target: number | null;
   drinksToday: number;
   nudge: WaterNudge | null;
+  timedMin: number | null;
+  nextReminderAt: number | null;
+  lastDrinkId: string | null;
 }
 
 export type WaterKind = "drank" | "skip";
@@ -43,6 +48,7 @@ export interface WaterSettings {
   enabled: boolean;
   intervalMin: number;
   target: number | null;
+  timedMin: number | null;
 }
 
 export interface Snapshot {

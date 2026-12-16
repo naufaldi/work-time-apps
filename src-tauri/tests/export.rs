@@ -1576,3 +1576,18 @@ fn csv_follows_a_split_focus_that_history_moved_to_another_to_do() {
     assert_eq!(v["days"][0]["focusMs"].as_i64(), Some(h.focus_ms));
     assert_eq!(v["days"][0]["pomodoros"].as_i64(), Some(h.pomodoros));
 }
+
+#[test]
+fn an_undone_drink_is_left_out_of_the_json_export() {
+    let t0 = at(16, 10, 0);
+    let mut e = Engine::open_in_memory(t0).unwrap();
+    e.water_log(t0, WaterKind::Drank, None).unwrap();
+    e.water_log(t0 + MIN, WaterKind::Drank, None).unwrap();
+    let id = e.snapshot(t0 + MIN).unwrap().water.last_drink_id.unwrap();
+    e.water_undo(t0 + MIN + 1_000, &id).unwrap();
+    let out = e.export(ExportFormat::Json, t0 + 2 * MIN).unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&out.bytes).unwrap();
+    let logs = v["waterLogs"].as_array().unwrap();
+    assert_eq!(logs.len(), 1, "the undone drink is not exported");
+    assert_eq!(logs[0]["kind"].as_str(), Some("drank"));
+}

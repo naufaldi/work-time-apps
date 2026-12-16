@@ -26,7 +26,7 @@ const KINDS: Record<string, readonly string[]> = {
   task: ["title", "estimate", "done_at", "deleted", "created_at"],
   session: ["core", "extra_min", "link", "category"],
   break: ["core"],
-  water: ["core"],
+  water: ["core", "deleted"],
 };
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 const HLC = /^\d{13}-[0-9a-f]{4}-[A-Za-z0-9_-]{1,64}$/;

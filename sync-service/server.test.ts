@@ -84,6 +84,29 @@ describe("sync service", () => {
     expect(undelete.fields.deleted?.v).toBe(true);
   });
 
+  test("water logs accept the sticky deleted tombstone field", async () => {
+    const { call } = service();
+    const pushed = await call("POST", "/v1/push", "at-ana", {
+      ops: [
+        {
+          opId: "op-w1",
+          kind: "water",
+          id: "w1",
+          fields: {
+            core: { v: { at: 1_000, kind: "drank" }, hlc: hlc(1_000) },
+            deleted: { v: true, hlc: hlc(1_001) },
+          },
+        },
+      ],
+    });
+    expect(pushed.status).toBe(200);
+    const page = await (await call("GET", "/v1/changes?after=0", "at-ana")).json();
+    expect(page.records).toHaveLength(1);
+    expect(page.records[0].kind).toBe("water");
+    expect(page.records[0].fields.core.v).toEqual({ at: 1_000, kind: "drank" });
+    expect(page.records[0].fields.deleted.v).toBe(true);
+  });
+
   test("pages follow the cursor without gaps or repeats", async () => {
     const { call } = service();
     const ops = Array.from({ length: 5 }, (_, i) =>

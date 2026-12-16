@@ -54,7 +54,16 @@ const base: Snapshot = {
   sessionCategory: "General",
   today: { pomodoros: 0, focusMs: 0, partialMs: 0 },
   tasks: [],
-  water: { enabled: true, intervalMin: 60, target: null, drinksToday: 0, nudge: null },
+  water: {
+    enabled: true,
+    intervalMin: 60,
+    target: null,
+    drinksToday: 0,
+    nudge: null,
+    timedMin: null,
+    nextReminderAt: null,
+    lastDrinkId: null,
+  },
 };
 
 test("the display is derived from the deadline, and a paused run holds still", () => {

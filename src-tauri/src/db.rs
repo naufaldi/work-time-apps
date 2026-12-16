@@ -1,5 +1,41 @@
 use rusqlite::Connection;
 
+/// Migration 6. Timed water reminders and Undo tombstones. The water table is rebuilt with a
+/// nullable `break_id` (NULL marks a timed reminder; break cards keep their break id), copying
+/// every existing log, date and answer verbatim. Undo records its id in `water_deleted`, which
+/// queues the sticky `deleted` field on the same water sync record.
+pub const WATER_TIMED_SCHEMA: &str = r#"
+DROP TABLE IF EXISTS water_v2;
+CREATE TABLE water_v2 (
+  id TEXT PRIMARY KEY,
+  at INTEGER NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('drank','skip','nudge')),
+  break_id TEXT,
+  answer TEXT CHECK (answer IS NULL OR answer IN ('drank','skip')),
+  answered_at INTEGER,
+  CHECK (kind = 'nudge' OR answer IS NULL),
+  CHECK (break_id IS NULL OR kind = 'nudge')
+);
+INSERT INTO water_v2 (id, at, kind, break_id, answer, answered_at)
+  SELECT id, at, kind, break_id, answer, answered_at FROM water;
+DROP TABLE water;
+ALTER TABLE water_v2 RENAME TO water;
+CREATE INDEX water_kind_at ON water(kind, at);
+DROP TRIGGER IF EXISTS sync_water_insert;
+CREATE TRIGGER sync_water_insert AFTER INSERT ON water
+WHEN new.kind IN ('drank', 'skip') AND (SELECT applying FROM sync_state WHERE id = 1) = 0
+BEGIN
+  INSERT OR REPLACE INTO sync_dirty VALUES ('water', new.id, 'core', CAST(unixepoch('subsec') * 1000 AS INTEGER));
+END;
+CREATE TABLE IF NOT EXISTS water_deleted (id TEXT PRIMARY KEY);
+DROP TRIGGER IF EXISTS sync_water_undo;
+CREATE TRIGGER sync_water_undo AFTER INSERT ON water_deleted
+WHEN (SELECT applying FROM sync_state WHERE id = 1) = 0
+BEGIN
+  INSERT OR REPLACE INTO sync_dirty VALUES ('water', new.id, 'deleted', CAST(unixepoch('subsec') * 1000 AS INTEGER));
+END;
+"#;
+
 const MIGRATIONS: &[&str] = &[
     r#"
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -74,6 +110,7 @@ CREATE INDEX water_kind_at ON water(kind, at);
 "#,
     crate::sync::store::WATER_SCHEMA,
     crate::sync::store::EDIT_SCHEMA,
+    WATER_TIMED_SCHEMA,
 ];
 
 pub fn migrate(conn: &mut Connection) -> rusqlite::Result<()> {

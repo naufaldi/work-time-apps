@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use work_time_lib::commands::{
     ExtraFocusArgs, HistoryArgs, LinkSessionArgs, ResolveGapArgs, SessionCategoryArgs,
     StartFocusArgs, TaskCreateArgs, TaskDeleteArgs, TaskDoneArgs, TaskRenameArgs, WaterLogArgs,
-    WaterSettingsArgs,
+    WaterSettingsArgs, WaterUndoArgs,
 };
 use work_time_lib::engine::Engine;
 use work_time_lib::model::{CmdResult, CommandError};
@@ -93,6 +93,10 @@ fn handle(st: &mut State, cmd: &str, body: &Value) -> CmdResult<Value> {
         "water_settings" => {
             let a: WaterSettingsArgs = args(body)?;
             e.water_settings(now, a.into())?;
+        }
+        "water_undo" => {
+            let a: WaterUndoArgs = args(body)?;
+            e.water_undo(now, &a.drink_id)?;
         }
         "preview_advance" => {
             let ms = body

@@ -19,6 +19,7 @@ permissions = [
   "allow-history-query",
   "allow-water-log",
   "allow-water-settings",
+  "allow-water-undo",
   "allow-request-quit",
   "allow-confirm-quit",
   "allow-hide-window",

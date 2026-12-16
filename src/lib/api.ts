@@ -94,6 +94,7 @@ export const api = {
   deleteTask: (taskId: string) => call<Snapshot>("task_delete", { args: { taskId } }),
   history: (day: string) => call<HistoryWeek>("history_query", { args: { day } }),
   logDrink: () => call<Snapshot>("water_log", { args: { kind: "drank", nudgeId: null } }),
+  undoDrink: (drinkId: string) => call<Snapshot>("water_undo", { args: { drinkId } }),
   answerNudge: (nudgeId: string, kind: WaterKind) =>
     call<Snapshot>("water_log", { args: { kind, nudgeId } }),
   waterSettings: (settings: WaterSettings) => call<Snapshot>("water_settings", { args: settings }),
