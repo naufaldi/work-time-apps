@@ -2,7 +2,7 @@ import { useCallback, useState } from "react";
 import { api, errorMessage, isPreview } from "./lib/api";
 import { nextMeeting, viewForAccount } from "./lib/calendar";
 import { DEFAULT_CATEGORY } from "./lib/edits";
-import { clock, live as liveOf, since } from "./lib/format";
+import { live as liveOf, navClock } from "./lib/format";
 import type { Snapshot } from "./lib/types";
 import { useCalendar } from "./lib/useCalendar";
 import { useTimer } from "./lib/useTimer";
@@ -85,12 +85,7 @@ export function App() {
   if (!snapshot) return <div className="app" />;
 
   const live = liveOf(snapshot, now);
-  const mini =
-    snapshot.phase === "focus" || snapshot.phase === "break"
-      ? clock(live.remainingMs)
-      : snapshot.phase === "focusOver"
-        ? since(live.sinceMs)
-        : "";
+  const mini = navClock(snapshot, live);
   const isScene = surface === "scene";
   const meeting = tagged.view ? nextMeeting(tagged.view, now) : null;
   const revision = [

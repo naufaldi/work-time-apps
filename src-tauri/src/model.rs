@@ -213,6 +213,8 @@ pub struct Snapshot {
     /// Focus deadline while running; `None` while paused.
     pub deadline_ms: Option<i64>,
     pub remaining_ms: Option<i64>,
+    /// FocusOver only: start of the Outside-cycle gap, which is the focus deadline (the actual
+    /// finish time when the 25:00 countdown completed).
     pub gap_start_ms: Option<i64>,
     pub badge: bool,
     pub break_deadline_ms: Option<i64>,

@@ -487,14 +487,17 @@ try {
   await advance(25 * MIN + 5_000);
   await advance(5 * MIN);
   await inMini();
-  await waitFor("Start break", async () => (await textOf(".mini-pill")).includes("Start break"));
+  await waitFor("Start 5-minute break", async () =>
+    (await textOf(".mini-pill")).includes("Start 5-minute break"),
+  );
   st = await snap();
   check(
-    "focus done: +m:ss, badge and Start break, one Pomodoro credited",
-    (await textOf(".mini-time")).startsWith("+") &&
+    "focus done: static 25:00, completion line, badge and Start 5-minute break, one Pomodoro credited",
+    (await textOf(".mini-time")) === "25:00" &&
+      (await textOf(".mini-done")).includes("25 min complete · finished ") &&
       st.badge &&
       st.today.pomodoros === startPomodoros + 1,
-    `${await textOf(".mini-time")} badge=${st.badge}`,
+    `${await textOf(".mini-time")} | ${await textOf(".mini-done")} badge=${st.badge}`,
   );
   await shot("mini-focus-over__window__after");
 
