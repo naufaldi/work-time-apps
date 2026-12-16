@@ -1,6 +1,7 @@
 export { type Choice, ChoiceSelect } from "./ChoiceSelect";
 export { type ConfirmAction, ConfirmDialog } from "./ConfirmDialog";
 export { DayStrip, type StripDay } from "./DayStrip";
+export { Disclosure } from "./Disclosure";
 export { DoneCheckbox } from "./DoneCheckbox";
 export { EffortSelect } from "./EffortSelect";
 export {
