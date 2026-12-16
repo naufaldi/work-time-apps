@@ -2,9 +2,10 @@ import { type FormEvent, useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { meetingHint } from "../lib/calendar";
 import { categoryError } from "../lib/edits";
-import { dial, hhmm, type Live } from "../lib/format";
+import { completionLine, dial, hhmm, type Live } from "../lib/format";
 import type { Meeting, Snapshot } from "../lib/types";
 import { PauseIcon, PlayIcon, Sheet, SheetClose } from "../ui";
+import "./Completion.css";
 import { SceneNotebook } from "./SceneNotebook";
 
 interface SceneProps {
@@ -38,7 +39,7 @@ export function primaryLabel(s: Snapshot): { text: string; pause: boolean; disab
         ? { text: "Resume", pause: false, disabled: false }
         : { text: "Pause", pause: true, disabled: false };
     case "focusOver":
-      return { text: "Start break", pause: false, disabled: false };
+      return { text: "Start 5-minute break", pause: false, disabled: false };
     case "break":
       return { text: "On break", pause: false, disabled: true };
     case "gapPending":
@@ -73,7 +74,7 @@ function subtitle(s: Snapshot): string {
         ? "Paused · the countdown is holding"
         : `ends ${hhmm(s.deadlineMs)} · ${nth}`;
     case "focusOver":
-      return "Outside the cycle · not counted until you add it";
+      return completionLine(s);
     case "break":
       return s.breakDeadlineMs !== null
         ? `back at ${hhmm(s.breakDeadlineMs)} · the full 5 minutes`
@@ -240,7 +241,7 @@ export function Scene({
         </div>
         <div className="time" role="timer" aria-label={`${kind(s)} ${time}`}>
           {time}
-          {s.badge ? <span className="badge">+5 · break waiting</span> : null}
+          {s.badge ? <span className="badge">break waiting</span> : null}
         </div>
         <p className="ssub">{subtitle(s)}</p>
         {meeting ? (
@@ -266,6 +267,15 @@ export function Scene({
               <kbd>Space</kbd>
             </span>
           </button>
+          {s.phase === "focusOver" ? (
+            <button
+              type="button"
+              className="round next-focus"
+              onClick={() => run(() => api.startFocus(null, nextCategory))}
+            >
+              Start next focus
+            </button>
+          ) : null}
           <button type="button" className="round" onClick={backToToday}>
             ← Today
           </button>

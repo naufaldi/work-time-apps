@@ -9,12 +9,6 @@ export function clock(ms: number): string {
   return `${String(m).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
 }
 
-/** Elapsed Outside-cycle time, "+m:ss". */
-export function since(ms: number): string {
-  const s = Math.max(0, Math.floor(ms / 1000));
-  return `+${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-}
-
 export function minutes(ms: number): string {
   const m = Math.floor(Math.max(0, ms) / MIN);
   if (m < 60) return `${m}m`;
@@ -134,16 +128,30 @@ export function effort(t: Pick<TaskView, "pomodoros" | "focusMs" | "partialMs">)
 /** Live view of a snapshot at `now` on the engine's clock. The renderer never advances the timer. */
 export interface Live {
   remainingMs: number;
-  sinceMs: number;
   progress: number;
 }
 
-/** The big clock on Scene and the mini window: time left, "+m:ss" outside the cycle, or a
- * fresh 25:00 when nothing runs. */
+/** The static focus-done line: the credited 25 minutes and the actual finish time. Never counts
+ * overtime. `gapStartMs` is the focus deadline, when the countdown reached 25:00. */
+export function completionLine(s: Pick<Snapshot, "gapStartMs">): string {
+  return s.gapStartMs === null
+    ? "25 min complete"
+    : `25 min complete · finished ${hhmm(s.gapStartMs)}`;
+}
+
+/** The big clock on Scene and the mini window: time left, a stopped 25:00 once focus is done or
+ * when nothing runs. */
 export function dial(s: Snapshot, l: Live): string {
-  if (s.phase === "focusOver") return since(l.sinceMs);
-  if (s.phase === "idle" || s.phase === "breakOver") return "25:00";
+  if (s.phase === "focusOver" || s.phase === "idle" || s.phase === "breakOver") return "25:00";
   return clock(l.remainingMs);
+}
+
+/** The header clock next to Scene: the running countdown, a stopped 25:00 once focus is done,
+ * or nothing when the header has no clock to show. */
+export function navClock(s: Snapshot, l: Live): string {
+  if (s.phase === "focus" || s.phase === "break") return clock(l.remainingMs);
+  if (s.phase === "focusOver") return "25:00";
+  return "";
 }
 
 const FOCUS_MS = 25 * MIN;
@@ -155,21 +163,20 @@ export function live(s: Snapshot, now: number): Live {
       const remainingMs = s.paused
         ? (s.remainingMs ?? 0)
         : Math.max(0, (s.deadlineMs ?? now) - now);
-      return { remainingMs, sinceMs: 0, progress: 1 - remainingMs / FOCUS_MS };
+      return { remainingMs, progress: 1 - remainingMs / FOCUS_MS };
     }
     case "focusOver":
-      return { remainingMs: 0, sinceMs: Math.max(0, now - (s.gapStartMs ?? now)), progress: 1 };
+      return { remainingMs: 0, progress: 1 };
     case "break": {
       const remainingMs = Math.max(0, (s.breakDeadlineMs ?? now) - now);
-      return { remainingMs, sinceMs: 0, progress: 1 - remainingMs / BREAK_MS };
+      return { remainingMs, progress: 1 - remainingMs / BREAK_MS };
     }
     case "gapPending":
       return {
         remainingMs: s.remainingMs ?? 0,
-        sinceMs: 0,
         progress: 1 - (s.remainingMs ?? 0) / FOCUS_MS,
       };
     default:
-      return { remainingMs: FOCUS_MS, sinceMs: 0, progress: 0 };
+      return { remainingMs: FOCUS_MS, progress: 0 };
   }
 }

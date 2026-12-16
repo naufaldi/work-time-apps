@@ -1,6 +1,6 @@
 import { type FormEvent, type ReactNode, useCallback, useRef, useState } from "react";
 import { api } from "../lib/api";
-import { clock, effort, hhmm, type Live, since } from "../lib/format";
+import { clock, completionLine, effort, hhmm, type Live } from "../lib/format";
 import { titleLength } from "../lib/tasks";
 import type { Snapshot, TaskView } from "../lib/types";
 import {
@@ -13,6 +13,7 @@ import {
   PlayIcon,
   StopIcon,
 } from "../ui";
+import "./Completion.css";
 import { TaskEditSheet } from "./TaskEdit";
 
 interface TodayProps {
@@ -64,7 +65,8 @@ function Sentence({ snapshot, live }: { snapshot: Snapshot; live: Live }) {
       return (
         <>
           <span className="soft">Focus done on</span> <span className="mark">{subject}</span>
-          <span className="soft">. Break whenever you’re ready.</span>
+          <span className="soft">.</span>{" "}
+          <span className="done-summary">{completionLine(snapshot)}.</span>
         </>
       );
     case "break":
@@ -277,7 +279,7 @@ export function Today({
         {s.phase === "focusOver" ? (
           <div className="cycle-card" data-name="outside-cycle">
             <p>
-              <b>{since(live.sinceMs)}</b> since focus ended · outside the cycle, not counted
+              <b>Outside the cycle</b> · not counted
               {s.badge ? " · break waiting" : ""}
             </p>
             <div className="acts">
@@ -286,7 +288,7 @@ export function Today({
                 className="ghost-btn"
                 onClick={() => run(() => api.startFocus(null))}
               >
-                Start focus
+                Start next focus
               </button>
               <button
                 type="button"
@@ -297,7 +299,7 @@ export function Today({
                 <span>
                   <PlayIcon />
                 </span>
-                Start break
+                Start 5-minute break
               </button>
             </div>
           </div>

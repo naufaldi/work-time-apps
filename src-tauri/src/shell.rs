@@ -117,84 +117,20 @@ fn deliver(app: &AppHandle, alerts: &[Alert]) {
     }
 }
 
-fn fmt_clock(ms: i64) -> String {
-    let s = (ms.max(0) + 999) / 1000;
-    format!("{:02}:{:02}", s / 60, s % 60)
-}
-
-fn fmt_since(ms: i64) -> String {
-    let s = ms.max(0) / 1000;
-    format!("+{}:{:02}", s / 60, s % 60)
-}
-
 fn publish(app: &AppHandle, snap: &Snapshot) {
     let _ = app.emit(SNAPSHOT_EVENT, snap);
-    let (title, tip, primary, secondary): (String, String, (&str, bool), (&str, bool)) =
-        match snap.phase {
-            "focus" if snap.paused => {
-                let c = fmt_clock(snap.remaining_ms.unwrap_or(0));
-                (
-                    format!("Paused {c}"),
-                    format!("Focus paused · {c} left"),
-                    ("Resume", true),
-                    ("Finish now (partial)", true),
-                )
-            }
-            "focus" => {
-                let c = fmt_clock(snap.remaining_ms.unwrap_or(0));
-                (
-                    c.clone(),
-                    format!("Focus · {c} left"),
-                    ("Pause", true),
-                    ("Finish now (partial)", true),
-                )
-            }
-            "focusOver" => {
-                let since = fmt_since(snap.now_ms - snap.gap_start_ms.unwrap_or(snap.now_ms));
-                let badge = if snap.badge { " ●" } else { "" };
-                (
-                    format!("{since}{badge}"),
-                    format!(
-                        "Focus done · {since} since focus ended{}",
-                        if snap.badge { " · break waiting" } else { "" }
-                    ),
-                    ("Start break", true),
-                    ("Start focus", true),
-                )
-            }
-            "break" => {
-                let c = fmt_clock(snap.remaining_ms.unwrap_or(0));
-                (
-                    format!("Break {c}"),
-                    format!("Break · {c} left"),
-                    ("On break", false),
-                    ("Start focus", false),
-                )
-            }
-            "gapPending" => (
-                "Away?".into(),
-                "Answer keep or discard in the app".into(),
-                ("Keep or discard…", true),
-                ("Start focus", false),
-            ),
-            _ => (
-                String::new(),
-                "Work Time · ready".into(),
-                ("Start focus", true),
-                ("Finish now (partial)", false),
-            ),
-        };
+    let view = crate::tray::tray_text(snap);
     if let Some(tray) = app.tray_by_id("main") {
-        let _ = tray.set_title(Some(title.as_str()));
-        let _ = tray.set_tooltip(Some(tip.as_str()));
+        let _ = tray.set_title(Some(view.title.as_str()));
+        let _ = tray.set_tooltip(Some(view.tooltip.as_str()));
     }
     #[cfg(target_os = "windows")]
     update_tray_icon(app, crate::tray::tray_icon_kind(snap));
     if let Some(items) = app.try_state::<TrayItems>() {
-        let _ = items.primary.set_text(primary.0);
-        let _ = items.primary.set_enabled(primary.1);
-        let _ = items.secondary.set_text(secondary.0);
-        let _ = items.secondary.set_enabled(secondary.1);
+        let _ = items.primary.set_text(view.primary.0);
+        let _ = items.primary.set_enabled(view.primary.1);
+        let _ = items.secondary.set_text(view.secondary.0);
+        let _ = items.secondary.set_enabled(view.secondary.1);
     }
 }
 

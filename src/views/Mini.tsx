@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { dial, live as liveOf } from "../lib/format";
-import { miniPrimary, miniTask } from "../lib/mini";
+import { miniDetail, miniPrimary, miniTask } from "../lib/mini";
 import type { MiniView } from "../lib/types";
 import { useSnapshotClock } from "../lib/useTimer";
 import { CupIcon, PauseIcon, PlayIcon, SettingSwitch, showToast, Toasts } from "../ui";
+import "./Completion.css";
 import { kind } from "./Scene";
 
 const DOUBLE_CLICK_MS = 500;
@@ -24,6 +25,7 @@ export function Mini() {
   const live = liveOf(snapshot, now);
   const primary = miniPrimary(snapshot);
   const task = miniTask(snapshot);
+  const detail = miniDetail(snapshot);
   const untitled = snapshot.taskTitle === null && task === "Untitled";
   const icon =
     primary.action === "pause" ? (
@@ -73,6 +75,7 @@ export function Mini() {
       <p className={untitled ? "mini-task untitled" : "mini-task"} title={task}>
         {task}
       </p>
+      {detail ? <p className="mini-done">{detail}</p> : null}
       <div className="mini-acts">
         <button
           type="button"

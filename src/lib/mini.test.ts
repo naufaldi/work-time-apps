@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { dial, live } from "./format";
-import { miniPrimary, miniTask } from "./mini";
+import { miniDetail, miniPrimary, miniTask } from "./mini";
 import type { Snapshot } from "./types";
 
 const NOW = 1_797_238_800_000;
@@ -65,8 +65,16 @@ describe("mini window", () => {
   test("shows the same clock as Scene from the same deadline", () => {
     const s = snap({ phase: "focus", deadlineMs: NOW + 25 * 60_000 - 1_200 });
     expect(dial(s, live(s, NOW))).toBe("24:59");
-    const over = snap({ phase: "focusOver", gapStartMs: NOW - 65_000 });
-    expect(dial(over, live(over, NOW))).toBe("+1:05");
     expect(dial(snap({ phase: "idle" }), live(snap({ phase: "idle" }), NOW))).toBe("25:00");
+  });
+
+  test("focus done offers Start 5-minute break and a static 25:00, never +overtime", () => {
+    const finishedAt = new Date(2026, 11, 14, 10, 42).getTime();
+    const over = snap({ phase: "focusOver", gapStartMs: finishedAt });
+    expect(miniPrimary(over)).toEqual({ text: "Start 5-minute break", action: "startBreak" });
+    expect(dial(over, live(over, NOW))).toBe("25:00");
+    expect(dial(over, live(over, NOW + 10 * 60_000))).toBe("25:00");
+    expect(miniDetail(over)).toBe("25 min complete · finished 10:42");
+    expect(miniDetail(snap({ phase: "focus" }))).toBeNull();
   });
 });

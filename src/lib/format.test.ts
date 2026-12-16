@@ -1,13 +1,15 @@
 import { expect, test } from "bun:test";
 import {
   clock,
+  completionLine,
+  dial,
   duration,
   effort,
   live,
   longDay,
+  navClock,
   share,
   shiftDay,
-  since,
   span,
   weekRange,
   weekStartOf,
@@ -32,7 +34,6 @@ test("the countdown reads 25:00 at the start and 00:00 only at the deadline", ()
   expect(clock(25 * MIN - 200)).toBe("25:00");
   expect(clock(1)).toBe("00:01");
   expect(clock(0)).toBe("00:00");
-  expect(since(6 * MIN + 10_000)).toBe("+6:10");
 });
 
 const base: Snapshot = {
@@ -71,7 +72,22 @@ test("the display is derived from the deadline, and a paused run holds still", (
   const paused = { ...base, paused: true, deadlineMs: null, remainingMs: 12 * MIN };
   expect(live(paused, 99 * MIN).remainingMs).toBe(12 * MIN);
   const over = { ...base, phase: "focusOver" as const, gapStartMs: 25 * MIN };
-  expect(live(over, 31 * MIN).sinceMs).toBe(6 * MIN);
+  expect(live(over, 31 * MIN)).toEqual({ remainingMs: 0, progress: 1 });
+});
+
+test("focus done stops the visible count at 25:00 and never ticks overtime", () => {
+  const finishedAt = new Date(2026, 11, 14, 10, 42).getTime();
+  const over = { ...base, phase: "focusOver" as const, gapStartMs: finishedAt };
+  expect(dial(over, live(over, finishedAt))).toBe("25:00");
+  expect(dial(over, live(over, finishedAt + 10 * MIN + 13_000))).toBe("25:00");
+  expect(completionLine(over)).toBe("25 min complete · finished 10:42");
+  expect(completionLine({ ...over, gapStartMs: null })).toBe("25 min complete");
+  expect(navClock(over, live(over, finishedAt + 10 * MIN + 13_000))).toBe("25:00");
+  const running = { ...base, deadlineMs: finishedAt + 15 * MIN };
+  expect(navClock(running, live(running, finishedAt))).toBe("15:00");
+  const onBreak = { ...base, phase: "break" as const, breakDeadlineMs: finishedAt + 5 * MIN };
+  expect(navClock(onBreak, live(onBreak, finishedAt))).toBe("05:00");
+  expect(navClock({ ...base, phase: "idle" as const }, live(base, finishedAt))).toBe("");
 });
 
 test("history durations read as US-119 writes them", () => {
