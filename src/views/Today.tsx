@@ -53,7 +53,7 @@ function Sentence({ snapshot, live }: { snapshot: Snapshot; live: Live }) {
       ) : (
         <>
           <span className="soft">You’re on</span> <span className="mark">{subject}</span>{" "}
-          <span style={{ whiteSpace: "nowrap" }}>
+          <span className="sent-tail">
             <span className="soft">with</span>{" "}
             <span className="mark clock">{clock(live.remainingMs)}</span>{" "}
             <span className="soft">to go.</span>
