@@ -16,6 +16,7 @@ import {
 import { shownWeek } from "../lib/history";
 import type { DayHistory, HistoryEntry, HistoryWeek, Snapshot, TaskView } from "../lib/types";
 import { ChoiceSelect, DayStrip, Sheet, SheetClose, type StripDay } from "../ui";
+import { HistorySummary } from "./HistorySummary";
 
 interface HistoryProps {
   hidden: boolean;
@@ -477,24 +478,27 @@ export function History({
             </p>
           ) : null}
           {showing ? (
-            <div className="hist-grid">
-              <Totals d={showing.selected} />
-              <section className="hist-card" aria-label="Timeline">
-                {showing.selected.entries.length === 0 ? (
-                  <p className="tl-empty">No finished focus or breaks on this day.</p>
-                ) : (
-                  <ol className="timeline">
-                    {showing.selected.entries.map((x) => (
-                      <Entry
-                        key={`${x.kind}:${x.id}`}
-                        x={x}
-                        onEdit={x.kind === "focus" ? () => setEditingId(x.id) : undefined}
-                      />
-                    ))}
-                  </ol>
-                )}
-              </section>
-            </div>
+            <>
+              <HistorySummary d={showing.selected} />
+              <div className="hist-grid">
+                <Totals d={showing.selected} />
+                <section className="hist-card" aria-label="Timeline">
+                  {showing.selected.entries.length === 0 ? (
+                    <p className="tl-empty">No finished focus or breaks on this day.</p>
+                  ) : (
+                    <ol className="timeline">
+                      {showing.selected.entries.map((x) => (
+                        <Entry
+                          key={`${x.kind}:${x.id}`}
+                          x={x}
+                          onEdit={x.kind === "focus" ? () => setEditingId(x.id) : undefined}
+                        />
+                      ))}
+                    </ol>
+                  )}
+                </section>
+              </div>
+            </>
           ) : error ? null : (
             <p className="tl-empty" aria-busy="true">
               Loading…

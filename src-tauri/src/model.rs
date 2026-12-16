@@ -177,6 +177,10 @@ pub struct DayHistory {
     pub break_ms: i64,
     pub partial_ms: i64,
     pub pomodoros: i64,
+    /// Distinct to-dos marked done on this local day, including ones deleted later.
+    pub tasks_completed: i64,
+    /// Drinks logged on this local day; never reminder records, skipped nudges or volume.
+    pub drinks_logged: i64,
     /// Focus categories with time, largest first, then the Break row.
     pub categories: Vec<CategoryTotal>,
     pub entries: Vec<HistoryEntry>,
