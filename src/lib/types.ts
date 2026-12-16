@@ -117,6 +117,8 @@ export interface DayHistory {
   breakMs: number;
   partialMs: number;
   pomodoros: number;
+  tasksCompleted: number;
+  drinksLogged: number;
   categories: CategoryTotal[];
   entries: HistoryEntry[];
 }

@@ -13,6 +13,8 @@ const week = (profile: string): HistoryWeek => ({
     breakMs: 0,
     partialMs: 0,
     pomodoros: 1,
+    tasksCompleted: 0,
+    drinksLogged: 0,
     categories: [],
     entries: [],
   },

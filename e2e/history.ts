@@ -118,6 +118,13 @@ const textOf = (css: string) =>
   );
 const count = (css: string) =>
   wd.exec<number>(s, "return document.querySelectorAll(arguments[0]).length", [css]);
+const summary = async () => ({
+  pomodoros: await textOf('.hist-summary [data-metric="pomodoros"] dd'),
+  tasks: await textOf('.hist-summary [data-metric="tasks"] dd'),
+  water: await textOf('.hist-summary [data-metric="water"] dd'),
+});
+const summaryText = (x: { pomodoros: string; tasks: string; water: string }) =>
+  `${x.pomodoros}/${x.tasks}/${x.water}`;
 const attr = (css: string, name: string) =>
   wd.exec<string | null>(
     s,
@@ -151,6 +158,7 @@ async function selectDay(d: string) {
       (await textOf(".hist-date")) !== "" &&
       (await attr(day(d), "aria-selected")) === "true" &&
       (await count(".hist-grid")) === 1 &&
+      (await count(".hist-summary")) === 1 &&
       (await historyFor(d)) !== null,
   );
 }
@@ -215,10 +223,26 @@ try {
   await shot("today-after-data");
 
   if (!before) {
+    // Real controls record Wednesday's completed task and two logged drinks for the summary.
+    await showToday();
+    await wd.click(s, `li.row[data-task-id="${spec}"] .check`);
+    await waitFor(
+      "Write spec done",
+      async () => (await snap()).tasks.find((t) => t.id === spec)?.doneAt !== null,
+    );
+    for (const n of [1, 2]) {
+      await wd.click(s, ".water-log-one");
+      await waitFor(`${n} drink(s) logged`, async () => (await snap()).water.drinksToday === n);
+      await sleep(150);
+    }
+
     // History opens on today (Wednesday) with the week strip.
     const t0 = performance.now();
     await showHistory();
-    await waitFor("wednesday loaded", async () => (await count(".hist-grid")) === 1);
+    await waitFor(
+      "wednesday loaded",
+      async () => (await count(".hist-grid")) === 1 && (await count(".hist-summary")) === 1,
+    );
     check(
       "History opens on today within 1 s",
       performance.now() - t0 < 1000,
@@ -240,6 +264,29 @@ try {
       [".tot-focus dd", ".tot-break dd", ".tot-pomodoros dd", ".tot-partial dd"]
         .map((c) => c)
         .join(" "),
+    );
+    const wedSummary = await summary();
+    check(
+      "Wednesday Daily summary: 1 Pomodoro, 1 task completed, 2 drinks logged",
+      (await textOf(".hist-summary-title")) === "Daily summary" &&
+        (
+          await wd.exec<string[]>(
+            s,
+            "return [...document.querySelectorAll('.hist-summary dt')].map((e) => e.textContent)",
+          )
+        ).join("|") === "Pomodoros|Tasks completed|Drinks logged" &&
+        wedSummary.pomodoros === "1" &&
+        wedSummary.tasks === "1" &&
+        wedSummary.water === "2",
+      summaryText(wedSummary),
+    );
+    const engineWed = await historyFor("2026-12-16");
+    check(
+      "the engine's Wednesday summary matches the screen",
+      engineWed?.selected.pomodoros === 1 &&
+        engineWed?.selected.tasksCompleted === 1 &&
+        engineWed?.selected.drinksLogged === 2,
+      `${engineWed?.selected.pomodoros}/${engineWed?.selected.tasksCompleted}/${engineWed?.selected.drinksLogged}`,
     );
     check(
       "Wednesday timeline: completed focus, break, partial focus",
@@ -274,6 +321,12 @@ try {
       "Monday totals: Total focus 25min, Total break 0min",
       (await textOf(".tot-focus dd")) === "25min" && (await textOf(".tot-break dd")) === "0min",
     );
+    const monSummary = await summary();
+    check(
+      "Monday Daily summary: 1 Pomodoro, 0 tasks, 0 drinks (not today's live counts)",
+      monSummary.pomodoros === "1" && monSummary.tasks === "0" && monSummary.water === "0",
+      summaryText(monSummary),
+    );
     check(
       "category table: General 100% 25min, Break — 0min",
       (await textOf('.cat-row[data-cat="General"] .cat-share')) === "100%" &&
@@ -298,6 +351,7 @@ try {
     );
     await waitFor("tuesday loaded", async () => (await textOf(".tot-focus dd")) === "0min");
     const page = (await textOf(".history")) ?? "";
+    const tueSummary = await summary();
     check(
       "an empty day shows zeros and no misleading ratio",
       (await textOf(".tot-break dd")) === "0min" &&
@@ -305,7 +359,11 @@ try {
         (await textOf('.cat-row[data-kind="break"] .cat-share')) === "—" &&
         (await count(".tl-entry")) === 0 &&
         (await visible(".tl-empty")) &&
+        tueSummary.pomodoros === "0" &&
+        tueSummary.tasks === "0" &&
+        tueSummary.water === "0" &&
         !/NaN|∞|Infinity|undefined/.test(page),
+      summaryText(tueSummary),
     );
     await shot("history-empty-tuesday");
 
@@ -343,6 +401,14 @@ try {
         JSON.stringify(["0m", "0m", "0m", "0m", "0m", "0m", "0m"]) &&
         (await count(".tl-entry")) === 0,
       (await stripText()).join(","),
+    );
+    const accountSummary = await summary();
+    check(
+      "the account's empty history summary is zeros",
+      accountSummary.pomodoros === "0" &&
+        accountSummary.tasks === "0" &&
+        accountSummary.water === "0",
+      summaryText(accountSummary),
     );
     const accountSnap = await snap();
     const accountWeek = await historyFor("2026-12-14");

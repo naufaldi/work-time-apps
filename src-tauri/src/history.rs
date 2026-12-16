@@ -253,6 +253,12 @@ impl Engine {
             [day],
             |r| r.get(0),
         )?;
+        let tasks_completed: i64 = self.conn().query_row(
+            "SELECT COUNT(*) FROM tasks WHERE done_at >= ?1 AND done_at < ?2",
+            params![start, end],
+            |r| r.get(0),
+        )?;
+        let drinks_logged = crate::water::view(self.conn(), (start, end), None)?.drinks_today;
 
         Ok(HistoryWeek {
             profile: self.profile().to_string(),
@@ -265,6 +271,8 @@ impl Engine {
                 break_ms,
                 partial_ms,
                 pomodoros,
+                tasks_completed,
+                drinks_logged,
                 categories,
                 entries,
             },
