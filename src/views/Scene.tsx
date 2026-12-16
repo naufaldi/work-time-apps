@@ -5,6 +5,7 @@ import { categoryError } from "../lib/edits";
 import { dial, hhmm, type Live } from "../lib/format";
 import type { Meeting, Snapshot } from "../lib/types";
 import { PauseIcon, PlayIcon, Sheet, SheetClose } from "../ui";
+import { SceneNotebook } from "./SceneNotebook";
 
 interface SceneProps {
   snapshot: Snapshot;
@@ -99,7 +100,6 @@ export function Scene({
   nextCategory,
   onNextCategoryChange,
 }: SceneProps) {
-  const [jot, setJot] = useState("");
   const [catOpen, setCatOpen] = useState(false);
   const [catDraft, setCatDraft] = useState("");
   const [catError, setCatError] = useState<string | null>(null);
@@ -158,22 +158,6 @@ export function Scene({
       onNextCategoryChange(catDraft.trim());
     }
     setCatOpen(false);
-  };
-
-  const addJot = async (e: FormEvent) => {
-    e.preventDefault();
-    const t = jot.trim();
-    if (!t) return;
-    const before = s;
-    let after: Snapshot | null = null;
-    const ok = await run(async () => {
-      after = await api.createTask(t, null);
-      return after;
-    });
-    if (ok && after) {
-      setJot("");
-      onTaskAdded(before, after);
-    }
   };
 
   return (
@@ -342,16 +326,7 @@ export function Scene({
           </div>
         </form>
       </Sheet>
-      <form className="slip" autoComplete="off" onSubmit={addJot}>
-        <input
-          value={jot}
-          onChange={(e) => setJot(e.target.value)}
-          placeholder="Jot a to-do — the timer keeps running"
-          aria-label="New to-do from the scene"
-          maxLength={120}
-        />
-        <button type="submit">Add to Today</button>
-      </form>
+      <SceneNotebook snapshot={s} run={run} onTaskAdded={onTaskAdded} />
     </section>
   );
 }
