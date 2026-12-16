@@ -1,0 +1,74 @@
+/* Today layout: stable clock slots, outside-cycle card wrap and narrow widths. Scoped to .today. */
+
+.today .sent .mark.clock {
+  width: 2.95em;
+  text-align: center;
+}
+
+.today .rclock {
+  display: inline-block;
+  flex: none;
+  width: 2.6em;
+  text-align: center;
+}
+
+.today .sent-tail {
+  white-space: nowrap;
+}
+
+.today .cycle-card[data-name="outside-cycle"] {
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 14px 12px 14px 14px;
+}
+
+.today .cycle-card[data-name="outside-cycle"] p {
+  flex: 1 1 480px;
+  min-width: 0;
+}
+
+.today .cycle-card[data-name="outside-cycle"] p b {
+  font-variant-numeric: tabular-nums;
+}
+
+.today .cycle-card[data-name="outside-cycle"] .acts {
+  gap: 8px;
+  margin-left: auto;
+}
+
+.today .cycle-card[data-name="outside-cycle"] .ghost-btn {
+  padding: 0 12px;
+}
+
+.today .cycle-card[data-name="outside-cycle"] .go {
+  padding: 0 12px 0 7px;
+}
+
+@media (max-width: 560px) {
+  .today .ledger {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  .today .sent {
+    padding-right: 0.25em;
+  }
+
+  .today .sent-tail {
+    white-space: normal;
+  }
+
+  .today .row.is-active {
+    grid-template-columns: 24px minmax(0, 1fr);
+    column-gap: 12px;
+    row-gap: 10px;
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  .today .row.is-active .rr {
+    grid-column: 2;
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+}
