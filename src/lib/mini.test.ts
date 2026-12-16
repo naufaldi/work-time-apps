@@ -25,7 +25,16 @@ function snap(over: Partial<Snapshot>): Snapshot {
     tasks: [],
     categories: [],
     sessionCategory: null,
-    water: { enabled: false, intervalMin: 60, target: null, drinksToday: 0, nudge: null },
+    water: {
+      enabled: false,
+      intervalMin: 60,
+      target: null,
+      drinksToday: 0,
+      nudge: null,
+      timedMin: null,
+      nextReminderAt: null,
+      lastDrinkId: null,
+    },
     ...over,
   };
 }

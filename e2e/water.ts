@@ -1,8 +1,9 @@
 /**
- * Real-flow check for water reminders and drink logging (NAU-29), on the built Tauri app
- * (e2e-clock feature) through tauri-driver.
+ * Real-flow check for water logging, Undo, break and timed reminders (NAU-337), on the built
+ * Tauri app (e2e-clock feature) through tauri-driver.
  * Usage: bun e2e/water.ts <app binary> <data dir> <screens dir> [before]
- * "before" drives the same steps on a build without water and only takes the shared screens.
+ * "before" drives the same pre-timed steps on the baseline binary (main c5a6d14) and skips
+ * the new checks and after-only screens.
  */
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -19,6 +20,7 @@ rmSync(dataDir, { recursive: true, force: true });
 mkdirSync(dataDir, { recursive: true });
 mkdirSync(screensDir, { recursive: true });
 
+const SEC = 1_000;
 const MIN = 60_000;
 const PORT = 4444;
 let offsetMs = 0;
@@ -88,7 +90,7 @@ async function advance(ms: number) {
   await sleep(400);
 }
 
-/** Screens shared with the before run carry the phase; water-only screens are after-only. */
+/** Screens shared with the before run carry the phase; after-only screens carry after. */
 async function shot(name: string, shared = false) {
   if (before && !shared) return;
   await wd.execAsync(
@@ -135,6 +137,21 @@ async function closePanel() {
   });
 }
 
+async function chooseOption(label: string, prefix: string) {
+  await wd.click(s, `${PANEL} [aria-label="${label}"]`);
+  const index = () =>
+    wd.exec<number>(
+      s,
+      "return [...document.querySelectorAll('[data-slot=\"select-item\"]')].findIndex((e) => e.checkVisibility() && e.textContent.startsWith(arguments[0]));",
+      [prefix],
+    );
+  await waitFor(`${label} list`, async () => (await index()) >= 0);
+  const items = await wd.findAll(s, '[data-slot="select-item"]');
+  const found = await index();
+  if (found < 0) throw new Error(`no option ${prefix}`);
+  await clickElement(items[found] as string);
+}
+
 async function startBreakFromToday() {
   await wd.click(s, '[data-slot="segmented-control-item"][data-name="today"]');
   await waitFor("today", () => visible(".today:not([data-hidden])"));
@@ -155,6 +172,23 @@ try {
   await waitFor("task", async () => (await snap()).tasks.length === 1);
   await shot("today-idle", true);
 
+  if (!before) {
+    await wd.exec(s, "document.querySelector('.water-trigger').focus()");
+    await wd.keys(s, wd.KEY.Enter);
+    await waitFor("settings via keyboard", () => visible(PANEL));
+    check(
+      "the chevron opens Water settings from the keyboard without logging",
+      (await snap()).water.drinksToday === 0,
+    );
+    await wd.keys(s, wd.KEY.Escape);
+    await waitFor("settings closed", async () => !(await visible(PANEL)));
+    const focusBack = await wd.exec<boolean>(
+      s,
+      "return document.activeElement === document.querySelector('.water-trigger')",
+    );
+    check("Escape returns focus to the chevron", focusBack);
+  }
+
   const task = (await snap()).tasks[0]?.id as string;
   await wd.click(s, `li.row[data-task-id="${task}"] .play`);
   await waitFor("scene", () => visible(".scene:not([data-hidden])"));
@@ -170,20 +204,27 @@ try {
       "no drinks and no target to start with",
       st.water.drinksToday === 0 && st.water.target === null,
     );
-  }
-  // Both runs log one drink from the panel mid-focus; the before run only skips the checks.
-  await openWater();
-  if (!before) {
     check(
-      "with no target the panel shows only what was logged",
-      (await wd.text(s, PANEL)).includes("No drinks logged today"),
+      "timed reminders are off by default",
+      st.water.timedMin === null && st.water.nextReminderAt === null,
     );
   }
+  // Both runs open Water mid-focus; after adds the split chevron and timed controls.
+  await openWater();
+  if (!before) {
+    check("opening Water settings does not log a drink", (await snap()).water.drinksToday === 0);
+    const idlePanel = await wd.text(s, PANEL);
+    check(
+      "the settings panel offers Timed reminders off by default",
+      idlePanel.includes("Timed reminders") && !idlePanel.includes("Next reminder"),
+      idlePanel,
+    );
+  }
+  await shot("water-panel-idle", true);
   await wd.click(s, ".water-log");
   await waitFor("drink logged", async () => (await snap()).water.drinksToday === 1);
+  st = await snap();
   if (!before) {
-    await shot("water-panel-focus");
-    st = await snap();
     check(
       "logging a drink mid-focus keeps the phase, task and deadline",
       st.phase === "focus" && st.taskId === task && st.deadlineMs === deadline && !st.paused,
@@ -191,6 +232,7 @@ try {
     );
     check("a drink mid-focus opens no nudge", st.water.nudge === null);
   }
+  await shot("water-panel-focus", true);
   await closePanel();
   if (!before) {
     const subAfter = await wd.text(s, ".sub");
@@ -199,6 +241,47 @@ try {
       subAfter.split(" · ")[0] === subBefore.split(" · ")[0],
       `${subBefore.split(" · ")[0]} / ${subAfter.split(" · ")[0]}`,
     );
+
+    // Split header: one click logs a drink, count feedback and Undo; settings stay closed.
+    await wd.click(s, ".water-log-one");
+    await waitFor("one-click drink", async () => (await snap()).water.drinksToday === 2);
+    await waitFor("undo toast", () => visible(".toast-action"));
+    st = await snap();
+    check(
+      "one click logs a drink from the header without opening settings",
+      st.water.drinksToday === 2 &&
+        (await wd.text(s, ".water-count")).trim() === "2" &&
+        !(await visible(PANEL)),
+    );
+    check(
+      "one-click logging leaves the focus and deadline alone",
+      st.phase === "focus" && st.taskId === task && st.deadlineMs === deadline && !st.paused,
+    );
+    const loggedToast = await wd.text(s, ".toasts");
+    check(
+      "the toast gives count feedback and Undo",
+      loggedToast.includes("Drink logged") &&
+        loggedToast.includes("2 drinks today") &&
+        loggedToast.includes("Undo"),
+      loggedToast,
+    );
+    await shot("one-click-logged");
+    await wd.click(s, ".toast-action");
+    await waitFor("drink undone", async () => (await snap()).water.drinksToday === 1);
+    await waitFor("undone toast", async () =>
+      (await wd.text(s, ".toasts")).includes("Drink undone"),
+    );
+    st = await snap();
+    const undoneCount = (await wd.text(s, ".water-count")).trim();
+    check(
+      "Undo returns the count and leaves the focus alone",
+      undoneCount === "1" &&
+        st.phase === "focus" &&
+        st.taskId === task &&
+        st.deadlineMs === deadline,
+      `count=${undoneCount}`,
+    );
+    await shot("one-click-undone");
   }
   await shot("today-focus", true);
 
@@ -225,19 +308,22 @@ try {
   st = await snap();
   const breakEnd = st.breakDeadlineMs;
   if (!before) {
-    check("one nudge appears at break start", st.water.nudge !== null);
-    await shot("break-nudge-under-sheet");
+    check(
+      "one nudge appears at break start",
+      st.water.nudge !== null && st.water.nudge.timed === false,
+    );
   }
+  await shot("break-nudge-under-sheet", true);
   await skipExtraSheet();
   if (!before) {
     await waitFor("nudge card", () => visible(".water-nudge"));
-    await shot("break-nudge-today");
   }
+  await shot("break-nudge-today", true);
   await wd.click(s, '[data-slot="segmented-control-item"][data-name="scene"]');
   await waitFor("scene", () => visible(".scene:not([data-hidden])"));
   await shot("scene-break", true);
 
-  // Both runs take the same steps from here; the before run only skips the checks.
+  // Both runs take the same steps from here; the before run skips checks.
   const nudgeId = (await snap()).water.nudge?.id as string;
   await wd.click(s, ".water-nudge .btn.solid");
   await waitFor("answered", async () => (await snap()).water.nudge === null);
@@ -259,8 +345,8 @@ try {
       st.phase === "break" && st.breakDeadlineMs === breakEnd,
     );
     await waitFor("card gone", async () => !(await visible(".water-nudge")));
-    await shot("scene-break-answered");
   }
+  await shot("scene-break-answered", true);
 
   // A card left unanswered goes when its break ends: on Today and on Scene.
   await advance(5 * MIN + 1000);
@@ -312,54 +398,138 @@ try {
       (await snap()).water.nudge === null,
     );
     await skipExtraSheet().catch(() => undefined);
+  }
 
-    // Settings: turn reminders off and set a personal target; both persist.
-    await openWater();
-    await wd.click(s, `${PANEL} [data-slot="switch"]`);
-    await waitFor("reminders off", async () => !(await snap()).water.enabled);
-    await wd.click(s, `${PANEL} [aria-label="Your target"]`);
-    const sixIndex = () =>
-      wd.exec<number>(
-        s,
-        "return [...document.querySelectorAll('[data-slot=\"select-item\"]')].findIndex((e) => e.checkVisibility() && e.textContent.startsWith('6 drinks'))",
-      );
-    await waitFor("target list", async () => (await sixIndex()) >= 0);
-    const items = await wd.findAll(s, '[data-slot="select-item"]');
-    await clickElement(items[await sixIndex()] as string);
-    await waitFor("target 6", async () => (await snap()).water.target === 6);
-    await sleep(400);
-    await shot("water-settings");
+  // Settings: turn break reminders off and set a personal target; the panel is compared
+  // before/after here, while persistence and timed reminders run after only.
+  await openWater();
+  if (!before) {
     check(
-      "the panel shows the person's own target and caveats, no reference figure",
-      await (async () => {
-        const t = await wd.text(s, PANEL);
-        return (
-          t.includes("2 of 6 · your target") &&
-          t.includes("clinician") &&
-          !/\d\.\d ?L|litre|liter/i.test(t)
-        );
-      })(),
+      "opening Water settings from the chevron does not log",
+      (await snap()).water.drinksToday === 2,
     );
+  }
+  await wd.click(s, `${PANEL} [data-slot="switch"]`);
+  await waitFor("reminders off", async () => !(await snap()).water.enabled);
+  await chooseOption("Your target", "6 drinks");
+  await waitFor("target 6", async () => (await snap()).water.target === 6);
+  await sleep(400);
+  await shot("water-settings", true);
+  const settingsText = await wd.text(s, PANEL);
+  check(
+    "the panel shows the person's own target and caveats, no reference figure",
+    settingsText.includes("2 of 6 · your target") &&
+      settingsText.includes("clinician") &&
+      !/\d\.\d ?L|litre|liter/i.test(settingsText),
+  );
+  if (!before) {
     await closePanel();
     await kill();
     await launch();
     st = await snap();
     check(
       "settings and drinks survive a relaunch",
-      !st.water.enabled && st.water.target === 6 && st.water.drinksToday === 2,
+      !st.water.enabled &&
+        st.water.target === 6 &&
+        st.water.drinksToday === 2 &&
+        st.water.timedMin === null,
       JSON.stringify(st.water),
     );
     await shot("today-with-target");
+
+    // Timed reminders: optional, independent of the Pomodoro and of break reminders.
+    await advance(5 * MIN + 1000);
+    await waitFor("break over", async () => (await snap()).phase === "breakOver");
+    await openWater();
+    await chooseOption("Timed reminders", "Every 30 min");
+    await waitFor("timed on", async () => (await snap()).water.timedMin === 30);
+    await sleep(300);
+    st = await snap();
+    const timedNext = st.water.nextReminderAt;
+    check(
+      "timed reminders turn on while break reminders stay off",
+      st.water.timedMin === 30 &&
+        !st.water.enabled &&
+        timedNext !== null &&
+        timedNext > st.nowMs + 29 * MIN &&
+        timedNext <= st.nowMs + 30 * MIN,
+      JSON.stringify({ water: st.water, nowMs: st.nowMs }),
+    );
+    const timedText = await wd.text(s, PANEL);
+    check(
+      "the dropdown shows the next reminder",
+      timedText.includes("Every 30 min") && timedText.includes("Next reminder in 30 min"),
+      timedText,
+    );
+    await shot("water-timed-settings");
+    await closePanel();
+    await advance(10 * MIN);
+    check("no timed reminder before its interval", (await snap()).water.nudge === null);
+
+    await wd.click(s, ".just button");
+    await waitFor("focus for timed reminder", async () => (await snap()).phase === "focus");
+    const timedDeadline = (await snap()).deadlineMs;
+    await advance(20 * MIN + 5 * SEC);
+    st = await snap();
+    check(
+      "the timed reminder fires mid-focus while break reminders are off",
+      st.phase === "focus" &&
+        st.deadlineMs === timedDeadline &&
+        st.water.enabled === false &&
+        st.water.nudge !== null &&
+        st.water.nudge.timed === true,
+      JSON.stringify({ phase: st.phase, nudge: st.water.nudge, enabled: st.water.enabled }),
+    );
+    await waitFor("timed card", () => visible(".water-nudge"));
+    check(
+      "the timed card says it is for now",
+      (await wd.text(s, ".water-nudge")).includes("A drink now, if you feel like it."),
+    );
+    await shot("timed-nudge-focus");
+    await wd.click(s, ".water-nudge .btn.solid");
+    await waitFor("timed card answered", async () => (await snap()).water.nudge === null);
+    st = await snap();
+    const afterTimedNext = st.water.nextReminderAt;
+    check(
+      "Drank on the timed card logs one drink and keeps the focus running",
+      st.phase === "focus" &&
+        st.deadlineMs === timedDeadline &&
+        st.water.drinksToday === 3 &&
+        afterTimedNext !== null &&
+        afterTimedNext > st.nowMs + 29 * MIN &&
+        afterTimedNext <= st.nowMs + 30 * MIN,
+      JSON.stringify({
+        drinks: st.water.drinksToday,
+        next: afterTimedNext,
+        now: st.nowMs,
+      }),
+    );
   }
 } catch (e) {
-  check("flow completed", false, e instanceof Error ? e.message : e);
+  let detail = "";
+  try {
+    const st = await snap();
+    detail = JSON.stringify({
+      phase: st.phase,
+      now: st.nowMs,
+      deadline: st.deadlineMs,
+      remaining: st.remainingMs,
+      gapStart: st.gapStartMs,
+      away: st.awayMs,
+      water: st.water,
+    });
+  } catch {}
+  check("flow completed", false, `${e instanceof Error ? e.message : e} ${detail}`);
   try {
     await sleep(300);
-    writeFileSync(join(screensDir, `zz-failure-${phase}.png`), await wd.screenshot(s));
+    writeFileSync(join(screensDir as string, `zz-failure-${phase}.png`), await wd.screenshot(s));
   } catch {}
 } finally {
   await kill().catch(() => undefined);
-  writeFileSync(join(screensDir, `results-${phase}.json`), JSON.stringify(results, null, 2));
+  writeFileSync(
+    join(screensDir as string, `results-${phase}.json`),
+    JSON.stringify(results, null, 2),
+  );
   const failed = results.filter((x) => !x.ok).length;
   console.log(`\n${results.length - failed}/${results.length} checks passed`);
   process.exit(failed === 0 ? 0 : 1);

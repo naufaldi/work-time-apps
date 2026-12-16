@@ -262,9 +262,11 @@ impl Engine {
         Ok(())
     }
 
-    /// The scheduler's 1 Hz input. Records liveness and runs reconcile.
+    /// The scheduler's 1 Hz input. Records liveness, runs reconcile and the timed water check.
     pub fn tick(&mut self, now: i64) -> CmdResult<Vec<Alert>> {
         let alerts = self.reconcile(now, false)?;
+        let phase = self.phase()?;
+        crate::water::tick_timed(&mut self.conn, Self::current_break(&phase), now)?;
         self.mark_alive(now)?;
         Ok(alerts)
     }
@@ -1091,6 +1093,11 @@ impl Engine {
         settings: crate::water::WaterSettings,
     ) -> CmdResult<()> {
         crate::water::save_settings(&mut self.conn, now, settings)
+    }
+
+    /// Undoes a just-logged drink, leaving the timer and earlier dated logs untouched.
+    pub fn water_undo(&mut self, now: i64, drink_id: &str) -> CmdResult<()> {
+        crate::water::undo(&mut self.conn, now, drink_id)
     }
 
     fn session_category(&self, session_id: &str) -> CmdResult<Option<String>> {

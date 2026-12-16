@@ -4,6 +4,7 @@ export { DayStrip, type StripDay } from "./DayStrip";
 export { DoneCheckbox } from "./DoneCheckbox";
 export { EffortSelect } from "./EffortSelect";
 export {
+  ChevronDownIcon,
   CupIcon,
   DropIcon,
   MiniIcon,
@@ -18,5 +19,5 @@ export { Panel } from "./Panel";
 export { SettingSwitch } from "./SettingSwitch";
 export { Sheet, SheetClose } from "./Sheet";
 export { useShortcut } from "./shortcuts";
-export { showToast, Toasts } from "./Toasts";
+export { showActionToast, showToast, type ToastActionOptions, Toasts } from "./Toasts";
 export { type Surface, ViewSwitch } from "./ViewSwitch";

@@ -16,6 +16,7 @@ const COMMANDS: &[&str] = &[
     "history_query",
     "water_log",
     "water_settings",
+    "water_undo",
     "request_quit",
     "confirm_quit",
     "hide_window",

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-water-undo"
+description = "Enables the water_undo command without any pre-configured scope."
+commands.allow = ["water_undo"]
+
+[[permission]]
+identifier = "deny-water-undo"
+description = "Denies the water_undo command without any pre-configured scope."
+commands.deny = ["water_undo"]

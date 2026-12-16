@@ -523,6 +523,19 @@ fn read_water_core(tx: &Transaction<'_>, id: &str) -> StoreResult<Option<Value>>
         .optional()?)
 }
 
+/// An undone drink's sticky tombstone, queued as the `deleted` field of its water record.
+fn read_water_deleted(tx: &Transaction<'_>, id: &str) -> StoreResult<Option<Value>> {
+    let gone = tx
+        .query_row(
+            "SELECT 1 FROM water_deleted WHERE id = ?1",
+            [id],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some();
+    Ok(gone.then_some(json!(true)))
+}
+
 fn read_field(
     tx: &Transaction<'_>,
     kind: &str,
@@ -537,6 +550,7 @@ fn read_field(
         ("session", "category") => read_session_category(tx, id),
         ("break", "core") => read_break_core(tx, id),
         ("water", "core") => read_water_core(tx, id),
+        ("water", "deleted") => read_water_deleted(tx, id),
         _ => Ok(None),
     }
 }
@@ -1089,24 +1103,61 @@ struct WaterCore {
 }
 
 /// A drink or skip from another computer. Logs never change once written, so an id seen
-/// before is ignored and a replayed page can't log the same drink twice.
+/// before is ignored and a replayed page can't log the same drink twice. A sticky `deleted`
+/// tombstone removes the drink locally and stops it (or a later core for the same id) from
+/// ever being inserted.
 fn apply_water(tx: &Transaction<'_>, rec: &Record) -> StoreResult<bool> {
     let wins = winners(tx, rec)?;
-    let Some((_, fv)) = wins.iter().find(|(n, _)| *n == "core") else {
-        return Ok(false);
-    };
-    let Ok(w) = serde_json::from_value::<WaterCore>(fv.v.clone()) else {
-        return Ok(false);
-    };
-    if !matches!(w.kind.as_str(), "drank" | "skip") || w.at <= 0 {
+    if wins.is_empty() {
         return Ok(false);
     }
-    let inserted = tx.execute(
-        "INSERT OR IGNORE INTO water (id, at, kind) VALUES (?1, ?2, ?3)",
-        params![rec.id, w.at, w.kind],
-    )? > 0;
-    set_clock(tx, &rec.kind, &rec.id, "core", &fv.hlc)?;
-    Ok(inserted)
+    let local_gone = tx
+        .query_row(
+            "SELECT 1 FROM water_deleted WHERE id = ?1",
+            [&rec.id],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some();
+    let incoming_gone = wins
+        .iter()
+        .any(|(name, fv)| *name == "deleted" && fv.v == json!(true));
+    let tombstoned = local_gone || incoming_gone;
+    let mut changed = false;
+    for (name, fv) in wins {
+        match name {
+            "deleted" => {
+                if fv.v != json!(true) {
+                    continue;
+                }
+                if !local_gone {
+                    changed |= tx.execute(
+                        "INSERT OR IGNORE INTO water_deleted (id) VALUES (?1)",
+                        params![rec.id],
+                    )? > 0;
+                }
+                changed |= tx.execute("DELETE FROM water WHERE id = ?1", params![rec.id])? > 0;
+                set_clock(tx, &rec.kind, &rec.id, "deleted", &fv.hlc)?;
+            }
+            "core" => {
+                let Ok(w) = serde_json::from_value::<WaterCore>(fv.v.clone()) else {
+                    continue;
+                };
+                if !matches!(w.kind.as_str(), "drank" | "skip") || w.at <= 0 {
+                    continue;
+                }
+                if !tombstoned {
+                    changed |= tx.execute(
+                        "INSERT OR IGNORE INTO water (id, at, kind) VALUES (?1, ?2, ?3)",
+                        params![rec.id, w.at, w.kind],
+                    )? > 0;
+                }
+                set_clock(tx, &rec.kind, &rec.id, "core", &fv.hlc)?;
+            }
+            _ => {}
+        }
+    }
+    Ok(changed)
 }
 
 /// Applies one pulled page and advances the cursor in the same transaction (TRD §6.3), so a
