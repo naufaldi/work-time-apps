@@ -77,10 +77,17 @@
   font-variant-numeric: tabular-nums;
 }
 .water-sub {
+  display: grid;
   margin: 8px 0 0;
   font-size: 15.5px;
   color: var(--soft);
   font-variant-numeric: tabular-nums;
+}
+.water-sub > span {
+  grid-area: 1 / 1;
+}
+.water-sub-ghost {
+  visibility: hidden;
 }
 .water-unknown {
   display: grid;

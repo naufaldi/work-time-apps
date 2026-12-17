@@ -8,6 +8,7 @@ import {
   shown,
   still,
   summaryFrame,
+  widestLine,
 } from "./water-motion";
 
 const FRAME = 16;
@@ -126,4 +127,13 @@ test("with reduced motion the new totals show on the first frame", () => {
   const m = retarget(still(beforeLast), screenshotDay, true);
   expect(resting(m)).toBe(true);
   expect(summaryFrame(shown(m), drinksGoal).amount).toBe("750 ml");
+});
+
+test("the count line reserves room for the next count, so it never rewraps as it counts", () => {
+  const nineOfTen = widestLine(9, { target: 10, targetMl: null });
+  expect(nineOfTen.length).toBeGreaterThanOrEqual("10 of 10 drinks · your target".length);
+  const byAmount = widestLine(8, { target: null, targetMl: 2000 });
+  expect(byAmount.length).toBeGreaterThanOrEqual("100% of your 2 L target · 10 drinks".length);
+  const noTarget = widestLine(9, { target: null, targetMl: null });
+  expect(noTarget.length).toBeGreaterThanOrEqual("10 drinks today · no target".length);
 });

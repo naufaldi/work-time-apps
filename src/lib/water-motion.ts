@@ -109,18 +109,26 @@ export function summaryFrame(levels: Levels, goal: Goal): SummaryFrame {
   const have = goal.target !== null ? Math.max(0, levels.count) : ml;
   const want = goal.target ?? goal.targetMl;
   const bar = want === null ? null : Math.min(100, (have / want) * 100);
-  const line =
-    goal.target !== null
-      ? `${count} of ${plural(goal.target, "drink")} · your target`
-      : goal.targetMl !== null && bar !== null
-        ? `${Math.round(bar)}% of your ${formatMl(goal.targetMl)} target · ${plural(count, "drink")}`
-        : `${plural(count, "drink")} today · no target`;
   return {
     amount: formatMl(ml),
-    line,
+    line: summaryLine(count, bar, goal),
     bar,
     unknownTop,
     liquidTop,
     targetLine: goal.targetMl !== null ? Math.min(1, goal.targetMl / levels.scale) : null,
   };
+}
+
+function summaryLine(count: number, bar: number | null, goal: Goal): string {
+  if (goal.target !== null) return `${count} of ${plural(goal.target, "drink")} · your target`;
+  if (goal.targetMl !== null && bar !== null)
+    return `${Math.round(bar)}% of your ${formatMl(goal.targetMl)} target · ${plural(count, "drink")}`;
+  return `${plural(count, "drink")} today · no target`;
+}
+
+/** The summary line at its widest for today's counts: every count digit a 9 with one digit to
+ * spare, and a full percentage. Reserving its space keeps the line from rewrapping as it counts. */
+export function widestLine(count: number, goal: Goal): string {
+  const digits = Math.max(2, String(Math.max(count, goal.target ?? 0)).length + 1);
+  return summaryLine(10 ** digits - 1, 100, goal);
 }

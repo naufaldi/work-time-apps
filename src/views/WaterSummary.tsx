@@ -11,6 +11,7 @@ import {
   shown,
   still,
   summaryFrame,
+  widestLine,
 } from "../lib/water-motion";
 import { ProgressBar } from "../ui";
 import "./WaterSummary.css";
@@ -62,7 +63,7 @@ export function WaterSummary({ water: w, animate }: Props) {
   const liquid = useRef<SVGPathElement>(null);
   const band = useRef<SVGRectElement>(null);
   const amount = useRef<HTMLDivElement>(null);
-  const line = useRef<HTMLParagraphElement>(null);
+  const line = useRef<HTMLSpanElement>(null);
   const goal = { target: w.target, targetMl: w.targetMl };
   const goalRef = useRef(goal);
   goalRef.current = goal;
@@ -173,8 +174,9 @@ export function WaterSummary({ water: w, animate }: Props) {
         <div ref={amount} className="water-big" aria-hidden="true">
           {view.amount}
         </div>
-        <p ref={line} className="water-sub" aria-hidden="true">
-          {view.line}
+        <p className="water-sub" aria-hidden="true">
+          <span className="water-sub-ghost">{widestLine(w.drinksToday, goal)}</span>
+          <span ref={line}>{view.line}</span>
         </p>
         {lastUnknown.current > 0 ? (
           <p className="water-unknown" data-shown={w.unknownToday > 0 || undefined}>
