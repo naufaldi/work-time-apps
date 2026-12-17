@@ -179,8 +179,41 @@ try {
   await shot("01-today-empty");
   check("starts idle with no Pomodoros", (await snap()).phase === "idle");
 
-  await addTask("Write the onboarding spec");
+  await wd.exec(
+    s,
+    `
+    window.rowMotion = [];
+    document.addEventListener("animationstart", ({target}) => {
+      if (!target.matches("li.row")) return;
+      window.rowMotion.push({
+        title: target.querySelector(".rt").textContent,
+        duration: getComputedStyle(target).animationDuration,
+        transform: getComputedStyle(target).transform
+      });
+    });
+  `,
+  );
+  await wd.type(s, ".qa input", "Write the onboarding spec");
+  await wd.keys(s, wd.KEY.Enter);
+  await waitFor("keyboard task visible", async () =>
+    visible(row(await taskIdByTitle("Write the onboarding spec"))),
+  );
   await addTask("Review the timer engine PR");
+  await sleep(300);
+  const motion = await wd.exec<{ title: string; duration: string; transform: string }[]>(
+    s,
+    "return window.rowMotion",
+  );
+  check(
+    "Enter adds instantly; only the clicked addition fades in place",
+    (await wd.exec<boolean>(s, "return matchMedia('(prefers-reduced-motion: reduce)').matches"))
+      ? motion.length === 0
+      : motion.length === 1 &&
+          motion[0]?.title === "Review the timer engine PR" &&
+          motion[0].duration === "0.14s" &&
+          motion[0].transform === "none",
+    JSON.stringify(motion),
+  );
   await addTask("Reply to design feedback");
   await shot("02-today-tasks");
 

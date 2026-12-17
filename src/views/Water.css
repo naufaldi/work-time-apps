@@ -30,10 +30,11 @@
   color: var(--ink);
   font-size: 13.5px;
   font-weight: 700;
-  transition: background-color 150ms ease-out;
 }
-.water-log-one:hover {
-  background: rgba(120, 100, 60, 0.08);
+@media (hover: hover) and (pointer: fine) {
+  .water-log-one:hover {
+    background: rgba(120, 100, 60, 0.08);
+  }
 }
 .water-log-one:active {
   background: rgba(120, 100, 60, 0.16);
@@ -59,7 +60,12 @@
 .is-scene .water-open {
   border-left-color: rgba(60, 40, 10, 0.14);
 }
-.water-open:hover,
+@media (hover: hover) and (pointer: fine) {
+  .water-open:enabled:hover {
+    background: rgba(120, 100, 60, 0.08);
+    color: var(--ink);
+  }
+}
 .water-open[data-current] {
   background: rgba(120, 100, 60, 0.08);
   color: var(--ink);
@@ -353,9 +359,6 @@
   font-weight: 700;
   cursor: pointer;
 }
-.water-step:active {
-  transform: translateY(1px);
-}
 .water-step:disabled {
   opacity: 0.5;
   cursor: default;
@@ -440,9 +443,6 @@
     inset 0 1.5px 0 rgba(255, 255, 255, 0.18),
     0 4px 0 #000,
     0 12px 24px rgba(30, 15, 5, 0.22);
-  transition:
-    transform 120ms ease-out,
-    box-shadow 120ms ease-out;
 }
 .water-pill .dot {
   display: grid;
@@ -454,7 +454,6 @@
   color: var(--water);
 }
 .water-pill:active {
-  transform: translateY(3px);
   box-shadow:
     inset 0 1.5px 0 rgba(255, 255, 255, 0.18),
     0 1px 0 #000;
@@ -533,9 +532,11 @@
     background-color 150ms ease-out,
     color 150ms ease-out;
 }
-.water-view .x:hover {
-  background: rgba(120, 100, 60, 0.08);
-  color: var(--ink);
+@media (hover: hover) and (pointer: fine) {
+  .water-view .x:hover {
+    background: rgba(120, 100, 60, 0.08);
+    color: var(--ink);
+  }
 }
 .water-view .x:disabled {
   opacity: 0.4;
@@ -570,15 +571,13 @@
   position: absolute;
   z-index: -1;
   top: var(--segmented-control-indicator-top);
-  left: var(--segmented-control-indicator-left);
+  left: 0;
+  transform: translateX(var(--segmented-control-indicator-left));
   width: var(--segmented-control-indicator-width);
   height: var(--segmented-control-indicator-height);
   border-radius: 999px;
   background: var(--surface);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
-  transition-property: left, top, width, height;
-  transition-duration: 200ms;
-  transition-timing-function: var(--ease);
 }
 .water-view [data-slot="segmented-control-indicator"]:not([data-visible]) {
   visibility: hidden;
