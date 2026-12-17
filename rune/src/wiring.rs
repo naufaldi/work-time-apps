@@ -169,6 +169,11 @@ impl AppState {
     /// Runs `f` in the timer's funnel and shows its answer at once, for a control that must
     /// know how it went (Today's commands, the extra-focus sheet). The engine work stays on
     /// the timer thread; the window waits for the typed answer.
+    /// The profile on screen: a write carries it so the timer refuses it if another opened.
+    fn shown_profile(&self) -> Option<String> {
+        self.shell.snapshot.as_ref().map(|s| s.profile.clone())
+    }
+
     fn run_now(
         &mut self,
         f: impl FnOnce(&mut Engine, i64) -> CmdResult<Vec<Alert>> + Send + 'static,
@@ -176,7 +181,11 @@ impl AppState {
         let timer = self
             .timer()
             .ok_or_else(|| CommandError::NotAllowed(NOT_CONNECTED.into()))?;
-        let answer = timer.apply_answer(f)?;
+        let asked_in = self.shown_profile();
+        let answer = timer.apply_answer(move |e, now| {
+            engine::still_open(e, asked_in.as_deref())?;
+            f(e, now)
+        })?;
         let prev = self.shell.snapshot.clone();
         self.shell.answered(answer);
         self.follow(prev.as_ref());
@@ -382,6 +391,9 @@ impl history::Host for AppState {
     fn history_mut(&mut self) -> &mut HistoryState {
         &mut self.history
     }
+    fn synced_at(&self) -> Option<i64> {
+        self.synced()
+    }
     fn send(&mut self, request: HistoryRequest) {
         let Some(timer) = self.timer() else {
             return;
@@ -393,12 +405,31 @@ impl history::Host for AppState {
                     inbox.push(Update::History(history::execute(e, now, request).reply));
                 });
             }
-            HistoryRequest::Edit { .. } => timer.apply(move |e, now| {
-                let answer = history::execute(e, now, request);
-                inbox.push(Update::History(answer.reply));
-                Ok(answer.outcome.map(|o| o.alerts).unwrap_or_default())
-            }),
+            HistoryRequest::Edit { seq, .. } => {
+                let asked_in = self.shown_profile();
+                timer.apply(move |e, now| {
+                    if let Err(refused) = engine::still_open(e, asked_in.as_deref()) {
+                        inbox.push(Update::History(HistoryReply::Edited {
+                            seq,
+                            result: Err(refused.to_string()),
+                        }));
+                        return Ok(Vec::new());
+                    }
+                    let answer = history::execute(e, now, request);
+                    inbox.push(Update::History(answer.reply));
+                    Ok(answer.outcome.map(|o| o.alerts).unwrap_or_default())
+                })
+            }
         }
+    }
+}
+
+impl AppState {
+    fn synced(&self) -> Option<i64> {
+        self.account
+            .view
+            .as_ref()
+            .and_then(|v| v.sync.last_synced_at)
     }
 }
 
@@ -503,7 +534,7 @@ pub fn dispatch(state: &mut AppState, event: Event) -> bool {
         Event::Engine(command) => {
             return match state.timer() {
                 Some(timer) => {
-                    engine::send(&timer, &state.inbox, command);
+                    engine::send(&timer, &state.inbox, command, state.shown_profile());
                     false
                 }
                 None => {

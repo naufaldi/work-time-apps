@@ -18,7 +18,7 @@ use work_time_core::commands::{
     WaterSettingsArgs, WaterTargetArgs, WaterUndoArgs,
 };
 use work_time_core::engine::Engine;
-use work_time_core::model::{CmdResult, Snapshot};
+use work_time_core::model::{CmdResult, CommandError, Snapshot};
 use wt_shell::TimerHandle;
 
 /// What the window knows about the engine, read from the shell's state.
@@ -129,11 +129,11 @@ pub enum Update {
 
 /// Sends a screen's command into the timer's apply funnel. A refusal comes back as
 /// [`Update::Rejected`] through `inbox`; success arrives as the snapshot the funnel publishes.
-pub fn send(timer: &TimerHandle, inbox: &Inbox, command: Command) {
+pub fn send(timer: &TimerHandle, inbox: &Inbox, command: Command, asked_in: Option<String>) {
     let inbox = inbox.clone();
     timer.apply(move |engine, now| {
         let kind = command.kind();
-        match command.run(engine, now) {
+        match still_open(engine, asked_in.as_deref()).and_then(|()| command.run(engine, now)) {
             Ok(outcome) => Ok(outcome.alerts),
             Err(e) => {
                 inbox.push(Update::Rejected {
@@ -144,6 +144,22 @@ pub fn send(timer: &TimerHandle, inbox: &Inbox, command: Command) {
             }
         }
     });
+}
+
+/// Said when a write was asked while one profile was shown and another opened before it ran.
+pub const PROFILE_CHANGED: &str =
+    "Another profile opened before this was saved, so nothing was changed.";
+
+/// Refuses a write asked while `asked_in` was the profile on screen once another one is open,
+/// so a change queued behind a sign-in or sign-out never lands in the wrong profile. Runs in
+/// the timer's funnel, where the open profile can't change underneath it.
+pub fn still_open(engine: &Engine, asked_in: Option<&str>) -> CmdResult<()> {
+    match asked_in {
+        Some(profile) if profile != engine.profile() => {
+            Err(CommandError::NotAllowed(PROFILE_CHANGED.into()))
+        }
+        _ => Ok(()),
+    }
 }
 
 /// Updates from the engine owner's thread, waiting for the next `poll`. Cloning shares it.

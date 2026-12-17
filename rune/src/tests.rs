@@ -393,6 +393,38 @@ fn history_reads_the_finished_focus_through_the_timer_and_edits_it() {
     );
     assert_eq!(fresh(&rig).today.pomodoros, 1);
     assert!(says(&rig.rt, "1 Pomodoro today"), "the bar counts it");
+    let edit = rig
+        .rt
+        .elements()
+        .into_iter()
+        .filter(|e| e.role == "button")
+        .filter_map(|e| e.label)
+        .find(|l| l.starts_with("Edit "))
+        .expect("the finished focus can be edited");
+    click(&mut rig, "button", &edit);
+    rig.rt.focus_by_role("textbox", "Category");
+    settle(&mut rig.rt);
+    rig.rt.key(KeyEvent {
+        key: Key::End,
+        mods: Mods::NONE,
+    });
+    for _ in 0..20 {
+        rig.rt.key(KeyEvent {
+            key: Key::Backspace,
+            mods: Mods::NONE,
+        });
+    }
+    type_text(&mut rig, "Deep work");
+    click(&mut rig, "button", "Save category");
+    rig.sync();
+    assert!(
+        rig.rt
+            .elements()
+            .into_iter()
+            .filter_map(|e| e.label)
+            .any(|l| l.starts_with("Deep work:")),
+        "the edit ran through the timer and History reloaded it"
+    );
 }
 
 // ---------------------------------------------------------------- alerts, profiles, data
@@ -719,4 +751,136 @@ fn a_tick_landing_during_the_scenery_crossfade_does_not_snap_it() {
         .unwrap()
         .opacity;
     assert!(coast > 0.0 && coast < 1.0, "still crossfading: {coast}");
+}
+
+// ------------------------------------------------- verifier regressions (NAU-431, round 1)
+
+/// Holds the timer, queues a switch to an account's profile behind the hold, and lets it go
+/// `after` from now: a write asked meanwhile was asked while the local profile was shown.
+fn switch_behind_a_hold(rig: &Rig, after: std::time::Duration) {
+    let (go, held) = std::sync::mpsc::channel::<()>();
+    rig.timer().apply(move |_, _| {
+        let _ = held.recv();
+        Ok(Vec::new())
+    });
+    let other = profile::account_profile(&rig.base, "user_ana");
+    rig.timer()
+        .apply(move |e, now| profile::switch_profile(e, &other, now));
+    std::thread::spawn(move || {
+        std::thread::sleep(after);
+        let _ = go.send(());
+    });
+}
+
+#[test]
+fn a_to_do_jotted_on_scene_just_before_a_profile_switch_lands_in_neither_profile() {
+    let mut rig = launch();
+    click(&mut rig, "radio", "Scene");
+    rig.rt.focus_by_role("textbox", "Quick add");
+    settle(&mut rig.rt);
+    type_text(&mut rig, "Private local draft");
+    switch_behind_a_hold(&rig, std::time::Duration::from_millis(100));
+    rig.rt.click_by_role("button", "Add to Today");
+    settle(&mut rig.rt);
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    rig.sync();
+    let now = fresh(&rig);
+    assert_ne!(now.profile, "local");
+    assert!(now.tasks.is_empty(), "the account's profile gets nothing");
+    assert_eq!(
+        rig.rt.state.notice.as_deref(),
+        Some(crate::engine::PROFILE_CHANGED)
+    );
+}
+
+#[test]
+fn a_to_do_added_on_today_just_before_a_profile_switch_lands_in_neither_profile() {
+    let mut rig = launch();
+    rig.rt.focus_by_role("textbox", "New to-do");
+    rig.sync();
+    for ch in "Private local draft".chars() {
+        rig.rt.key(KeyEvent {
+            key: Key::Text(ch.to_string()),
+            mods: Mods::NONE,
+        });
+        rig.rt.frame(1.0 / 60.0);
+    }
+    rig.settle();
+    switch_behind_a_hold(&rig, std::time::Duration::from_millis(150));
+    rig.rt.key(KeyEvent {
+        key: Key::Enter,
+        mods: Mods::NONE,
+    });
+    rig.rt.frame(1.0 / 60.0);
+    rig.sync();
+    let now = fresh(&rig);
+    assert_ne!(now.profile, "local");
+    assert!(now.tasks.is_empty(), "the account's profile gets nothing");
+    let local = profile::local_profile(&rig.base);
+    rig.timer()
+        .apply_wait(move |e, now| profile::switch_profile(e, &local, now))
+        .unwrap();
+    assert!(fresh(&rig).tasks.is_empty(), "nor the local one");
+}
+
+#[test]
+fn at_the_smallest_window_every_bar_control_is_on_screen() {
+    let mut rig = Rig::launch_at(&temp_dir(), T0, crate::app::MIN_SIZE);
+    rig.sync();
+    for (role, name) in [
+        ("radio", "Today"),
+        ("radio", "Water"),
+        ("button", "Mini window"),
+        ("button", "Notifications"),
+        ("button", "Open the Water tab"),
+        ("button", "Account: Sign in"),
+    ] {
+        let e = rig
+            .rt
+            .find_by_role(role, name)
+            .unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        let [x, y, w, h] = e.rect;
+        assert!(
+            x >= 0.0 && x + w <= crate::app::MIN_SIZE.0 && y + h <= 2.0 * crate::app::BAR_HEIGHT,
+            "{name} at {:?}",
+            e.rect
+        );
+    }
+}
+
+#[test]
+fn an_open_history_reloads_when_a_sync_lands() {
+    let mut rig = launch();
+    rig.timer()
+        .apply_wait(|e, now| e.start_focus(now, None))
+        .unwrap();
+    rig.advance(25 * MIN);
+    let id = fresh(&rig).session_id.unwrap();
+    click(&mut rig, "radio", "History");
+    let shows = |rig: &Rig, words: &str| {
+        rig.rt
+            .elements()
+            .into_iter()
+            .filter_map(|e| e.label)
+            .any(|l| l.contains(words))
+    };
+    assert!(shows(&rig, "General"));
+    rig.timer()
+        .apply_wait(move |e, _| {
+            e.set_session_category(&id, "Synced")?;
+            Ok(Vec::new())
+        })
+        .unwrap();
+    let mut view = rig.accounts().view();
+    view.sync.last_synced_at = Some(T0 + 26 * MIN);
+    crate::account::receive(
+        &mut rig.rt.state.account,
+        crate::account::AccountUpdate::View(view),
+    );
+    rig.sync();
+    rig.sync();
+    assert!(
+        shows(&rig, "Synced"),
+        "the open day shows what sync brought"
+    );
 }

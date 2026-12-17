@@ -19,6 +19,18 @@ pub const TITLE: &str = "Work Time";
 pub const SIZE: (f32, f32) = (1100.0, 720.0);
 pub const MIN_SIZE: (f32, f32) = (720.0, 520.0);
 pub const BAR_HEIGHT: f32 = 56.0;
+/// At this width and below the bar takes two rows, the switch across the top (main's
+/// `max-width: 720px` bar), so every control stays on screen at the minimum window size.
+pub const NARROW: f32 = 720.0;
+
+/// The bar's height at this window width.
+pub fn bar_height(ui: &Ui) -> f32 {
+    if ui.width <= NARROW {
+        2.0 * BAR_HEIGHT
+    } else {
+        BAR_HEIGHT
+    }
+}
 
 /// A screen body. It reads the root state and changes it only through [`dispatch`] or its
 /// module's `Host` methods.
@@ -32,8 +44,10 @@ pub const SCREENS: [(Surface, ScreenView); 4] = [
     (Surface::Water, water::view),
 ];
 
+/// Scene lays out for the height it gets: the window less the narrow bar's second row.
 fn scene_body(s: &AppState, cx: &mut Cx<AppState>) -> El {
-    let ui = Ui::install(cx);
+    let mut ui = Ui::install(cx);
+    ui.height = (ui.height - (bar_height(&ui) - BAR_HEIGHT)).max(0.0);
     scene::view(s, &ui)
 }
 
@@ -68,8 +82,13 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             notifications::on_window_focus(s, focused);
         });
     if full {
+        let below = bar_height(&ui) - BAR_HEIGHT;
         app = app
-            .child(body.absolute(0.0, 0.0).w_full().h_full())
+            .child(
+                body.absolute(0.0, below)
+                    .w_full()
+                    .h((ui.height - below).max(0.0)),
+            )
             .child(bar);
     } else {
         app = app.child(bar);
@@ -82,7 +101,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         layer.push(
             col()
                 .key("notice-layer")
-                .absolute(0.0, BAR_HEIGHT)
+                .absolute(0.0, bar_height(&ui))
                 .w_full()
                 .child(notice_bar(notice, &ui)),
         );
@@ -152,14 +171,13 @@ fn header(s: &AppState, cx: &mut Cx<AppState>, ui: &Ui, on_scene: bool, layer: &
     let sky = Sky::of(mood(s.snapshot()));
     let ink = if on_scene { sky.ink } else { c.ink };
     let wide = ui.width > 1000.0;
+    let narrow = ui.width <= NARROW;
     let mut bar = row()
-        .key("bar")
-        .role("toolbar")
-        .label("Work Time")
+        .key("bar/row")
         .w_full()
         .h(BAR_HEIGHT)
         .px(if wide { 18.0 } else { 12.0 })
-        .gap(14.0)
+        .gap(if wide { 14.0 } else { 10.0 })
         .items_center();
     if wide {
         bar = bar.child(
@@ -193,14 +211,39 @@ fn header(s: &AppState, cx: &mut Cx<AppState>, ui: &Ui, on_scene: bool, layer: &
     if on_scene {
         switch = switch.on_sky(ink);
     }
-    bar = bar.child(switch.build(ui, cx, |s: &mut AppState, i| {
+    let switch = switch.build(ui, cx, |s: &mut AppState, i| {
         if let Some(surface) = Surface::ALL.get(i) {
             dispatch(s, Event::Navigate(*surface));
         }
-    }));
-    bar = bar.child(el().grow(1.0));
+    });
+    let top = if narrow {
+        Some(
+            row()
+                .key("bar/switch")
+                .w_full()
+                .h(BAR_HEIGHT)
+                .px(12.0)
+                .items_center()
+                .child(switch),
+        )
+    } else {
+        bar = bar.child(switch);
+        None
+    };
+    if !narrow {
+        bar = bar.child(el().grow(1.0));
+    }
+    let toolbar = |bar: El| {
+        col()
+            .key("bar")
+            .role("toolbar")
+            .label("Work Time")
+            .w_full()
+            .children(top.clone())
+            .child(bar)
+    };
     let Some(snap) = s.snapshot() else {
-        return bar;
+        return toolbar(bar);
     };
     let n = snap.today.pomodoros;
     let noun = if n == 1 { "Pomodoro" } else { "Pomodoros" };
@@ -222,6 +265,9 @@ fn header(s: &AppState, cx: &mut Cx<AppState>, ui: &Ui, on_scene: bool, layer: &
             .a11y_hidden(),
         );
     bar = bar.child(daycount);
+    if narrow {
+        bar = bar.child(el().grow(1.0));
+    }
     bar = bar.child(mini_button(ui, on_scene));
     bar = bar.child(notifications::bell(s, ui, layer));
     if s.snapshot().is_some() {
@@ -230,7 +276,7 @@ fn header(s: &AppState, cx: &mut Cx<AppState>, ui: &Ui, on_scene: bool, layer: &
     if let Some(chip) = account::view(s, cx, layer) {
         bar = bar.child(chip);
     }
-    bar
+    toolbar(bar)
 }
 
 /// Main's header button that opens the mini window (US-122).

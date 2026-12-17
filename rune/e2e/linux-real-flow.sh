@@ -89,23 +89,33 @@ import re, sys
 out, cur = [], None
 for line in open(sys.argv[1], errors="replace"):
     if "member=Notify" in line:
-        cur = []
+        cur = {"strings": [], "sound": "none"}
         out.append(cur)
         continue
+    if cur is None:
+        continue
     m = re.match(r'\s+string "(.*)"$', line)
-    if cur is not None and m:
-        cur.append(m.group(1))
-for s in out:
-    print(s[2] if len(s) > 2 else "?")
+    if m:
+        cur["strings"].append(m.group(1))
+    if '"suppress-sound"' in line:
+        cur["sound"] = "suppress"
+    if '"sound-name"' in line:
+        cur["sound"] = "named"
+for n in out:
+    s = n["strings"]
+    print(f"{s[2] if len(s) > 2 else '?'}|{n['sound']}")
 PY
 }
-notify_count() { notifies | grep -c "^$1$"; }
+notify_count() { notifies | grep -c "^$1|"; }
+sound_of() { notifies | grep "^$1|" | head -1 | cut -d'|' -f2; }
 sql() { sqlite3 "$DATA/profiles/local/work-time.db" "$1"; }
 sessions() { sql "SELECT count(*) FROM sessions WHERE outcome = '$1'"; }
 drinks() { sql "SELECT count(*) FROM water WHERE kind = 'drank'"; }
 MIN=60000
 # Points in the 1100x720 window (the bar is 56 high), from the headless layout.
 WATER_LOG="901 28"; BELL="815 28"; QUIT_CONFIRM="713 419"
+# The bell's panel: its on/off switch and Send a test.
+SWITCH="790 168"; SEND_TEST="759 266"
 
 # ---------------------------------------------------------------- 1. a normal day, then a relaunch
 OK=$(bus ok ""); PIDS+=("$(cat "$XDG_RUNTIME_DIR/ok.pid")")
@@ -123,15 +133,20 @@ shot 01-today-fresh
 tray 1
 wait_for '[ "$(notify_count "Focus started")" = 1 ]' 25
 check "tray Start focus runs the one timer (the tray offers Pause)" '[ "$(label_of 1)" = "Pause" ]'
-check "focus start reaches the notification server once" '[ "$(notify_count "Focus started")" = 1 ]'
+check "focus start reaches the notification server once, with sound" '[ "$(notify_count "Focus started")" = 1 ] && [ "$(sound_of "Focus started")" = named ]'
 check "the running focus is on disk" '[ "$(sessions running)" = 1 ]'
 shot 02-focus-running
 
 offset $((25 * MIN + 2000))
 wait_for '[ "$(notify_count "Focus done")" = 1 ]' 25
-check "focus done reaches the server once" '[ "$(notify_count "Focus done")" = 1 ]'
+check "focus done reaches the server once, with sound" '[ "$(notify_count "Focus done")" = 1 ] && [ "$(sound_of "Focus done")" = named ]'
 check "the completed Pomodoro is saved" '[ "$(sessions completed)" = 1 ]'
 shot 03-focus-done
+offset $((NOW_OFFSET + 5 * MIN + 2000))
+wait_for '[ "$(notify_count "Still outside the cycle")" = 1 ]' 25
+check "the +5 follow-up arrives once and quiet" '[ "$(notify_count "Still outside the cycle")" = 1 ] && [ "$(sound_of "Still outside the cycle")" = suppress ]'
+sleep 3
+check "nothing repeats on later ticks" '[ "$(notifies | wc -l)" = 3 ]'
 
 at $WATER_LOG
 wait_for '[ "$(drinks)" = 1 ]' 25
@@ -191,6 +206,29 @@ check "a focus closed for 30 min asks keep or discard instead of finishing" '[ "
 shot 06b-away-question
 stop "$APP"; wait "$APP" 2>/dev/null
 
+# ------------------------------------------- 2c. the bell: off records off, on again replays nothing
+D4=$(mktemp -d "$WORK/wt-bell.XXXXXX"); NOW_OFFSET=0
+launch "$OK" "$D4"
+N0=$(notifies | wc -l)
+at $BELL
+at $SWITCH
+wait_for 'grep -q "\"enabled\":false" "$DATA/notifications.json" 2>/dev/null' 25
+check "the bell's switch turns alerts off, saved beside the profiles" 'grep -q "\"enabled\":false" "$DATA/notifications.json"'
+shot 06c-bell-off
+key Escape
+tray 1
+sleep 2
+check "a focus start while off reaches nothing and is recorded off" '[ "$(notifies | wc -l)" = "$N0" ] && [ "$(sql "SELECT result FROM notifications")" = off ]'
+at $BELL
+at $SWITCH
+sleep 3
+check "turning alerts back on doesn't replay the focus start" '[ "$(notifies | wc -l)" = "$N0" ]'
+at $SEND_TEST
+wait_for '[ "$(notifies | wc -l)" = $((N0 + 1)) ]' 25
+check "Send a test posts once through the same path" '[ "$(notifies | wc -l)" = $((N0 + 1)) ]'
+shot 06d-bell-test
+stop "$APP"; wait "$APP" 2>/dev/null
+
 # ---------------------------------------------------------------- 3. quit during a focus asks first
 D3=$(mktemp -d "$WORK/wt-quit.XXXXXX"); NOW_OFFSET=0
 launch "$OK" "$D3"
@@ -221,6 +259,28 @@ check "a refused focus start never reaches the server" '[ "$(notifies | wc -l)" 
 check "it is recorded failed, and the timer still runs" '[ "$(sql "SELECT result FROM notifications")" = failed ] && [ "$(label_of 1)" = "Pause" ]'
 at $BELL
 shot 08-bell-denied
+stop "$APP"; wait "$APP" 2>/dev/null
+
+# ------------------------------- 4b. discovery works but the bus refuses Notify itself: failed
+POST=$(bus post '<deny send_interface="org.freedesktop.Notifications" send_member="Notify"/>'); PIDS+=("$(cat "$XDG_RUNTIME_DIR/post.pid")")
+DBUS_SESSION_BUS_ADDRESS=$POST dunst -config "$DUNSTRC" >/dev/null 2>&1 & PIDS+=($!)
+MON=$WORK/notify-post.log; : >"$MON"
+sleep 1
+launch "$POST" "$(mktemp -d "$WORK/wt-post.XXXXXX")"
+tray 1
+sleep 3
+check "a Notify the bus refuses is recorded failed, not sent" '[ "$(sql "SELECT result FROM notifications")" = failed ]'
+stop "$APP"; wait "$APP" 2>/dev/null
+
+# ----------------------------------------------- 4c. no notification server at all: failed
+NONE=$(bus none ""); PIDS+=("$(cat "$XDG_RUNTIME_DIR/none.pid")")
+MON=$WORK/notify-none.log; : >"$MON"
+launch "$NONE" "$(mktemp -d "$WORK/wt-none.XXXXXX")"
+tray 1
+sleep 3
+check "with no server the focus start is recorded failed and the timer runs" '[ "$(sql "SELECT result FROM notifications")" = failed ] && [ "$(label_of 1)" = "Pause" ]'
+at $BELL
+shot 09-bell-unavailable
 stop "$APP"; wait "$APP" 2>/dev/null
 
 echo "real flow: $pass passed, $fail failed"
