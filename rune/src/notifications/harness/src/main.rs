@@ -1,12 +1,12 @@
-//! A window with only the header bell over the real [\`Notifications\`] service, so every state
+//! A window with only the header bell over the real [`Notifications`] service, so every state
 //! renders headless before the root wires it in, and a real-window Linux flow:
 //!
-//! - \`notifications-demo --snap out.png --scene allowed --script open.txt --settle --size 1120x760\`
-//!   draws one state over a stand-in operating system (scenes: \`allowed\`, \`off\`,
-//!   \`blocked-windows\`, \`ask-macos\`, \`denied-linux\`, \`unavailable-linux\`).
-//! - \`WORK_TIME_DATA_DIR=<dir> notifications-demo --real\` runs the real thing: the shell's timer
-//!   and tray over a real profile, the alert sink and the bell on \`rune-notify\`. Keys: \`f\` start
-//!   focus, \`b\` start break. Test-only: \`<dir>/clock-offset-ms\` moves the timer's clock.
+//! - `notifications-demo --snap out.png --scene allowed --script open.txt --settle --size 1120x760`
+//!   draws one state over a stand-in operating system (scenes: `allowed`, `off`,
+//!   `blocked-windows`, `ask-macos`, `denied-linux`, `unavailable-linux`).
+//! - `WORK_TIME_DATA_DIR=<dir> notifications-demo --real` runs the real thing: the shell's timer
+//!   and tray over a real profile, the alert sink and the bell on `rune-notify`. Keys: `f` start
+//!   focus, `b` start break. Test-only: `<dir>/clock-offset-ms` moves the timer's clock.
 
 #![forbid(unsafe_code)]
 

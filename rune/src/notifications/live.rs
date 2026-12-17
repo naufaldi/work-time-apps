@@ -1,7 +1,7 @@
 //! The one running notifications service: the per-computer switch, what the operating system
 //! last said, and the panel's actions. Reads and prompts run on worker threads (macOS waits on
 //! its prompt; Linux on the session bus), never on the UI thread. Every change bumps a revision
-//! and wakes the window, which reads [\`Notifications::panel\`] again.
+//! and wakes the window, which reads [`Notifications::panel`] again.
 
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -34,7 +34,7 @@ pub struct Panel {
 
 #[derive(Default)]
 struct Shared {
-    /// \`None\` until the system first answers.
+    /// `None` until the system first answers.
     os: Option<(OsPermission, Option<String>)>,
     busy: bool,
     notice: Option<Notice>,
@@ -63,13 +63,13 @@ impl std::fmt::Debug for Notifications {
 }
 
 impl Notifications {
-    /// The real operating system, with the switch saved in \`<data_dir>/notifications.json\`
-    /// (the shell's \`lifecycle::data_dir()\`, where the Tauri app kept it).
+    /// The real operating system, with the switch saved in `<data_dir>/notifications.json`
+    /// (the shell's `lifecycle::data_dir()`, where the Tauri app kept it).
     pub fn local(data_dir: &Path) -> Self {
         Self::new(data_dir, Arc::new(RuneOs), PLATFORM)
     }
 
-    /// Any [\`Os\`], read as \`platform\` would be (\`macos\`, \`windows\` or \`other\`).
+    /// Any [`Os`], read as `platform` would be (`macos`, `windows` or `other`).
     pub fn new(data_dir: &Path, os: Arc<dyn Os>, platform: &'static str) -> Self {
         Notifications(Arc::new(Inner {
             prefs: NotifyPrefs::load(data_dir),
@@ -80,7 +80,7 @@ impl Notifications {
         }))
     }
 
-    /// The shell's alert sink over this service: \`ShellConfig::local(dir, Box::new(n.sink()))\`.
+    /// The shell's alert sink over this service: `ShellConfig::local(dir, Box::new(n.sink()))`.
     pub fn sink(&self) -> NotifySink {
         NotifySink::new(self.clone())
     }
@@ -105,7 +105,7 @@ impl Notifications {
         self.0.shared.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The panel's state, or \`None\` until the system first answers.
+    /// The panel's state, or `None` until the system first answers.
     pub fn panel(&self) -> Option<Panel> {
         let s = self.shared();
         let (permission, detail) = s.os.clone()?;
@@ -141,8 +141,8 @@ impl Notifications {
         read_status(self.0.platform, self.0.os.permission(ask))
     }
 
-    /// Runs \`work\` on a worker thread unless another action runs, then reads the system again
-    /// (asking when \`work\` returns true) and records its notice. False when busy.
+    /// Runs `work` on a worker thread unless another action runs, then reads the system again
+    /// (asking when `work` returns true) and records its notice. False when busy.
     fn act(&self, work: impl FnOnce(&Self) -> (bool, Option<Notice>) + Send + 'static) -> bool {
         {
             let mut s = self.shared();
@@ -153,7 +153,7 @@ impl Notifications {
         }
         self.changed(|s| s.notice = None);
         let me = self.clone();
-        std::thread::Builder::new()
+        let started = std::thread::Builder::new()
             .name("notifications".into())
             .spawn(move || {
                 let (ask, notice) = work(&me);
@@ -163,8 +163,18 @@ impl Notifications {
                     s.busy = false;
                     s.notice = notice;
                 });
-            })
-            .is_ok()
+            });
+        if let Err(e) = started {
+            self.changed(|s| {
+                s.busy = false;
+                s.notice = Some(Notice {
+                    words: format!("Couldn't check notifications: {e}"),
+                    warn: true,
+                });
+            });
+            return false;
+        }
+        true
     }
 
     /// Reads what the system allows now (on launch, when the panel opens, when the window gets

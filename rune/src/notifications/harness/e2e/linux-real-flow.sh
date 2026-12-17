@@ -167,6 +167,22 @@ check "a refused focus start never reaches the server" '[ "$(notifies | wc -l)" 
 check "it is recorded failed, not sent" '[ "$(results)" = "failed" ]'
 quit_app
 
+# 2b. Discovery works but the bus refuses the Notify call itself: the post is queued by Rune,
+# refused by the bus, and must still be recorded failed (verifier regression, NAU-429).
+POST=$(bus post '<deny send_interface="org.freedesktop.Notifications" send_member="Notify"/>'); PIDS+=("$(bus_pid post)")
+DBUS_SESSION_BUS_ADDRESS=$POST dunst -config "$DUNSTRC" >/dev/null 2>&1 & DUNST_POST=$!; PIDS+=($!)
+MON=$WORK/notify-post.log; : >"$MON"
+sleep 1
+launch "$POST" "$(mktemp -d "$WORK/wt-post.XXXXXX")"
+check "status: discovery answers, so it first reads as allowed" '[ "$(status_now)" = "This system allows Work Time'"'"'s notifications." ]'
+key f
+sleep 2
+check "a Notify the bus refuses is recorded failed, not sent" '[ "$(results)" = "failed" ]'
+wait_for '[ "$(status_now)" = "This system'"'"'s notification service refused Work Time. The tray badge, the dial and the cards in the app still show each moment." ]' 25
+check "after the refusal the status reads blocked" '[ "$(status_now)" = "This system'"'"'s notification service refused Work Time. The tray badge, the dial and the cards in the app still show each moment." ]'
+at $BELL; shot real-panel-post-refused
+quit_app; stop "$DUNST_POST"
+
 # 3. No notification server on the bus: unavailable, never shown as allowed.
 NONE=$(bus none ""); PIDS+=("$(bus_pid none)")
 MON=$WORK/notify-none.log; : >"$MON"

@@ -1,14 +1,14 @@
-//! Desktop notifications on Rune (NAU-429), ported from main's \`src-tauri/src/notify.rs\`,
-//! \`src/views/Notifications.tsx\` and \`src/lib/notify.ts\` (b0015af).
+//! Desktop notifications on Rune (NAU-429), ported from main's `src-tauri/src/notify.rs`,
+//! `src/views/Notifications.tsx` and `src/lib/notify.ts` (b0015af).
 //!
-//! - [\`Notifications\`] is the one running service: the per-computer switch
-//!   (\`<data>/notifications.json\`, on by default), the operating system's real answer, and the
+//! - [`Notifications`] is the one running service: the per-computer switch
+//!   (`<data>/notifications.json`, on by default), the operating system's real answer, and the
 //!   panel's actions on worker threads. It wakes the window after every change.
-//! - [\`NotifySink\`] is the shell's \`AlertSink\`: the timer hands it the alerts the engine
-//!   claimed (launch alerts first, once), and it posts each once or records it \`off\`.
-//! - [\`bell\`] is the header's bell with its panel. The window keeps a [\`NotifyState\`]; the
-//!   root calls [\`sync\`] in \`poll\`.
-//! - Words and the alert copy stay in \`work_time_core::notify\`; water and timer rules stay in
+//! - [`NotifySink`] is the shell's `AlertSink`: the timer hands it the alerts the engine
+//!   claimed (launch alerts first, once), and it posts each once or records it `off`.
+//! - [`bell`] is the header's bell with its panel. The window keeps a [`NotifyState`]; the
+//!   root calls [`sync`] in `poll`.
+//! - Words and the alert copy stay in `work_time_core::notify`; water and timer rules stay in
 //!   the engine, which decides which alerts exist.
 
 pub mod copy;
@@ -29,7 +29,7 @@ pub use os::{Os, RuneOs, register_identity};
 pub use sink::NotifySink;
 pub use view::bell;
 
-/// The root's state gives the bell its [\`NotifyState\`].
+/// The root's state gives the bell its [`NotifyState`].
 pub trait Host: 'static {
     fn notifications(&self) -> &NotifyState;
     fn notifications_mut(&mut self) -> &mut NotifyState;

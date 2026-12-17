@@ -1,4 +1,4 @@
-//! The shell's [\`AlertSink\`]: each alert the engine claimed goes to the operating system once,
+//! The shell's [`AlertSink`]: each alert the engine claimed goes to the operating system once,
 //! or nowhere while the switch is off.
 
 use work_time_core::model::Alert;
@@ -7,9 +7,9 @@ use wt_shell::AlertSink;
 
 use super::live::Notifications;
 
-/// Returns \`sent\`, \`failed\` or \`off\` for every alert, which the timer records against its
+/// Returns `sent`, `failed` or `off` for every alert, which the timer records against its
 /// key. The engine claims each key once, so nothing here ever posts an alert twice, and an alert
-/// recorded \`off\` or \`failed\` is never sent later, also after the switch goes back on.
+/// recorded `off` or `failed` is never sent later, also after the switch goes back on.
 pub struct NotifySink {
     live: Notifications,
 }

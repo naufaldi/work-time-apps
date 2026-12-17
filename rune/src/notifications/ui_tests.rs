@@ -1,6 +1,6 @@
 //! The bell as a person uses it in the native window, driven headless over the real
-//! [\`Notifications\`] service with a recorder standing in for the OS. Expected words come from
-//! main's \`src/views/Notifications.tsx\` and \`src/lib/notify.ts\` (b0015af).
+//! [`Notifications`] service with a recorder standing in for the OS. Expected words come from
+//! main's `src/views/Notifications.tsx` and `src/lib/notify.ts` (b0015af).
 
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};

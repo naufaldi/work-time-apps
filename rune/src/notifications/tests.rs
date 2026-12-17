@@ -1,6 +1,6 @@
 //! What reaches the operating system, through the shell's real timer funnel and a real engine
 //! on a throwaway profile, with a recorder standing in for the OS. Expected words and outcomes
-//! come from main (b0015af): \`src-tauri/src/notify.rs\` copy, \`src/lib/notify.ts\` panel states,
+//! come from main (b0015af): `src-tauri/src/notify.rs` copy, `src/lib/notify.ts` panel states,
 //! product rules D8 (on by default, per computer), "each alert once, quiet follow-up once", and
 //! "turning notifications back on never replays an old alert" (SESS-51 checks).
 
@@ -19,7 +19,7 @@ use wt_shell::timer::{Published, Timer, TimerService};
 
 use super::copy::{self, Action, Tone};
 use super::live::{Notifications, TEST_ID};
-use super::os::{Os, read_status};
+use super::os::{Os, confirmed_post, read_status};
 
 pub(super) const MIN: i64 = 60_000;
 /// 2026-12-17 09:00 UTC.
@@ -34,7 +34,7 @@ pub(super) struct Posted {
     pub silent: bool,
 }
 
-/// Stands in for the operating system: answers with \`answer\`, takes posts while \`accept\`.
+/// Stands in for the operating system: answers with `answer`, takes posts while `accept`.
 pub(super) struct FakeOs {
     pub answer: Mutex<Option<Permission>>,
     pub accept: AtomicBool,
@@ -148,7 +148,7 @@ pub(super) fn idle(n: &Notifications) {
     }
 }
 
-/// The shell's timer over a real engine on \`dir\`'s local profile, delivering to \`n\`.
+/// The shell's timer over a real engine on `dir`'s local profile, delivering to `n`.
 struct Rig {
     timer: Timer,
     clock: Arc<AtomicI64>,
@@ -179,7 +179,7 @@ impl Rig {
         self.clock.load(Ordering::SeqCst)
     }
 
-    /// The 1 Hz ticks for \`ms\`, in 10 s steps.
+    /// The 1 Hz ticks for `ms`, in 10 s steps.
     fn run(&mut self, ms: i64) {
         let end = self.now() + ms;
         while self.now() < end {
@@ -567,6 +567,196 @@ fn each_platform_says_only_what_its_system_answered() {
         assert_ne!(
             read_status(platform, Some(Permission::Unavailable)).0,
             OsPermission::Granted
+        );
+    }
+}
+
+/// The OS as `RuneOs` drives it: `confirmed_post` over a stand-in system whose permission,
+/// queue admission and server acceptance are set separately.
+struct PlatformOs {
+    platform: &'static str,
+    answer: Mutex<Option<Permission>>,
+    queued: AtomicBool,
+    server_takes: AtomicBool,
+    asked: AtomicUsize,
+    shown: Mutex<Vec<String>>,
+}
+
+impl PlatformOs {
+    fn new(platform: &'static str, answer: Permission) -> Arc<PlatformOs> {
+        Arc::new(PlatformOs {
+            platform,
+            answer: Mutex::new(Some(answer)),
+            queued: AtomicBool::new(true),
+            server_takes: AtomicBool::new(true),
+            asked: AtomicUsize::new(0),
+            shown: Mutex::new(Vec::new()),
+        })
+    }
+}
+
+impl Os for PlatformOs {
+    fn permission(&self, ask: bool) -> Option<Permission> {
+        if ask {
+            self.asked.fetch_add(1, Ordering::SeqCst);
+        }
+        *self.answer.lock().unwrap()
+    }
+    fn post(&self, _: &str, m: &AlertMessage) -> bool {
+        let ok = confirmed_post(
+            self.platform,
+            || *self.answer.lock().unwrap(),
+            || {
+                self.asked.fetch_add(1, Ordering::SeqCst);
+            },
+            || self.queued.load(Ordering::SeqCst),
+            || self.server_takes.load(Ordering::SeqCst),
+        );
+        if ok {
+            self.shown.lock().unwrap().push(m.title.to_string());
+        }
+        ok
+    }
+    fn open_settings(&self) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+#[test]
+fn macos_first_focus_asks_and_reports_the_unanswered_alert_as_not_sent() {
+    let (_d, dir) = data("mac-first");
+    let os = PlatformOs::new("macos", Permission::NotDetermined);
+    let n = Notifications::new(&dir, os.clone(), "macos");
+    let mut rig = Rig::start(&dir, &n);
+
+    rig.start_focus();
+    assert_eq!(
+        os.asked.load(Ordering::SeqCst),
+        1,
+        "the first alert shows the prompt"
+    );
+    assert!(os.shown.lock().unwrap().is_empty());
+    assert_eq!(
+        results(&dir),
+        ["failed"],
+        "an alert posted before the answer isn't called sent"
+    );
+
+    *os.answer.lock().unwrap() = Some(Permission::Denied);
+    rig.run(25 * MIN);
+    assert_eq!(
+        results(&dir),
+        ["failed", "failed"],
+        "denied: focus done is not sent either"
+    );
+
+    *os.answer.lock().unwrap() = Some(Permission::Allowed);
+    rig.run(10 * MIN);
+    assert_eq!(
+        os.shown.lock().unwrap().as_slice(),
+        ["Still outside the cycle"],
+        "allowed later: only the next new alert arrives, nothing is replayed"
+    );
+    assert_eq!(results(&dir), ["failed", "failed", "sent"]);
+}
+
+#[test]
+fn a_linux_server_refusing_the_post_itself_is_recorded_failed() {
+    let (_d, dir) = data("linux-post-denied");
+    let os = PlatformOs::new("other", Permission::Allowed);
+    os.server_takes.store(false, Ordering::SeqCst);
+    let n = Notifications::new(&dir, os.clone(), "other");
+    let mut rig = Rig::start(&dir, &n);
+
+    rig.start_focus();
+    assert_eq!(
+        results(&dir),
+        ["failed"],
+        "queued but refused by the server is not sent"
+    );
+    os.server_takes.store(true, Ordering::SeqCst);
+    rig.run(25 * MIN);
+    assert_eq!(
+        results(&dir),
+        ["failed", "sent"],
+        "no replay; the next alert is sent"
+    );
+}
+
+#[test]
+fn a_post_counts_as_sent_only_when_the_system_took_it() {
+    use std::cell::Cell;
+    for (platform, answer, queued, taken, sent, posts, asks) in [
+        ("macos", Some(Permission::Allowed), true, true, true, 1, 0),
+        (
+            "macos",
+            Some(Permission::Provisional),
+            true,
+            true,
+            true,
+            1,
+            0,
+        ),
+        (
+            "macos",
+            Some(Permission::NotDetermined),
+            true,
+            true,
+            false,
+            0,
+            1,
+        ),
+        ("macos", Some(Permission::Denied), true, true, false, 0, 0),
+        (
+            "macos",
+            Some(Permission::Unavailable),
+            true,
+            true,
+            false,
+            0,
+            0,
+        ),
+        ("macos", None, true, true, false, 0, 0),
+        ("windows", Some(Permission::Allowed), true, true, true, 1, 0),
+        (
+            "windows",
+            Some(Permission::Denied),
+            false,
+            false,
+            false,
+            1,
+            0,
+        ),
+        ("other", Some(Permission::Allowed), true, true, true, 1, 0),
+        ("other", Some(Permission::Allowed), true, false, false, 1, 0),
+        ("other", Some(Permission::Allowed), false, true, false, 1, 0),
+        ("other", Some(Permission::Denied), true, true, false, 0, 0),
+        (
+            "other",
+            Some(Permission::Unavailable),
+            true,
+            true,
+            false,
+            0,
+            0,
+        ),
+        ("other", None, true, true, false, 0, 0),
+    ] {
+        let (posted, asked) = (Cell::new(0), Cell::new(0));
+        let got = confirmed_post(
+            platform,
+            || answer,
+            || asked.set(asked.get() + 1),
+            || {
+                posted.set(posted.get() + 1);
+                queued
+            },
+            || taken,
+        );
+        assert_eq!(
+            (got, posted.get(), asked.get()),
+            (sent, posts, asks),
+            "{platform} {answer:?} queued={queued} taken={taken}"
         );
     }
 }

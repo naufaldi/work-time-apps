@@ -1,4 +1,4 @@
-//! The bell's words, ported from main's \`src/views/Notifications.tsx\` and \`src/lib/notify.ts\`
+//! The bell's words, ported from main's `src/views/Notifications.tsx` and `src/lib/notify.ts`
 //! (b0015af). The panel never claims delivery the operating system hasn't allowed.
 
 use work_time_core::notify::{NotifyView, OsPermission};
