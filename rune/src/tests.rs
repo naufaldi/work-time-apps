@@ -179,3 +179,24 @@ fn arrows_after_tab_move_focus_and_selection_together() {
     assert_eq!(heading(&rt), "History");
     assert_eq!(focused_radio(&rt).as_deref(), Some("History"));
 }
+
+#[test]
+fn focus_follows_a_shortcut_back_to_today() {
+    let mut rt = window();
+    press(&mut rt, Key::Tab, Mods::NONE);
+    press(&mut rt, Key::Right, Mods::NONE);
+    press(&mut rt, Key::Right, Mods::NONE);
+    assert_eq!(focused_radio(&rt).as_deref(), Some("History"));
+    press(&mut rt, Key::Escape, Mods::NONE);
+    assert_eq!(heading(&rt), "Today");
+    assert_eq!(
+        focused_radio(&rt).as_deref(),
+        Some("Today"),
+        "focus moves with the selection"
+    );
+    press(&mut rt, Key::Right, Mods::NONE);
+    assert_eq!(heading(&rt), "Scene", "the next arrow steps from Today");
+
+    press(&mut rt, Key::Text("t".into()), Mods::NONE);
+    assert_eq!(focused_radio(&rt).as_deref(), Some("Today"));
+}

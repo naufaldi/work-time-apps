@@ -96,6 +96,7 @@ fn switch(s: &AppState, p: &Palette) -> El {
         .role("radiogroup")
         .label("Surface")
         .focus_group()
+        .focus_follows()
         .gap(2.0)
         .padding(3.0)
         .radius(999.0)
