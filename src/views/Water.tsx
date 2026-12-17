@@ -244,16 +244,27 @@ export function WaterTab({ snapshot, run, hidden }: TabProps) {
   const logButton = useRef<HTMLButtonElement>(null);
   const [logAtBottom, setLogAtBottom] = useState(false);
   useEffect(() => {
-    if (hidden || !logButton.current) return;
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry?.rootBounds)
-          setLogAtBottom(entry.boundingClientRect.bottom > entry.rootBounds.bottom);
-      },
-      { rootMargin: "0px 0px -144px", threshold: 1 },
-    );
-    observer.observe(logButton.current);
-    return () => observer.disconnect();
+    const button = logButton.current;
+    const region = document.querySelector(".toasts");
+    if (hidden || !button || !region) return;
+    let observer: IntersectionObserver | undefined;
+    const resize = new ResizeObserver(() => {
+      const inset = 88 + Math.max(56, region.getBoundingClientRect().height);
+      observer?.disconnect();
+      observer = new IntersectionObserver(
+        ([entry]) => {
+          if (entry?.rootBounds)
+            setLogAtBottom(entry.boundingClientRect.bottom > entry.rootBounds.bottom);
+        },
+        { rootMargin: `0px 0px -${inset}px`, threshold: 1 },
+      );
+      observer.observe(button);
+    });
+    resize.observe(region);
+    return () => {
+      resize.disconnect();
+      observer?.disconnect();
+    };
   }, [hidden]);
   const progress = waterProgress(w);
   const mode = reminderMode(w);
