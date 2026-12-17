@@ -225,7 +225,12 @@ pub struct Snapshot {
     /// Category of the session the timer is on (focus, away or Outside cycle); `None` otherwise.
     pub session_category: Option<String>,
     pub today: DayStats,
+    /// Today's to-dos; archived ones are left out.
     pub tasks: Vec<TaskView>,
+    /// To-dos from before today that Start fresh would archive now (NAU-353).
+    pub older_task_ids: Vec<String>,
+    /// Archived to-dos, most recently archived first, with their kept effort.
+    pub archived: Vec<TaskView>,
     pub water: crate::water::WaterView,
 }
 

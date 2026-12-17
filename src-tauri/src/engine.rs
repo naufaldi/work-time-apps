@@ -433,6 +433,31 @@ impl Engine {
             .is_some())
     }
 
+    /// A focus can start on, or switch to, a to-do that exists and isn't archived (NAU-353). A
+    /// list shown before an archive may still send its id. The current session's own to-do
+    /// stays startable even when another computer archived it meanwhile.
+    fn ensure_startable(&self, task_id: &str) -> CmdResult<()> {
+        let archived: Option<bool> = self
+            .conn
+            .query_row(
+                "SELECT archived_at IS NOT NULL FROM tasks WHERE id = ?1 AND deleted = 0",
+                [task_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        match archived {
+            None => Err(CommandError::NotFound(
+                "That to-do no longer exists.".into(),
+            )),
+            Some(true) if self.session_task()?.as_deref() != Some(task_id) => {
+                Err(CommandError::NotAllowed(
+                    "That to-do is archived. Restore it to focus on it.".into(),
+                ))
+            }
+            Some(_) => Ok(()),
+        }
+    }
+
     pub fn start_focus(&mut self, now: i64, task_id: Option<String>) -> CmdResult<Vec<Alert>> {
         self.start_focus_in(now, task_id, None)
     }
@@ -447,11 +472,7 @@ impl Engine {
     ) -> CmdResult<Vec<Alert>> {
         let category = category.as_deref().map(validate_category).transpose()?;
         if let Some(t) = &task_id {
-            if !self.task_exists(t)? {
-                return Err(CommandError::NotFound(
-                    "That to-do no longer exists.".into(),
-                ));
-            }
+            self.ensure_startable(t)?;
         }
         let alerts = self.reconcile(now, false)?;
         match self.phase()? {
@@ -525,11 +546,7 @@ impl Engine {
 
     /// Untitled run: every segment so far moves to the task. Linked run: split at now.
     pub fn link_run(&mut self, now: i64, task_id: String) -> CmdResult<Vec<Alert>> {
-        if !self.task_exists(&task_id)? {
-            return Err(CommandError::NotFound(
-                "That to-do no longer exists.".into(),
-            ));
-        }
+        self.ensure_startable(&task_id)?;
         let alerts = self.reconcile(now, false)?;
         let Phase::Focus {
             session_id,
@@ -997,9 +1014,31 @@ impl Engine {
         Ok(())
     }
 
-    /// Effort per task from finished sessions only (D5, US-112).
+    /// Effort per task from finished sessions only (D5, US-112). Archived to-dos are left out.
     pub fn tasks(&self) -> CmdResult<Vec<TaskView>> {
-        let mut stmt = self.conn.prepare(
+        self.task_views(false)
+    }
+
+    /// Archived to-dos with the same effort, most recently archived first (NAU-353).
+    pub fn archived_tasks(&self) -> CmdResult<Vec<TaskView>> {
+        self.task_views(true)
+    }
+
+    fn task_views(&self, archived: bool) -> CmdResult<Vec<TaskView>> {
+        // The current session's to-do keeps its Today row, even when another computer archived
+        // it meanwhile, so its controls never disappear mid-focus.
+        let (filter, order) = if archived {
+            (
+                "t.archived_at IS NOT NULL AND t.id IS NOT ?1",
+                "t.archived_at DESC, t.created_at, t.id",
+            )
+        } else {
+            (
+                "(t.archived_at IS NULL OR t.id IS ?1)",
+                "(t.done_at IS NOT NULL), COALESCE(t.done_at, t.created_at), t.id",
+            )
+        };
+        let mut stmt = self.conn.prepare(&format!(
             "WITH credit AS (
                SELECT s.id AS session_id,
                       (SELECT task_id FROM segments g WHERE g.session_id = s.id ORDER BY g.end DESC, g.id DESC LIMIT 1) AS task_id,
@@ -1014,10 +1053,10 @@ impl Engine {
                  + (SELECT COALESCE(SUM(c.extra_min), 0) * 60000 FROM credit c WHERE c.task_id = t.id),
                (SELECT COALESCE(SUM(g.end - g.start), 0) FROM segments g JOIN sessions s ON s.id = g.session_id
                   WHERE g.task_id = t.id AND s.outcome = 'partial')
-             FROM tasks t WHERE t.deleted = 0
-             ORDER BY (t.done_at IS NOT NULL), COALESCE(t.done_at, t.created_at), t.id",
-        )?;
-        let rows = stmt.query_map([], |r| {
+             FROM tasks t WHERE t.deleted = 0 AND {filter}
+             ORDER BY {order}"
+        ))?;
+        let rows = stmt.query_map([self.session_task()?], |r| {
             Ok(TaskView {
                 id: r.get(0)?,
                 title: r.get(1)?,
@@ -1030,6 +1069,82 @@ impl Engine {
             })
         })?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
+    /// The to-do the current session is about, while one is showing: a running, paused or
+    /// away focus, or a finished focus still waiting for its break.
+    fn session_task(&self) -> CmdResult<Option<String>> {
+        match self.phase()? {
+            Phase::FocusOver { session_id, .. } => Ok(self
+                .conn
+                .query_row(
+                    "SELECT task_id FROM segments WHERE session_id = ?1 ORDER BY end DESC, id DESC LIMIT 1",
+                    [session_id],
+                    |r| r.get(0),
+                )
+                .optional()?
+                .flatten()),
+            _ => self.task_in_play(),
+        }
+    }
+
+    /// To-dos Start fresh would archive now (NAU-353): listed in Today, created before today's
+    /// local midnight, not checked off today, without focus time today, and not the to-do of
+    /// the current session.
+    pub fn older_task_ids(&self, now: i64) -> CmdResult<Vec<String>> {
+        let (start, _) = local_midnight_bounds(now);
+        let keep = self.session_task()?;
+        let mut stmt = self.conn.prepare(
+            "SELECT t.id FROM tasks t
+             WHERE t.deleted = 0 AND t.archived_at IS NULL AND t.created_at < ?1
+               AND (t.done_at IS NULL OR t.done_at < ?1)
+               AND NOT EXISTS (SELECT 1 FROM segments g WHERE g.task_id = t.id AND g.end >= ?1)
+               AND t.id IS NOT ?2
+             ORDER BY (t.done_at IS NOT NULL), COALESCE(t.done_at, t.created_at), t.id",
+        )?;
+        let ids = stmt
+            .query_map(params![start, keep], |r| r.get(0))?
+            .collect::<Result<Vec<String>, _>>()?;
+        Ok(ids)
+    }
+
+    /// Start fresh (NAU-353): archives the named to-dos that are still older at `now`, so a to-do
+    /// that became today's work after the offer was shown stays. Rows, effort and History are
+    /// kept. Returns the ids archived.
+    pub fn tasks_archive(&mut self, now: i64, task_ids: &[String]) -> CmdResult<Vec<String>> {
+        let eligible = self.older_task_ids(now)?;
+        let chosen: Vec<String> = eligible
+            .into_iter()
+            .filter(|id| task_ids.contains(id))
+            .collect();
+        let tx = self.conn.transaction()?;
+        for id in &chosen {
+            tx.execute(
+                "UPDATE tasks SET archived_at = ?2 WHERE id = ?1 AND deleted = 0 AND archived_at IS NULL",
+                params![id, now],
+            )?;
+        }
+        tx.commit()?;
+        Ok(chosen)
+    }
+
+    /// Brings archived to-dos back to Today as they were (NAU-353).
+    pub fn tasks_restore(&mut self, task_ids: &[String]) -> CmdResult<()> {
+        let tx = self.conn.transaction()?;
+        let mut restored = 0;
+        for id in task_ids {
+            restored += tx.execute(
+                "UPDATE tasks SET archived_at = NULL WHERE id = ?1 AND deleted = 0 AND archived_at IS NOT NULL",
+                [id],
+            )?;
+        }
+        tx.commit()?;
+        if restored == 0 {
+            return Err(CommandError::NotFound(
+                "That to-do isn't archived anymore.".into(),
+            ));
+        }
+        Ok(())
     }
 
     /// Today's totals (P12): segment time clipped to the local day, extra focus on its gap's day,
@@ -1161,6 +1276,8 @@ impl Engine {
             session_category: None,
             today: self.day_stats(now)?,
             tasks: self.tasks()?,
+            older_task_ids: self.older_task_ids(now)?,
+            archived: self.archived_tasks()?,
             water: crate::water::view(
                 &self.conn,
                 local_midnight_bounds(now),

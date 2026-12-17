@@ -13,6 +13,8 @@ const COMMANDS: &[&str] = &[
     "task_set_done",
     "task_rename",
     "task_delete",
+    "tasks_archive",
+    "tasks_restore",
     "history_query",
     "water_log",
     "water_settings",

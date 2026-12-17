@@ -355,15 +355,15 @@ fn claim_account(tx: &Transaction<'_>, account_id: &str) -> StoreResult<()> {
 }
 
 fn read_task_field(tx: &Transaction<'_>, id: &str, field: &str) -> StoreResult<Option<Value>> {
-    type Row = (String, Option<i64>, Option<i64>, i64, i64);
+    type Row = (String, Option<i64>, Option<i64>, i64, i64, Option<i64>);
     let row: Option<Row> = tx
         .query_row(
-            "SELECT title, estimate, done_at, deleted, created_at FROM tasks WHERE id = ?1",
+            "SELECT title, estimate, done_at, deleted, created_at, archived_at FROM tasks WHERE id = ?1",
             [id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
         )
         .optional()?;
-    let Some((title, estimate, done_at, deleted, created_at)) = row else {
+    let Some((title, estimate, done_at, deleted, created_at, archived_at)) = row else {
         return Ok(None);
     };
     Ok(match field {
@@ -372,6 +372,7 @@ fn read_task_field(tx: &Transaction<'_>, id: &str, field: &str) -> StoreResult<O
         "done_at" => Some(json!(done_at)),
         "deleted" => Some(json!(deleted != 0)),
         "created_at" => Some(json!(created_at)),
+        "archived_at" => Some(json!(archived_at)),
         _ => None,
     })
 }
@@ -894,6 +895,17 @@ fn apply_task(tx: &Transaction<'_>, rec: &Record) -> StoreResult<bool> {
                     false
                 }
             }
+            "archived_at" => {
+                let a = fv.v.as_i64();
+                if fv.v.is_null() || a.is_some() {
+                    tx.execute(
+                        "UPDATE tasks SET archived_at = ?2 WHERE id = ?1",
+                        params![rec.id, a],
+                    )? > 0
+                } else {
+                    false
+                }
+            }
             "deleted" => match fv.v.as_bool() {
                 Some(true) => {
                     tx.execute("UPDATE tasks SET deleted = 1 WHERE id = ?1", [&rec.id])? > 0
@@ -1278,8 +1290,8 @@ pub fn move_local_into(account: &mut Connection, local_path: &Path) -> StoreResu
                SELECT id FROM lp.tasks WHERE id NOT IN (SELECT id FROM main.tasks);
              CREATE TEMP TABLE mv_water AS
                SELECT id FROM lp.water WHERE kind IN ('drank', 'skip') AND id NOT IN (SELECT id FROM main.water);
-             INSERT INTO main.tasks (id, title, estimate, created_at, done_at, deleted)
-               SELECT id, title, estimate, created_at, done_at, deleted FROM lp.tasks WHERE id IN (SELECT id FROM temp.mv_tasks);
+             INSERT INTO main.tasks (id, title, estimate, created_at, done_at, deleted, archived_at)
+               SELECT id, title, estimate, created_at, done_at, deleted, archived_at FROM lp.tasks WHERE id IN (SELECT id FROM temp.mv_tasks);
              INSERT INTO main.sessions (id, device_id, category, started_at, ended_at, outcome, credited_at, credit_day)
                SELECT id, device_id, category, started_at, ended_at, outcome, credited_at, credit_day
                FROM lp.sessions WHERE id IN (SELECT id FROM temp.mv_sessions);

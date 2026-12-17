@@ -6,8 +6,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde_json::{json, Value};
 use work_time_lib::commands::{
     ExtraFocusArgs, HistoryArgs, LinkSessionArgs, ResolveGapArgs, SessionCategoryArgs,
-    StartFocusArgs, TaskCreateArgs, TaskDeleteArgs, TaskDoneArgs, TaskRenameArgs, WaterLogArgs,
-    WaterSettingsArgs, WaterUndoArgs,
+    StartFocusArgs, TaskCreateArgs, TaskDeleteArgs, TaskDoneArgs, TaskIdsArgs, TaskRenameArgs,
+    WaterLogArgs, WaterSettingsArgs, WaterUndoArgs,
 };
 use work_time_lib::engine::Engine;
 use work_time_lib::model::{CmdResult, CommandError};
@@ -81,6 +81,14 @@ fn handle(st: &mut State, cmd: &str, body: &Value) -> CmdResult<Value> {
         "task_delete" => {
             let a: TaskDeleteArgs = args(body)?;
             e.task_delete(&a.task_id)?;
+        }
+        "tasks_archive" => {
+            let a: TaskIdsArgs = args(body)?;
+            e.tasks_archive(now, &a.task_ids)?;
+        }
+        "tasks_restore" => {
+            let a: TaskIdsArgs = args(body)?;
+            e.tasks_restore(&a.task_ids)?;
         }
         "history_query" => {
             let a: HistoryArgs = args(body)?;

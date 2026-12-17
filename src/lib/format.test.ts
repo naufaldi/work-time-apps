@@ -55,6 +55,8 @@ const base: Snapshot = {
   sessionCategory: "General",
   today: { pomodoros: 0, focusMs: 0, partialMs: 0 },
   tasks: [],
+  olderTaskIds: [],
+  archived: [],
   water: {
     enabled: true,
     intervalMin: 60,

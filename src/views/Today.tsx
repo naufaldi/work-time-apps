@@ -1,9 +1,10 @@
 import { type FormEvent, type ReactNode, useCallback, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { clock, completionLine, effort, hhmm, type Live } from "../lib/format";
-import { titleLength } from "../lib/tasks";
+import { freshNote, freshOffer, titleLength, todoCount } from "../lib/tasks";
 import type { Snapshot, TaskView } from "../lib/types";
 import {
+  Disclosure,
   DoneCheckbox,
   EffortSelect,
   LedgerItem,
@@ -12,8 +13,11 @@ import {
   PencilIcon,
   PlayIcon,
   StopIcon,
+  showActionToast,
+  showToast,
 } from "../ui";
 import "./Completion.css";
+import "./StartFresh.css";
 import { TaskEditSheet } from "./TaskEdit";
 
 interface TodayProps {
@@ -148,6 +152,28 @@ export function Today({
   const canStart = s.phase !== "break" && s.phase !== "gapPending";
   const open = s.tasks.filter((t) => t.doneAt === null);
   const done = s.tasks.filter((t) => t.doneAt !== null);
+  const offer = freshOffer(s);
+
+  const startFresh = async () => {
+    if (!offer) return;
+    let after: Snapshot | null = null;
+    const ok = await run(async () => {
+      after = await api.archiveTasks(offer.ids);
+      return after;
+    });
+    if (!ok || !after) return;
+    const archivedNow = new Set((after as Snapshot).archived.map((t) => t.id));
+    const moved = offer.ids.filter((id) => archivedNow.has(id));
+    if (moved.length === 0) return;
+    showActionToast(`Archived ${todoCount(moved.length)} · History kept`, {
+      label: "Undo",
+      onAction: () => run(() => api.restoreTasks(moved)),
+    });
+  };
+
+  const restore = async (task: TaskView) => {
+    if (await run(() => api.restoreTasks([task.id]))) showToast(`${task.title} is back in Today`);
+  };
 
   const add = async (e: FormEvent) => {
     e.preventDefault();
@@ -334,6 +360,26 @@ export function Today({
           </div>
         ) : null}
 
+        {offer ? (
+          <div className="cycle-card fresh-card" data-name="start-fresh">
+            <p>
+              <b>{todoCount(offer.ids.length)} from before today</b>
+              {offer.done > 0 ? ` · ${offer.open} open, ${offer.done} done` : ""}
+              <span className="fresh-note">{freshNote(offer.ids.length)}</span>
+            </p>
+            <div className="acts">
+              <button
+                type="button"
+                className="ghost-btn"
+                aria-label={`Start fresh: archive ${todoCount(offer.ids.length)} from before today`}
+                onClick={startFresh}
+              >
+                Start fresh
+              </button>
+            </div>
+          </div>
+        ) : null}
+
         <form className="qa" autoComplete="off" onSubmit={add}>
           <input
             value={title}
@@ -388,6 +434,46 @@ export function Today({
             </>
           ) : null}
         </LedgerNav>
+
+        {s.archived.length > 0 ? (
+          <Disclosure
+            className="archived"
+            triggerClassName="archived-head"
+            panelClassName="archived-panel"
+            trigger={
+              <>
+                <span className="archived-title">Archived</span>
+                <span className="archived-count">{s.archived.length}</span>
+                <i className="archived-chevron" aria-hidden="true" />
+              </>
+            }
+            triggerLabel={`Archived to-dos, ${s.archived.length}`}
+          >
+            <ul className="archived-list" aria-label="Archived to-dos">
+              {s.archived.map((t) => (
+                <li key={t.id} className="archived-row" data-task-id={t.id}>
+                  <div style={{ minWidth: 0 }}>
+                    <span className="archived-row-title" title={t.title}>
+                      {t.title}
+                    </span>
+                    <span className="archived-row-meta">
+                      {t.doneAt !== null ? "done · " : ""}
+                      {effort(t)}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="ghost-btn"
+                    aria-label={`Restore ${t.title}`}
+                    onClick={() => restore(t)}
+                  >
+                    Restore
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </Disclosure>
+        ) : null}
 
         {s.phase === "idle" || s.phase === "breakOver" || s.phase === "focusOver" ? (
           <div className="just">
