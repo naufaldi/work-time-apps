@@ -1,22 +1,50 @@
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
-import type { Snapshot } from "../lib/types";
-import { Disclosure } from "../ui";
+import type { Snapshot, TaskView } from "../lib/types";
+import { Disclosure, PlayIcon } from "../ui";
 import "./SceneNotebook.css";
 
 interface SceneNotebookProps {
   snapshot: Snapshot;
   run: (command: () => Promise<Snapshot>) => Promise<boolean>;
   onTaskAdded: (before: Snapshot, after: Snapshot) => void;
+  /** Category a focus started here is tagged with when it begins a new session (P15). */
+  nextCategory: string;
 }
 
-/** The taped Today notebook on Scene: open count, on-demand open-task list, and quick add. */
-export function SceneNotebook({ snapshot, run, onTaskAdded }: SceneNotebookProps) {
+/** The taped Today notebook on Scene: open count, on-demand open-task list with a play per
+ * to-do, and quick add. */
+export function SceneNotebook({ snapshot, run, onTaskAdded, nextCategory }: SceneNotebookProps) {
   const [open, setOpen] = useState(false);
   const [jot, setJot] = useState("");
+  const list = useRef<HTMLUListElement>(null);
+  /** A focused play that started its to-do; it leaves once its row turns active. */
+  const pressed = useRef<HTMLButtonElement | null>(null);
   const s = snapshot;
   const openTasks = s.tasks.filter((t) => t.doneAt === null);
   const activeId = s.phase === "focus" ? s.taskId : null;
+  const canStart = s.phase !== "break" && s.phase !== "gapPending";
+
+  const startOn = async (task: TaskView, button: HTMLButtonElement) => {
+    const hadFocus = document.activeElement === button;
+    // A running focus keeps its own session and tag; only a new session takes the chip's tag.
+    const category = s.phase === "focus" ? null : nextCategory;
+    const ok = await run(() => api.startFocus(task.id, category));
+    if (ok && hadFocus) {
+      pressed.current = button;
+      returnFocus();
+    }
+  };
+
+  // The focused play leaves with its row's new active state; keep focus in the list.
+  const returnFocus = () => {
+    const button = pressed.current;
+    if (!button || button.isConnected) return;
+    pressed.current = null;
+    const at = document.activeElement;
+    if (!at || at === document.body) list.current?.focus({ preventScroll: true });
+  };
+  useEffect(returnFocus);
 
   const addJot = async (e: FormEvent) => {
     e.preventDefault();
@@ -62,8 +90,13 @@ export function SceneNotebook({ snapshot, run, onTaskAdded }: SceneNotebookProps
         {openTasks.length === 0 ? (
           <p className="scene-notebook-empty">Nothing open in Today. Jot a to-do below.</p>
         ) : (
-          // biome-ignore lint/a11y/noNoninteractiveTabindex: the bounded task list is a scroll region and needs a keyboard focus stop
-          <ul className="scene-notebook-list" aria-label="Open tasks in Today" tabIndex={0}>
+          <ul
+            ref={list}
+            className="scene-notebook-list"
+            aria-label="Open tasks in Today"
+            // biome-ignore lint/a11y/noNoninteractiveTabindex: the bounded task list is a scroll region, keeps a keyboard stop when every play is disabled, and takes focus back after a play
+            tabIndex={0}
+          >
             {openTasks.map((t) => {
               const active = t.id === activeId;
               return (
@@ -75,12 +108,29 @@ export function SceneNotebook({ snapshot, run, onTaskAdded }: SceneNotebookProps
                   <span className="scene-notebook-dot" aria-hidden="true" />
                   <span className="scene-notebook-row-title">{t.title}</span>
                   {active ? (
-                    <span className="scene-notebook-row-meta">Focusing</span>
-                  ) : t.estimate !== null ? (
                     <span className="scene-notebook-row-meta">
-                      {t.pomodoros} / {t.estimate} 🍅
+                      {s.paused ? "Paused" : "Focusing"}
                     </span>
-                  ) : null}
+                  ) : (
+                    <>
+                      {t.estimate !== null ? (
+                        <span className="scene-notebook-row-meta">
+                          {t.pomodoros} / {t.estimate} 🍅
+                        </span>
+                      ) : null}
+                      <button
+                        type="button"
+                        className="play scene-notebook-play"
+                        aria-label={`Start focus on ${t.title}`}
+                        disabled={!canStart}
+                        onClick={(e) => startOn(t, e.currentTarget)}
+                      >
+                        <span>
+                          <PlayIcon />
+                        </span>
+                      </button>
+                    </>
+                  )}
                 </li>
               );
             })}

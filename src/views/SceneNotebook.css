@@ -156,6 +156,10 @@
   font-weight: 600;
   line-height: 1.32;
 }
+.scene-notebook-row:has(.scene-notebook-play) {
+  padding-block: calc((var(--nb-row-min) - 29px) / 2);
+  padding-right: 12px;
+}
 .scene-notebook-row:last-child {
   border-bottom: 0;
 }
@@ -189,6 +193,36 @@
 .scene-notebook-row.is-active .scene-notebook-row-meta {
   color: var(--ink);
   font-weight: 700;
+}
+/* The shared .play tactile at notebook size: 28px keeps a row at its minimum height. */
+.scene-notebook .scene-notebook-play {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 2px 0 #000;
+}
+.scene-notebook .scene-notebook-play span {
+  width: 18px;
+  height: 18px;
+}
+.scene-notebook .scene-notebook-play svg {
+  width: 9px;
+  height: 9px;
+  margin-left: 1px;
+}
+.scene-notebook .scene-notebook-play:active {
+  transform: translateY(1px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+.scene-notebook .scene-notebook-play:disabled {
+  transform: none;
+  box-shadow: none;
+}
+.scene-notebook .scene-notebook-play:focus-visible {
+  outline: 2.5px solid var(--ink);
+  outline-offset: 2px;
 }
 .scene-notebook-empty {
   margin: 0;
