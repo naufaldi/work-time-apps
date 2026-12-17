@@ -66,6 +66,15 @@ const base: Snapshot = {
     timedMin: null,
     nextReminderAt: null,
     lastDrinkId: null,
+    mlToday: 0,
+    unknownToday: 0,
+    targetMl: null,
+    hoursFrom: null,
+    hoursTo: null,
+    nextBreakAfter: null,
+    servings: [],
+    defaultServingId: "glass",
+    drinks: [],
   },
 };
 

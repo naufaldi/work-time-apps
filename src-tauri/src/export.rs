@@ -577,11 +577,16 @@ impl Engine {
             })
             .collect();
         let mut water_stmt = conn.prepare(
-            "SELECT at, kind FROM water WHERE kind IN ('drank', 'skip') ORDER BY at, id",
+            "SELECT at, kind, ml, name FROM water WHERE kind IN ('drank', 'skip') ORDER BY at, id",
         )?;
         let water: Vec<Value> = water_stmt
             .query_map([], |r| {
-                Ok(json!({ "at": iso(r.get(0)?), "kind": r.get::<_, String>(1)? }))
+                Ok(json!({
+                    "at": iso(r.get(0)?),
+                    "kind": r.get::<_, String>(1)?,
+                    "ml": r.get::<_, Option<i64>>(2)?,
+                    "name": r.get::<_, Option<String>>(3)?,
+                }))
             })?
             .collect::<Result<_, _>>()?;
         let doc = json!({

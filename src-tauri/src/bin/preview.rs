@@ -7,7 +7,8 @@ use serde_json::{json, Value};
 use work_time_lib::commands::{
     ExtraFocusArgs, HistoryArgs, LinkSessionArgs, ResolveGapArgs, SessionCategoryArgs,
     StartFocusArgs, TaskCreateArgs, TaskDeleteArgs, TaskDoneArgs, TaskIdsArgs, TaskRenameArgs,
-    WaterLogArgs, WaterSettingsArgs, WaterUndoArgs,
+    WaterDrinkArgs, WaterHoursArgs, WaterLogArgs, WaterServingsArgs, WaterSettingsArgs,
+    WaterTargetArgs, WaterUndoArgs,
 };
 use work_time_lib::engine::Engine;
 use work_time_lib::model::{CmdResult, CommandError};
@@ -96,11 +97,31 @@ fn handle(st: &mut State, cmd: &str, body: &Value) -> CmdResult<Value> {
         }
         "water_log" => {
             let a: WaterLogArgs = args(body)?;
-            e.water_log(now, a.kind, a.nudge_id.as_deref())?;
+            e.water_drink(now, a.kind, a.nudge_id.as_deref(), &a.drink())?;
         }
         "water_settings" => {
             let a: WaterSettingsArgs = args(body)?;
             e.water_settings(now, a.into())?;
+        }
+        "water_remove" => {
+            let a: WaterDrinkArgs = args(body)?;
+            e.water_remove(now, &a.drink_id)?;
+        }
+        "water_restore" => {
+            let a: WaterDrinkArgs = args(body)?;
+            e.water_restore(now, &a.drink_id)?;
+        }
+        "water_servings" => {
+            let a: WaterServingsArgs = args(body)?;
+            e.water_servings(a.servings, &a.default_id)?;
+        }
+        "water_target" => {
+            let a: WaterTargetArgs = args(body)?;
+            e.water_target(a.drinks, a.ml)?;
+        }
+        "water_hours" => {
+            let a: WaterHoursArgs = args(body)?;
+            e.water_hours(a.window()?)?;
         }
         "water_undo" => {
             let a: WaterUndoArgs = args(body)?;

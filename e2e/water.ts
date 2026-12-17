@@ -119,22 +119,32 @@ async function clickElement(id: string) {
   if (!res.ok) throw new Error(`click failed: ${res.status}`);
 }
 
-const PANEL = '[data-slot="popover-content"].panel';
+// Water settings live in the Water tab (NAU-363); the header arrow opens it, Escape leaves it.
+const PANEL = ".water-view:not([data-hidden])";
 
 async function openWater() {
-  await waitFor("water panel", async () => {
-    if (!(await visible(PANEL))) await wd.click(s, ".water-trigger").catch(() => undefined);
+  await waitFor("water tab", async () => {
+    if (!(await visible(PANEL))) await wd.click(s, ".water-open").catch(() => undefined);
     await sleep(300);
     return visible(PANEL);
   });
 }
 
 async function closePanel() {
-  await waitFor("panel closed", async () => {
+  await waitFor("water tab closed", async () => {
     if (await visible(PANEL)) await wd.keys(s, wd.KEY.Escape);
     await sleep(300);
     return !(await visible(PANEL));
   });
+}
+
+async function chooseMode(label: string) {
+  const ok = await wd.exec<boolean>(
+    s,
+    'const el = [...document.querySelectorAll(\'.water-view .modes [data-slot="segmented-control-item"], .water-view [data-slot="segmented-control-item"]\')].find((e) => e.textContent.startsWith(arguments[0])); if (!el) return false; el.click(); return true;',
+    [label],
+  );
+  if (!ok) throw new Error(`no option ${label}`);
 }
 
 async function chooseOption(label: string, prefix: string) {
@@ -173,20 +183,20 @@ try {
   await shot("today-idle", true);
 
   if (!before) {
-    await wd.exec(s, "document.querySelector('.water-trigger').focus()");
+    await wd.exec(s, "document.querySelector('.water-open').focus()");
     await wd.keys(s, wd.KEY.Enter);
     await waitFor("settings via keyboard", () => visible(PANEL));
     check(
-      "the chevron opens Water settings from the keyboard without logging",
+      "the header arrow opens the Water tab from the keyboard without logging",
       (await snap()).water.drinksToday === 0,
     );
     await wd.keys(s, wd.KEY.Escape);
     await waitFor("settings closed", async () => !(await visible(PANEL)));
     const focusBack = await wd.exec<boolean>(
       s,
-      "return document.activeElement === document.querySelector('.water-trigger')",
+      "return document.activeElement === document.querySelector('.water-open')",
     );
-    check("Escape returns focus to the chevron", focusBack);
+    check("Escape returns to Today with focus still on the header arrow", focusBack);
   }
 
   const task = (await snap()).tasks[0]?.id as string;
@@ -215,13 +225,14 @@ try {
     check("opening Water settings does not log a drink", (await snap()).water.drinksToday === 0);
     const idlePanel = await wd.text(s, PANEL);
     check(
-      "the settings panel offers Timed reminders off by default",
-      idlePanel.includes("Timed reminders") && !idlePanel.includes("Next reminder"),
+      "the Water tab offers reminders at breaks only by default",
+      idlePanel.includes("At breaks, no more than every") &&
+        !idlePanel.includes("On the clock, every"),
       idlePanel,
     );
   }
   await shot("water-panel-idle", true);
-  await wd.click(s, ".water-log");
+  await wd.click(s, ".water-pill");
   await waitFor("drink logged", async () => (await snap()).water.drinksToday === 1);
   st = await snap();
   if (!before) {
@@ -250,17 +261,21 @@ try {
     check(
       "one click logs a drink from the header without opening settings",
       st.water.drinksToday === 2 &&
-        (await wd.text(s, ".water-count")).trim() === "2" &&
+        (await wd.text(s, ".water-count")).trim() === "500 ml · 2" &&
         !(await visible(PANEL)),
     );
     check(
       "one-click logging leaves the focus and deadline alone",
       st.phase === "focus" && st.taskId === task && st.deadlineMs === deadline && !st.paused,
     );
+    // The tab's own drink toast can still be leaving; wait for the header drink's toast.
+    await waitFor("header toast", async () =>
+      (await wd.text(s, ".toasts")).includes("2 drinks today"),
+    ).catch(() => undefined);
     const loggedToast = await wd.text(s, ".toasts");
     check(
       "the toast gives count feedback and Undo",
-      loggedToast.includes("Drink logged") &&
+      loggedToast.includes("Glass · 250 ml logged") &&
         loggedToast.includes("2 drinks today") &&
         loggedToast.includes("Undo"),
       loggedToast,
@@ -275,7 +290,7 @@ try {
     const undoneCount = (await wd.text(s, ".water-count")).trim();
     check(
       "Undo returns the count and leaves the focus alone",
-      undoneCount === "1" &&
+      undoneCount === "250 ml · 1" &&
         st.phase === "focus" &&
         st.taskId === task &&
         st.deadlineMs === deadline,
@@ -409,16 +424,16 @@ try {
       (await snap()).water.drinksToday === 2,
     );
   }
-  await wd.click(s, `${PANEL} [data-slot="switch"]`);
+  await chooseMode("Off");
   await waitFor("reminders off", async () => !(await snap()).water.enabled);
-  await chooseOption("Your target", "6 drinks");
+  await chooseMode("Drinks");
   await waitFor("target 6", async () => (await snap()).water.target === 6);
   await sleep(400);
   await shot("water-settings", true);
   const settingsText = await wd.text(s, PANEL);
   check(
     "the panel shows the person's own target and caveats, no reference figure",
-    settingsText.includes("2 of 6 · your target") &&
+    settingsText.includes("2 of 6 drinks · your target") &&
       settingsText.includes("clinician") &&
       !/\d\.\d ?L|litre|liter/i.test(settingsText),
   );
@@ -441,7 +456,9 @@ try {
     await advance(5 * MIN + 1000);
     await waitFor("break over", async () => (await snap()).phase === "breakOver");
     await openWater();
-    await chooseOption("Timed reminders", "Every 30 min");
+    await chooseMode("On the clock");
+    await waitFor("clock on", async () => (await snap()).water.timedMin === 60);
+    await chooseOption("On the clock, every", "Every 30 min");
     await waitFor("timed on", async () => (await snap()).water.timedMin === 30);
     await sleep(300);
     st = await snap();
@@ -457,8 +474,8 @@ try {
     );
     const timedText = await wd.text(s, PANEL);
     check(
-      "the dropdown shows the next reminder",
-      timedText.includes("Every 30 min") && timedText.includes("Next reminder in 30 min"),
+      "the Water tab shows the next reminder",
+      timedText.includes("Every 30 min") && timedText.includes("in 30 min"),
       timedText,
     );
     await shot("water-timed-settings");

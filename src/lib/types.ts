@@ -31,15 +31,52 @@ export interface WaterNudge {
   timed: boolean;
 }
 
+/** A saved preset: what a chip, the header drop or a "Drank" answer logs. */
+export interface Serving {
+  id: string;
+  name: string;
+  ml: number;
+}
+
+/** One of today's drinks. `ml` is null for a drink logged before amounts existed. */
+export interface DrinkView {
+  id: string;
+  at: number;
+  ml: number | null;
+  name: string | null;
+}
+
 export interface WaterView {
   enabled: boolean;
   intervalMin: number;
+  /** Personal target in drinks; exclusive with `targetMl`. */
   target: number | null;
   drinksToday: number;
   nudge: WaterNudge | null;
   timedMin: number | null;
   nextReminderAt: number | null;
   lastDrinkId: string | null;
+  /** Millilitres logged today, from drinks whose amount is known. */
+  mlToday: number;
+  /** Today's drinks with no recorded amount. Never given a guessed volume. */
+  unknownToday: number;
+  targetMl: number | null;
+  /** Work hours, minutes after local midnight; null when reminders may come any time. */
+  hoursFrom: number | null;
+  hoursTo: number | null;
+  /** While break reminders are on: the earliest moment a break brings one. */
+  nextBreakAfter: number | null;
+  servings: Serving[];
+  defaultServingId: string;
+  /** Today's drinks, newest first. */
+  drinks: DrinkView[];
+}
+
+/** What to log: a saved serving, a typed amount, or (neither) the header's serving. */
+export interface DrinkInput {
+  servingId?: string;
+  ml?: number;
+  name?: string;
 }
 
 export type WaterKind = "drank" | "skip";

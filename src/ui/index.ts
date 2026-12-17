@@ -5,7 +5,20 @@ export { Disclosure } from "./Disclosure";
 export { DoneCheckbox } from "./DoneCheckbox";
 export { EffortSelect } from "./EffortSelect";
 export {
+  AmountSlider,
+  NumberField,
+  type Option,
+  OptionGroup,
+  ProgressBar,
+  RadioDot,
+  RadioPick,
+  TextField,
+  TimeField,
+} from "./Fields";
+export {
   ChevronDownIcon,
+  ChevronRightIcon,
+  CrossIcon,
   CupIcon,
   DropIcon,
   MiniIcon,

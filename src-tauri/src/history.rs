@@ -258,7 +258,7 @@ impl Engine {
             params![start, end],
             |r| r.get(0),
         )?;
-        let drinks_logged = crate::water::view(self.conn(), (start, end), None)?.drinks_today;
+        let drinks_logged = crate::water::view(self.conn(), now, (start, end), None)?.drinks_today;
 
         Ok(HistoryWeek {
             profile: self.profile().to_string(),
