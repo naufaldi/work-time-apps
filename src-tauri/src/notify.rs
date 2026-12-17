@@ -243,8 +243,10 @@ impl Notifier for NativeNotifier<'_> {
     }
 }
 
+/// The toast identity this build sends with. A development binary has no installed identity, so
+/// it borrows PowerShell's; the second value is true then.
 #[cfg(target_os = "windows")]
-fn windows_app_id(app: &AppHandle) -> Result<String, String> {
+fn windows_identity(app: &AppHandle) -> Result<(String, bool), String> {
     use std::path::MAIN_SEPARATOR as SEP;
     use tauri_winrt_notification::Toast;
 
@@ -256,9 +258,9 @@ fn windows_app_id(app: &AppHandle) -> Result<String, String> {
     let is_dev = curr_dir.ends_with(format!("{SEP}target{SEP}debug").as_str())
         || curr_dir.ends_with(format!("{SEP}target{SEP}release").as_str());
     Ok(if is_dev {
-        Toast::POWERSHELL_APP_ID.to_string()
+        (Toast::POWERSHELL_APP_ID.to_string(), true)
     } else {
-        app.config().identifier.clone()
+        (app.config().identifier.clone(), false)
     })
 }
 
@@ -275,8 +277,8 @@ pub fn show_silent_reminder(
 ) -> Option<Result<(), String>> {
     use tauri_winrt_notification::Toast;
 
-    let app_id = match windows_app_id(app) {
-        Ok(id) => id,
+    let app_id = match windows_identity(app) {
+        Ok((id, _)) => id,
         Err(e) => return Some(Err(e)),
     };
     let title = title.to_string();
@@ -416,8 +418,15 @@ mod platform {
 
     use super::OsPermission;
 
+    const DEV_BUILD: &str = "This development build sends through PowerShell's notification identity, so Windows can't report Work Time's own setting. Install Work Time to check it.";
+
     pub fn permission(app: &AppHandle) -> (OsPermission, Option<String>) {
-        let setting = super::windows_app_id(app).and_then(|id| {
+        let id = match super::windows_identity(app) {
+            Ok((_, true)) => return (OsPermission::Unknown, Some(DEV_BUILD.into())),
+            Ok((id, false)) => Ok(id),
+            Err(e) => Err(e),
+        };
+        let setting = id.and_then(|id| {
             ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(id))
                 .and_then(|n| n.Setting())
                 .map_err(|e| e.to_string())

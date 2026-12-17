@@ -241,25 +241,9 @@ pub fn get_snapshot(app: AppHandle) -> CmdResult<Snapshot> {
 
 #[tauri::command]
 pub fn start_focus(app: AppHandle, args: StartFocusArgs) -> CmdResult<Snapshot> {
-    let snap = apply(&app, |e, now| {
+    apply(&app, |e, now| {
         e.start_focus_in(now, args.task_id, args.category)
-    })?;
-    ask_os_once(&app);
-    Ok(snap)
-}
-
-/// TRD: the app asks for notification access on the first focus start. Only macOS has a
-/// prompt; it shows once, while access is still undecided and notifications are on.
-fn ask_os_once(app: &AppHandle) {
-    if crate::notify::PLATFORM != "macos" || !notifications_on(app) {
-        return;
-    }
-    let app = app.clone();
-    std::thread::spawn(move || {
-        if crate::notify::os_permission(&app).0 == crate::notify::OsPermission::NotDetermined {
-            crate::notify::request_permission(&app);
-        }
-    });
+    })
 }
 
 fn notifications_on(app: &AppHandle) -> bool {

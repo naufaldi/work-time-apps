@@ -94,6 +94,29 @@ fn deliver(app: &AppHandle, alerts: &[Alert]) {
         .try_state::<crate::notify::NotifyPrefs>()
         .map(|p| p.enabled())
         .unwrap_or(true);
+    // TRD: the first focus start asks for access where the OS has a prompt (macOS). Whatever
+    // started it (app, tray or mini window), the question runs off this thread and comes before
+    // that focus's alert is sent.
+    let ask_first = enabled
+        && crate::notify::PLATFORM == "macos"
+        && alerts
+            .iter()
+            .any(|a| matches!(a, Alert::FocusStarted { .. }));
+    if ask_first {
+        let app = app.clone();
+        let alerts = alerts.to_vec();
+        std::thread::spawn(move || {
+            if crate::notify::os_permission(&app).0 == crate::notify::OsPermission::NotDetermined {
+                crate::notify::request_permission(&app);
+            }
+            send(&app, &alerts, enabled);
+        });
+    } else {
+        send(app, alerts, enabled);
+    }
+}
+
+fn send(app: &AppHandle, alerts: &[Alert], enabled: bool) {
     let results = crate::notify::dispatch(alerts, enabled, &crate::notify::NativeNotifier(app));
     let state = app.state::<AppState>();
     if let Ok(engine) = state.engine.lock() {
