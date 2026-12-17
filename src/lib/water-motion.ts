@@ -126,9 +126,9 @@ function summaryLine(count: number, bar: number | null, goal: Goal): string {
   return `${plural(count, "drink")} today · no target`;
 }
 
-/** The summary line at its widest for today's counts: every count digit a 9 with one digit to
- * spare, and a full percentage. Reserving its space keeps the line from rewrapping as it counts. */
+/** The summary line at its widest for a day: a two-digit count (more only past 99 drinks) and a
+ * full percentage. Reserving its space keeps the line from rewrapping as it counts. */
 export function widestLine(count: number, goal: Goal): string {
-  const digits = Math.max(2, String(Math.max(count, goal.target ?? 0)).length + 1);
+  const digits = Math.max(2, String(Math.max(count, goal.target ?? 0)).length);
   return summaryLine(10 ** digits - 1, 100, goal);
 }

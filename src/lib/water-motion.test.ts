@@ -129,11 +129,14 @@ test("with reduced motion the new totals show on the first frame", () => {
   expect(summaryFrame(shown(m), drinksGoal).amount).toBe("750 ml");
 });
 
-test("the count line reserves room for the next count, so it never rewraps as it counts", () => {
+test("the count line keeps one reserved width while it counts, so it never rewraps", () => {
   const nineOfTen = widestLine(9, { target: 10, targetMl: null });
   expect(nineOfTen.length).toBeGreaterThanOrEqual("10 of 10 drinks · your target".length);
   const byAmount = widestLine(8, { target: null, targetMl: 2000 });
   expect(byAmount.length).toBeGreaterThanOrEqual("100% of your 2 L target · 10 drinks".length);
+  const fourDrinkGoal = { target: 4, targetMl: null };
+  expect(widestLine(9, fourDrinkGoal)).toBe(widestLine(10, fourDrinkGoal));
+  expect(widestLine(1, fourDrinkGoal)).toBe(widestLine(42, fourDrinkGoal));
   const noTarget = widestLine(9, { target: null, targetMl: null });
   expect(noTarget.length).toBeGreaterThanOrEqual("10 drinks today · no target".length);
 });
