@@ -433,6 +433,31 @@ impl Engine {
             .is_some())
     }
 
+    /// A focus can start on, or switch to, a to-do that exists and isn't archived (NAU-353). A
+    /// list shown before an archive may still send its id. The current session's own to-do
+    /// stays startable even when another computer archived it meanwhile.
+    fn ensure_startable(&self, task_id: &str) -> CmdResult<()> {
+        let archived: Option<bool> = self
+            .conn
+            .query_row(
+                "SELECT archived_at IS NOT NULL FROM tasks WHERE id = ?1 AND deleted = 0",
+                [task_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        match archived {
+            None => Err(CommandError::NotFound(
+                "That to-do no longer exists.".into(),
+            )),
+            Some(true) if self.session_task()?.as_deref() != Some(task_id) => {
+                Err(CommandError::NotAllowed(
+                    "That to-do is archived. Restore it to focus on it.".into(),
+                ))
+            }
+            Some(_) => Ok(()),
+        }
+    }
+
     pub fn start_focus(&mut self, now: i64, task_id: Option<String>) -> CmdResult<Vec<Alert>> {
         self.start_focus_in(now, task_id, None)
     }
@@ -447,11 +472,7 @@ impl Engine {
     ) -> CmdResult<Vec<Alert>> {
         let category = category.as_deref().map(validate_category).transpose()?;
         if let Some(t) = &task_id {
-            if !self.task_exists(t)? {
-                return Err(CommandError::NotFound(
-                    "That to-do no longer exists.".into(),
-                ));
-            }
+            self.ensure_startable(t)?;
         }
         let alerts = self.reconcile(now, false)?;
         match self.phase()? {
@@ -525,11 +546,7 @@ impl Engine {
 
     /// Untitled run: every segment so far moves to the task. Linked run: split at now.
     pub fn link_run(&mut self, now: i64, task_id: String) -> CmdResult<Vec<Alert>> {
-        if !self.task_exists(&task_id)? {
-            return Err(CommandError::NotFound(
-                "That to-do no longer exists.".into(),
-            ));
-        }
+        self.ensure_startable(&task_id)?;
         let alerts = self.reconcile(now, false)?;
         let Phase::Focus {
             session_id,
@@ -1008,14 +1025,16 @@ impl Engine {
     }
 
     fn task_views(&self, archived: bool) -> CmdResult<Vec<TaskView>> {
+        // The current session's to-do keeps its Today row, even when another computer archived
+        // it meanwhile, so its controls never disappear mid-focus.
         let (filter, order) = if archived {
             (
-                "t.archived_at IS NOT NULL",
+                "t.archived_at IS NOT NULL AND t.id IS NOT ?1",
                 "t.archived_at DESC, t.created_at, t.id",
             )
         } else {
             (
-                "t.archived_at IS NULL",
+                "(t.archived_at IS NULL OR t.id IS ?1)",
                 "(t.done_at IS NOT NULL), COALESCE(t.done_at, t.created_at), t.id",
             )
         };
@@ -1037,7 +1056,7 @@ impl Engine {
              FROM tasks t WHERE t.deleted = 0 AND {filter}
              ORDER BY {order}"
         ))?;
-        let rows = stmt.query_map([], |r| {
+        let rows = stmt.query_map([self.session_task()?], |r| {
             Ok(TaskView {
                 id: r.get(0)?,
                 title: r.get(1)?,

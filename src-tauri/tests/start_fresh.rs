@@ -341,3 +341,101 @@ fn archive_and_restore_queue_one_sync_field_and_a_new_to_do_queues_none() {
     e.tasks_restore(std::slice::from_ref(&a)).unwrap();
     assert_eq!(fields(&a), vec!["archived_at"]);
 }
+
+#[test]
+fn an_archived_to_do_cannot_start_or_take_over_a_focus_from_a_stale_list() {
+    let mut e = Engine::open_in_memory(at(15, 9, 0)).unwrap();
+    let old = e.task_create(at(15, 9, 0), "Older plan", None).unwrap();
+    e.tasks_archive(at(16, 9, 0), std::slice::from_ref(&old))
+        .unwrap();
+
+    // A Scene or Today row rendered before the archive still sends its id.
+    assert!(matches!(
+        e.start_focus(at(16, 9, 1), Some(old.clone())),
+        Err(CommandError::NotAllowed(_))
+    ));
+    let idle = e.snapshot(at(16, 9, 1)).unwrap();
+    assert_eq!(
+        (idle.phase, idle.task_id),
+        ("idle", None),
+        "no focus started"
+    );
+
+    // An untitled run can't be named after it either.
+    e.start_focus(at(16, 9, 2), None).unwrap();
+    run(&mut e, at(16, 9, 2), at(16, 9, 5));
+    assert!(matches!(
+        e.start_focus(at(16, 9, 5), Some(old.clone())),
+        Err(CommandError::NotAllowed(_))
+    ));
+    assert!(matches!(
+        e.link_run(at(16, 9, 5), old.clone()),
+        Err(CommandError::NotAllowed(_))
+    ));
+    let still = e.snapshot(at(16, 9, 5)).unwrap();
+    assert_eq!((still.phase, still.task_id), ("focus", None));
+
+    e.tasks_restore(std::slice::from_ref(&old)).unwrap();
+    e.start_focus(at(16, 9, 6), Some(old.clone())).unwrap();
+    assert_eq!(e.snapshot(at(16, 9, 6)).unwrap().task_id, Some(old));
+}
+
+#[test]
+fn a_running_to_do_archived_on_another_computer_stays_in_today_until_its_session_ends() {
+    let db = temp_db("incoming");
+    let mut e = Engine::open(&db, at(15, 9, 0)).unwrap();
+    let old = e.task_create(at(15, 9, 0), "Older plan", None).unwrap();
+    e.start_focus(at(16, 9, 0), Some(old.clone())).unwrap();
+    run(&mut e, at(16, 9, 0), at(16, 9, 5));
+
+    // The other computer's archive lands the way sync applies it: a plain field write.
+    Connection::open(&db)
+        .unwrap()
+        .execute(
+            "UPDATE tasks SET archived_at = ?2 WHERE id = ?1",
+            rusqlite::params![old, at(16, 9, 4)],
+        )
+        .unwrap();
+
+    let snap = e.snapshot(at(16, 9, 5)).unwrap();
+    assert_eq!(snap.phase, "focus");
+    assert_eq!(snap.task_id.as_deref(), Some(old.as_str()));
+    assert_eq!(
+        snap.tasks.iter().map(|t| t.id.clone()).collect::<Vec<_>>(),
+        vec![old.clone()],
+        "the running to-do keeps its row and controls"
+    );
+    assert!(snap.archived.is_empty(), "not listed twice");
+    e.pause(at(16, 9, 6)).unwrap();
+    assert_eq!(
+        e.snapshot(at(16, 9, 6)).unwrap().tasks.len(),
+        1,
+        "paused too"
+    );
+    e.resume(at(16, 9, 7)).unwrap();
+    run(&mut e, at(16, 9, 7), at(16, 9, 8));
+    assert!(
+        e.start_focus(at(16, 9, 8), Some(old.clone())).is_ok(),
+        "pressing its own play is harmless"
+    );
+
+    run(&mut e, at(16, 9, 8), at(16, 9, 10));
+    e.finish(at(16, 9, 10)).unwrap();
+    let after = e.snapshot(at(16, 9, 11)).unwrap();
+    assert!(
+        after.tasks.is_empty(),
+        "the synced archive holds once the session is over"
+    );
+    assert_eq!(after.archived.len(), 1);
+    let synced: Option<i64> = Connection::open(&db)
+        .unwrap()
+        .query_row("SELECT archived_at FROM tasks WHERE id = ?1", [&old], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(
+        synced,
+        Some(at(16, 9, 4)),
+        "the synced value is never overwritten"
+    );
+}
