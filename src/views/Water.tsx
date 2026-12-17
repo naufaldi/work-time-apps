@@ -101,15 +101,6 @@ interface SplitProps extends WaterProps {
 export function WaterSplit({ snapshot, run, openWater, waterOpen }: SplitProps) {
   const w = snapshot.water;
   const { busy, log } = useLogDrink(run);
-  const chip = waterChip(w);
-  const [bumped, setBumped] = useState<string | null>(null);
-  const lastChip = useRef(chip);
-  useEffect(() => {
-    if (lastChip.current !== chip) {
-      lastChip.current = chip;
-      setBumped(chip);
-    }
-  }, [chip]);
   const usual = defaultServing(w);
   const usualText = usual ? `${usual.name}, ${formatMl(usual.ml)}` : "a drink";
 
@@ -120,18 +111,14 @@ export function WaterSplit({ snapshot, run, openWater, waterOpen }: SplitProps) 
         className="water-log-one"
         title={`Log ${usualText}`}
         aria-label={`Log ${usualText}. ${waterSummary(w)}`}
-        disabled={busy}
+        aria-disabled={busy}
         onClick={() => log()}
       >
         <span className="water-drop" aria-hidden="true">
           <DropIcon />
         </span>
-        <span
-          key={chip}
-          className="water-count"
-          data-feedback={bumped === chip ? "true" : undefined}
-        >
-          {chip}
+        <span className="water-count" data-filled={w.drinksToday > 0 || undefined}>
+          {waterChip(w)}
         </span>
       </button>
       <button
@@ -254,6 +241,20 @@ export function WaterTab({ snapshot, run, hidden }: TabProps) {
     setAmountRaw(next);
   };
   const [servingsOpen, setServingsOpen] = useState(false);
+  const logButton = useRef<HTMLButtonElement>(null);
+  const [logAtBottom, setLogAtBottom] = useState(false);
+  useEffect(() => {
+    if (hidden || !logButton.current) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry?.rootBounds)
+          setLogAtBottom(entry.boundingClientRect.bottom > entry.rootBounds.bottom);
+      },
+      { rootMargin: "0px 0px -144px", threshold: 1 },
+    );
+    observer.observe(logButton.current);
+    return () => observer.disconnect();
+  }, [hidden]);
   const progress = waterProgress(w);
   const mode = reminderMode(w);
 
@@ -334,6 +335,7 @@ export function WaterTab({ snapshot, run, hidden }: TabProps) {
   return (
     <section
       className="view water-view"
+      data-log-at-bottom={logAtBottom || undefined}
       aria-label="Water"
       data-hidden={hidden || undefined}
       inert={hidden}
@@ -435,7 +437,8 @@ export function WaterTab({ snapshot, run, hidden }: TabProps) {
               <button
                 type="button"
                 className="pill water-pill"
-                disabled={busy}
+                ref={logButton}
+                aria-disabled={busy}
                 onClick={() => log(matching ? { servingId: matching.id } : { ml: amount })}
               >
                 <span className="dot" aria-hidden="true">

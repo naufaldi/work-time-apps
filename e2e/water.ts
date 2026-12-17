@@ -232,10 +232,34 @@ try {
     );
   }
   await shot("water-panel-idle", true);
+  const headerLeft = () =>
+    wd.exec<number>(
+      s,
+      "return document.querySelector('.water-log-one').getBoundingClientRect().left",
+    );
+  const emptyLeft = before ? 0 : await headerLeft();
   await wd.click(s, ".water-pill");
   await waitFor("drink logged", async () => (await snap()).water.drinksToday === 1);
   st = await snap();
   if (!before) {
+    await waitFor("first drink Undo", () => visible(".toast-action"));
+    check(
+      "first drink keeps the header target still",
+      Math.abs((await headerLeft()) - emptyLeft) <= 1,
+    );
+    check(
+      "Log remains tappable and Undo fits a single touch target",
+      await wd.exec<boolean>(
+        s,
+        `const log = document.querySelector('.water-pill');
+         const box = log.getBoundingClientRect();
+         const undo = document.querySelector('.toast-action');
+         const range = document.createRange();
+         range.selectNodeContents(undo);
+         return log.contains(document.elementFromPoint(box.left + box.width / 2, box.bottom - 8))
+           && undo.getBoundingClientRect().height >= 44 && range.getClientRects().length === 1;`,
+      ),
+    );
     check(
       "logging a drink mid-focus keeps the phase, task and deadline",
       st.phase === "focus" && st.taskId === task && st.deadlineMs === deadline && !st.paused,

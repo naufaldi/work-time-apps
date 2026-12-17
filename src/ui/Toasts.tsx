@@ -1,4 +1,5 @@
 import { createToaster, Toast, ToastAction, ToastRegion, ToastTitle } from "@ui-sdk/react/toast";
+import { useEffect, useState } from "react";
 import "./Toasts.css";
 
 const toaster = createToaster({ duration: 2200 });
@@ -21,8 +22,25 @@ export function showActionToast(text: string, action: ToastActionOptions) {
 }
 
 export function Toasts() {
+  const [keyboard, setKeyboard] = useState(false);
+  useEffect(() => {
+    const onKey = () => setKeyboard(true);
+    const onPointer = () => setKeyboard(false);
+    document.addEventListener("keydown", onKey, true);
+    document.addEventListener("pointerdown", onPointer, true);
+    return () => {
+      document.removeEventListener("keydown", onKey, true);
+      document.removeEventListener("pointerdown", onPointer, true);
+    };
+  }, []);
+
   return (
-    <ToastRegion className="toasts" toaster={toaster} aria-label="Notifications">
+    <ToastRegion
+      className="toasts"
+      data-keyboard={keyboard || undefined}
+      toaster={toaster}
+      aria-label="Notifications"
+    >
       {() => (
         <Toast>
           <ToastTitle />
