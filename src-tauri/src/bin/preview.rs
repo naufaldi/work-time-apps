@@ -5,7 +5,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 use work_time_lib::commands::{
-    ExtraFocusArgs, HistoryArgs, LinkSessionArgs, ResolveGapArgs, SessionCategoryArgs,
+    ExtraFocusArgs, HistoryArgs, LinkSessionArgs, ResolveGapArgs, SceneryArgs, SessionCategoryArgs,
     StartFocusArgs, TaskCreateArgs, TaskDeleteArgs, TaskDoneArgs, TaskIdsArgs, TaskRenameArgs,
     WaterDrinkArgs, WaterHoursArgs, WaterLogArgs, WaterServingsArgs, WaterSettingsArgs,
     WaterTargetArgs, WaterUndoArgs,
@@ -126,6 +126,10 @@ fn handle(st: &mut State, cmd: &str, body: &Value) -> CmdResult<Value> {
         "water_undo" => {
             let a: WaterUndoArgs = args(body)?;
             e.water_undo(now, &a.drink_id)?;
+        }
+        "set_scenery" => {
+            let a: SceneryArgs = args(body)?;
+            e.set_scenery(&a.scenery)?;
         }
         "preview_advance" => {
             let ms = body

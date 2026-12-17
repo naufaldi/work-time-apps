@@ -1248,6 +1248,31 @@ impl Engine {
         crate::water::save_settings(&mut self.conn, now, settings)
     }
 
+    /// Saves which landscape Scene draws (NAU-386). Only the view preference changes.
+    pub fn set_scenery(&mut self, scenery: &str) -> CmdResult<()> {
+        if !crate::model::SCENERIES.contains(&scenery) {
+            return Err(CommandError::Invalid(format!("unknown scenery: {scenery}")));
+        }
+        self.conn.execute(
+            "INSERT INTO meta (key, value) VALUES ('scenery', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            [scenery],
+        )?;
+        Ok(())
+    }
+
+    fn scenery(&self) -> CmdResult<&'static str> {
+        let saved: Option<String> = self
+            .conn
+            .query_row("SELECT value FROM meta WHERE key = 'scenery'", [], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        let all = crate::model::SCENERIES;
+        Ok(saved
+            .and_then(|v| all.into_iter().find(|s| *s == v))
+            .unwrap_or(all[0]))
+    }
+
     /// Undoes a just-logged drink, leaving the timer and earlier dated logs untouched.
     pub fn water_undo(&mut self, now: i64, drink_id: &str) -> CmdResult<()> {
         crate::water::undo(&mut self.conn, now, drink_id)
@@ -1322,6 +1347,7 @@ impl Engine {
                 local_midnight_bounds(now),
                 Self::current_break(&phase),
             )?,
+            scenery: self.scenery()?,
         };
         match phase {
             Phase::Idle | Phase::BreakOver { .. } => {}

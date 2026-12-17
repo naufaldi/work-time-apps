@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-scenery"
+description = "Enables the set_scenery command without any pre-configured scope."
+commands.allow = ["set_scenery"]
+
+[[permission]]
+identifier = "deny-set-scenery"
+description = "Denies the set_scenery command without any pre-configured scope."
+commands.deny = ["set_scenery"]

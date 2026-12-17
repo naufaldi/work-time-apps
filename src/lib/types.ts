@@ -115,7 +115,11 @@ export interface Snapshot {
   /** Archived to-dos, most recently archived first, with their kept effort. */
   archived: TaskView[];
   water: WaterView;
+  /** The landscape Scene draws behind the timer (NAU-386); a view choice only. */
+  scenery: Scenery;
 }
+
+export type Scenery = "hills" | "coast" | "pines";
 
 /** The mini window's one action, as the button showed it (Rust re-checks it). */
 export type MiniAction = "startFocus" | "pause" | "resume" | "startBreak" | "showMain";
