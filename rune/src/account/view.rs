@@ -614,10 +614,12 @@ fn signed_in<S: Host>(ui: &Ui, v: &AccountView, a: &AccountUi, blocker: Option<&
     let error = a.error.clone();
     match a.stage {
         Stage::Leave { pending } if blocker.is_none() => {
-            out.extend(leave_confirm::<S>(ui, &who, pending, deleted))
+            out.extend(leave_confirm::<S>(ui, &who, pending, deleted));
+            out.extend(error.clone().map(|e| refusal(ui, e)));
         }
         Stage::DeleteCopy { pending } if blocker.is_none() => {
-            out.extend(delete_copy_confirm::<S>(ui, v, pending))
+            out.extend(delete_copy_confirm::<S>(ui, v, pending));
+            out.extend(error.clone().map(|e| refusal(ui, e)));
         }
         Stage::DeleteAccount { pending } if removing => {
             out.extend(delete_account_confirm::<S>(ui, a, &who, pending))
@@ -627,7 +629,7 @@ fn signed_in<S: Host>(ui: &Ui, v: &AccountView, a: &AccountUi, blocker: Option<&
     out.push(export::<S>(ui, a));
     if a.stage == Stage::Idle || (!removing && matches!(a.stage, Stage::DeleteAccount { .. })) {
         if let Some(e) = error {
-            out.push(callout(ui, "account/error", e, true, true, 600.0));
+            out.push(refusal(ui, e));
         }
         let mut links = row()
             .key("account/danger")
@@ -655,6 +657,10 @@ fn signed_in<S: Host>(ui: &Ui, v: &AccountView, a: &AccountUi, blocker: Option<&
         out.push(links);
     }
     out
+}
+
+fn refusal(ui: &Ui, text: String) -> El {
+    callout(ui, "account/error", text, true, true, 600.0)
 }
 
 fn leave_confirm<S: Host>(ui: &Ui, who: &str, pending: i64, deleted: bool) -> Vec<El> {

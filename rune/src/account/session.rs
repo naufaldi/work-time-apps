@@ -449,11 +449,15 @@ impl Session {
     /// transition lock (Calendar forgets its grant); then the intent is recorded, the engine
     /// owner switches to the signed-out profile (`activate`), and the cleanup runs. With
     /// `only` set, nothing happens unless that account of that generation is still held.
+    /// `check` runs under the same lock with the held profile, so a confirmed count is
+    /// revalidated where no merge, sync write or sign-in can interleave; its error stops the
+    /// sign-out with nothing changed.
     /// `Ok(None)`: no account was held, or it moved on.
     pub fn sign_out<T>(
         &self,
         delete_data: bool,
         only: Option<(&str, u64)>,
+        check: impl FnOnce(&Path) -> Result<(), CommandError>,
         before: impl FnOnce(&Path) -> Result<T, String>,
         activate: &dyn Fn(&Path) -> Result<(), CommandError>,
     ) -> Result<Option<(SignedOut, T)>, CommandError> {
@@ -470,6 +474,7 @@ impl Session {
             return Ok(None);
         }
         let profile_dir = account_profile(&self.base, &account.id);
+        check(&profile_dir)?;
         let before = before(&profile_dir).map_err(|e| {
             CommandError::Storage(format!(
                 "Couldn't remove Google Calendar access from this computer, so you're still signed in ({e})."

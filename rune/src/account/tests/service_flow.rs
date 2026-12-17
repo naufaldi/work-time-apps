@@ -164,6 +164,84 @@ fn deleting_this_computers_copy_is_confirmed_against_a_fresh_count() {
 }
 
 #[test]
+fn work_moved_in_after_the_deletion_was_confirmed_stops_it_and_stays() {
+    let f = fixture();
+    let a = computer(
+        temp_base("delete-copy-merge"),
+        Some(&f.issuer),
+        Some(&f.sync),
+    );
+    a.add("Signed-out draft");
+    sign_in(&a);
+    a.accounts.step();
+    assert!(a.accounts.view().sync.merge_offer.is_some());
+    let ask = |n: Option<i64>| {
+        a.accounts.handle(&Request::DeleteCopy {
+            confirmed_pending: n,
+        })
+    };
+    assert_eq!(ask(None), Outcome::Confirm { pending: 0 });
+
+    // The person accepts the move just as the confirmed deletion starts.
+    let other = a.accounts.clone();
+    *a.gate.meanwhile.lock().unwrap() = Some(Box::new(move || {
+        assert_eq!(
+            other.handle(&Request::Merge { accept: true }),
+            Outcome::Done
+        );
+    }));
+    assert_eq!(
+        ask(Some(0)),
+        Outcome::Failed(
+            "Something changed on this computer since you confirmed. Review and confirm again. Nothing was deleted."
+                .into()
+        )
+    );
+    assert!(database(&account_profile(&a.base, "user_ana")).exists());
+    let view = a.accounts.view();
+    assert_eq!(view.auth.status, AuthStatus::SignedIn);
+    assert_eq!(view.sync.pending, 1, "the moved draft waits to sync");
+    assert!(a.keychain.load("user_ana").unwrap().is_some());
+}
+
+#[test]
+fn a_late_browser_failure_from_a_cancelled_sign_in_leaves_the_new_one_waiting() {
+    let f = fixture();
+    let a = computer(temp_base("late-browser"), Some(&f.issuer), Some(&f.sync));
+    a.browser.1.store(true, Ordering::SeqCst);
+    a.accounts.handle(&Request::SignIn(AuthMode::SignIn));
+    until("the browser opened", || {
+        a.browser.0.lock().unwrap().len() == 1
+    });
+    let first = a.accounts.session().generation();
+    a.accounts.handle(&Request::Cancel);
+    a.accounts.handle(&Request::SignIn(AuthMode::Register));
+    until("the browser opened again", || {
+        a.browser.0.lock().unwrap().len() == 2
+    });
+
+    a.accounts.browser_failed(first, "no default browser");
+    let view = a.accounts.view();
+    assert_eq!(
+        view.auth.status,
+        AuthStatus::Pending,
+        "the new sign-in still waits"
+    );
+    assert_eq!(view.auth.mode, Some(AuthMode::Register));
+
+    a.accounts
+        .browser_failed(a.accounts.session().generation(), "no default browser");
+    let view = a.accounts.view();
+    assert_eq!(view.auth.status, AuthStatus::SignedOut);
+    assert!(
+        view.auth
+            .message
+            .as_deref()
+            .is_some_and(|m| m.contains("couldn't open the browser (no default browser)"))
+    );
+}
+
+#[test]
 fn deleting_the_account_removes_it_from_the_service_and_this_computer() {
     let f = fixture();
     let a = computer(temp_base("delete-a"), Some(&f.issuer), Some(&f.sync));

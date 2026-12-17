@@ -67,6 +67,8 @@ pub fn wall() -> i64 {
 pub struct Gate {
     pub engine: Mutex<Engine>,
     pub switches: Mutex<Vec<PathBuf>>,
+    /// Runs once at the next blocker check: something else the person does at that moment.
+    pub meanwhile: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl EngineGate for Gate {
@@ -74,6 +76,10 @@ impl EngineGate for Gate {
         wall()
     }
     fn blocker(&self) -> Option<&'static str> {
+        let meanwhile = self.meanwhile.lock().unwrap().take();
+        if let Some(f) = meanwhile {
+            f();
+        }
         let e = self.engine.lock().unwrap();
         e.phase().ok().and_then(|p| profile::switch_blocker(&p))
     }
@@ -93,7 +99,7 @@ impl EngineGate for Gate {
 pub struct Approves(pub Mutex<Vec<String>>, pub std::sync::atomic::AtomicBool);
 
 impl Browser for Approves {
-    fn open(&self, url: &str) -> Result<(), AuthError> {
+    fn open(&self, url: &str, _flow: u64) -> Result<(), AuthError> {
         self.0.lock().unwrap().push(url.to_string());
         if self.1.load(Ordering::SeqCst) {
             return Ok(());
@@ -172,6 +178,7 @@ pub fn computer(base: PathBuf, issuer: Option<&str>, sync: Option<&str>) -> Comp
     let gate = Arc::new(Gate {
         engine: Mutex::new(engine),
         switches: Mutex::default(),
+        meanwhile: Mutex::default(),
     });
     let browser = Arc::new(Approves(Mutex::default(), Default::default()));
     let calendar = Arc::new(NoGrant::default());

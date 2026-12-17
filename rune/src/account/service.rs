@@ -40,7 +40,9 @@ pub trait EngineGate: Send + Sync + 'static {
 
 /// Opens Clerk's hosted page in the system browser.
 pub trait Browser: Send + Sync + 'static {
-    fn open(&self, url: &str) -> Result<(), AuthError>;
+    /// `flow` is the sign-in this page belongs to; an opener that fails later reports it
+    /// through [`Accounts::browser_failed`] with the same `flow`.
+    fn open(&self, url: &str, flow: u64) -> Result<(), AuthError>;
 }
 
 /// What sign-out needs from Calendar (NAU-426), so a grant never outlives its account here.
@@ -265,7 +267,9 @@ impl Accounts {
         if stale() {
             return Err(AuthError::Cancelled);
         }
-        self.0.browser.open(pending.browser_url.as_str())?;
+        self.0
+            .browser
+            .open(pending.browser_url.as_str(), generation)?;
         let code = pending.wait(&stale, auth::LOGIN_TIMEOUT)?;
         if stale() {
             return Err(AuthError::Cancelled);
@@ -285,10 +289,12 @@ impl Accounts {
         })
     }
 
-    /// The browser couldn't be opened for the pending sign-in: it ends with that reason.
-    pub fn browser_failed(&self, reason: &str) {
-        self.0.session.end_pending(
-            AuthError::Network(format!("couldn't open the browser ({reason})")).to_string(),
+    /// The browser couldn't be opened for sign-in `flow`: it ends with that reason, unless a
+    /// newer sign-in, cancel or sign-out moved on meanwhile.
+    pub fn browser_failed(&self, flow: u64, reason: &str) {
+        self.0.session.fail_flow(
+            flow,
+            &AuthError::Network(format!("couldn't open the browser ({reason})")),
         );
         self.publish();
     }
@@ -321,7 +327,7 @@ impl Accounts {
         if confirmed != Some(pending) {
             return Outcome::Confirm { pending };
         }
-        match self.sign_out(true) {
+        match self.sign_out_as(true, None, Some(pending)) {
             Ok(()) => Outcome::Done,
             Err(e) => Outcome::Failed(e.to_string()),
         }
@@ -330,10 +336,17 @@ impl Accounts {
     /// US-130: the account's tokens, session and local data leave this computer at once; the
     /// server-side revoke is best effort afterwards.
     pub fn sign_out(&self, delete_data: bool) -> CmdResult<()> {
-        self.sign_out_as(delete_data, None)
+        self.sign_out_as(delete_data, None, None)
     }
 
-    fn sign_out_as(&self, delete_data: bool, only: Option<(&str, u64)>) -> CmdResult<()> {
+    /// With `confirmed` set, the held profile's unsynced count is read again under the
+    /// transition lock and must still be the one the person confirmed.
+    fn sign_out_as(
+        &self,
+        delete_data: bool,
+        only: Option<(&str, u64)>,
+        confirmed: Option<i64>,
+    ) -> CmdResult<()> {
         if let Some(msg) = self.0.engine.blocker() {
             return Err(CommandError::NotAllowed(msg.into()));
         }
@@ -343,6 +356,16 @@ impl Accounts {
         let done = s.sign_out(
             delete_data,
             only,
+            |profile| {
+                let Some(confirmed) = confirmed else {
+                    return Ok(());
+                };
+                match profile_pending(profile) {
+                    Some(p) if p == confirmed => Ok(()),
+                    Some(_) => Err(CommandError::NotAllowed(CHANGED.into())),
+                    None => Err(CommandError::NotAllowed(CHECK_FAILED.into())),
+                }
+            },
             |profile| calendar.forget_for_sign_out(profile),
             &|dir| engine.switch_profile(dir),
         )?;
@@ -394,13 +417,7 @@ impl Accounts {
     fn held_pending(&self) -> Option<i64> {
         let session = &self.0.session;
         session
-            .with_held_account(|a| {
-                let db = work_time_core::profile::database(&account_profile(session.base(), &a.id));
-                if !db.exists() {
-                    return Some(0);
-                }
-                store::open(&db).and_then(|c| store::pending(&c)).ok()
-            })
+            .with_held_account(|a| profile_pending(&account_profile(session.base(), &a.id)))
             .flatten()
     }
 
@@ -631,7 +648,7 @@ impl Accounts {
                 "Your account's data was deleted from the sync service. {msg} Then use Delete this computer's copy."
             )));
         }
-        self.sign_out_as(true, Some((&account.id, generation)))
+        self.sign_out_as(true, Some((&account.id, generation)), None)
     }
 
     // ------------------------------------------------------------------ export
@@ -658,6 +675,15 @@ impl Accounts {
 }
 
 /// Nothing is deleted when the unsynced count can't be read: there would be nothing to confirm.
+/// Unsynced changes in `profile`'s database, counted now; `None` when it can't be read.
+fn profile_pending(profile: &Path) -> Option<i64> {
+    let db = work_time_core::profile::database(profile);
+    if !db.exists() {
+        return Some(0);
+    }
+    store::open(&db).and_then(|c| store::pending(&c)).ok()
+}
+
 pub const CHECK_FAILED: &str = "Couldn't check for unsynced changes. Nothing was deleted.";
 
 /// Marks the account deletion as in flight for as long as it runs, so the worker and a merge

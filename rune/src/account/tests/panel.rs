@@ -294,6 +294,34 @@ fn deleting_this_computers_copy_warns_with_the_fresh_count() {
 }
 
 #[test]
+fn a_refused_deletion_of_this_computers_copy_says_why_beside_the_question() {
+    let mut rt = window(state(AuthStatus::SignedIn, SyncStatus::Synced, 0));
+    click(&mut rt, "button", "Account: ana@example.com");
+    click(&mut rt, "button", "Delete this computer's copy…");
+    reply(
+        &mut rt,
+        Request::DeleteCopy {
+            confirmed_pending: None,
+        },
+        Outcome::Confirm { pending: 0 },
+    );
+    click(&mut rt, "button", "Delete and sign out");
+    let refused = "Couldn't check for unsynced changes. Nothing was deleted.";
+    reply(
+        &mut rt,
+        Request::DeleteCopy {
+            confirmed_pending: Some(0),
+        },
+        Outcome::Failed(refused.into()),
+    );
+    assert!(says(&rt, refused), "the refusal is shown");
+    assert!(
+        shown(&rt, "button", "Delete and sign out"),
+        "the question stays open"
+    );
+}
+
+#[test]
 fn signing_in_through_the_panel_reaches_the_account_on_the_real_service() {
     let f = fixture();
     let c = computer(temp_base("panel"), Some(&f.issuer), Some(&f.sync));
