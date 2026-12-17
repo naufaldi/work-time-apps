@@ -292,9 +292,9 @@ impl Accounts {
     /// The browser couldn't be opened for sign-in `flow`: it ends with that reason, unless a
     /// newer sign-in, cancel or sign-out moved on meanwhile.
     pub fn browser_failed(&self, flow: u64, reason: &str) {
-        self.0.session.fail_flow(
+        self.0.session.abandon_flow(
             flow,
-            &AuthError::Network(format!("couldn't open the browser ({reason})")),
+            AuthError::Network(format!("couldn't open the browser ({reason})")).to_string(),
         );
         self.publish();
     }

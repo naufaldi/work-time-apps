@@ -229,8 +229,8 @@ fn a_late_browser_failure_from_a_cancelled_sign_in_leaves_the_new_one_waiting() 
     );
     assert_eq!(view.auth.mode, Some(AuthMode::Register));
 
-    a.accounts
-        .browser_failed(a.accounts.session().generation(), "no default browser");
+    let second = a.accounts.session().generation();
+    a.accounts.browser_failed(second, "no default browser");
     let view = a.accounts.view();
     assert_eq!(view.auth.status, AuthStatus::SignedOut);
     assert!(
@@ -239,6 +239,29 @@ fn a_late_browser_failure_from_a_cancelled_sign_in_leaves_the_new_one_waiting() 
             .as_deref()
             .is_some_and(|m| m.contains("couldn't open the browser (no default browser)"))
     );
+    assert!(
+        !a.accounts.session().is_current(second),
+        "the failed flow is over"
+    );
+
+    // Finishing that page in the browser anyway signs nothing in.
+    let url = a.browser.0.lock().unwrap()[1].clone();
+    let _ = ureq::get(&url).call();
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    assert_eq!(a.accounts.session().view().status, AuthStatus::SignedOut);
+    assert_eq!(a.keychain.load("user_ana").unwrap(), None);
+    assert!(a.gate.switches.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_browser_failure_after_the_sign_in_finished_changes_nothing() {
+    let f = fixture();
+    let a = computer(temp_base("browser-after"), Some(&f.issuer), Some(&f.sync));
+    sign_in(&a);
+    let flow = a.accounts.session().generation();
+    a.accounts.browser_failed(flow, "no default browser");
+    assert_eq!(a.accounts.session().view().status, AuthStatus::SignedIn);
+    assert!(a.accounts.session().is_current(flow));
 }
 
 #[test]

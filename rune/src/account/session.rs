@@ -284,6 +284,27 @@ impl Session {
         });
     }
 
+    /// Sign-in `generation` can't go on (its browser didn't open): unless it already finished
+    /// or moved on, it stops being current, so its listener can't commit later, and the
+    /// panel returns to rest with `message`. Returns whether it ended the flow.
+    pub fn abandon_flow(&self, generation: u64, message: String) -> bool {
+        let _t = self.transition.lock();
+        let pending = self
+            .inner
+            .lock()
+            .is_ok_and(|i| i.status == AuthStatus::Pending);
+        if !self.is_current(generation) || !pending {
+            return false;
+        }
+        self.generation.fetch_add(1, Ordering::SeqCst);
+        self.set(|i| {
+            i.status = self.resting_status(i);
+            i.mode = None;
+            i.message = Some(message);
+        });
+        true
+    }
+
     /// A flow of `generation` failed: back to the resting state with its message, unless a
     /// newer flow, cancel or sign-out moved on meanwhile.
     pub fn fail_flow(&self, generation: u64, error: &AuthError) {
