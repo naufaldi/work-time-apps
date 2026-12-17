@@ -2008,7 +2008,7 @@ button.rt:hover {
   box-shadow: 0 0 0 1.5px var(--line2);
 }
 /* Narrow windows keep the icon so the account button never clips (min width 760). */
-@media (max-width: 1000px) {
+@media (max-width: 1100px) {
   .mini-open {
     width: 34px;
     padding: 0;
@@ -2017,6 +2017,8 @@ button.rt:hover {
   .mini-open-label {
     display: none;
   }
+}
+@media (max-width: 1000px) {
   /* The fourth segment (Water) and the amount chip must fit beside the account at 760. */
   .bar .seg [data-slot="segmented-control-item"] {
     padding: 0 11px;
