@@ -537,7 +537,14 @@ fn glass(ui: &Ui, w: &WaterView, f: &m::Frame, tilt: f32, narrow: bool) -> El {
 fn steady(key: &str, ghost: String, shown: String, style: rune::TextStyle, color: Color) -> El {
     el().key(key.to_string())
         .w_full()
-        .child(text(ghost).font(style).wrap().opacity(0.0).a11y_hidden())
+        .child(
+            text(ghost)
+                .font(style)
+                .wrap()
+                .w_full()
+                .opacity(0.0)
+                .a11y_hidden(),
+        )
         .child(
             text(shown)
                 .key(format!("{key}/text"))
@@ -775,9 +782,9 @@ fn amount<S: Host>(s: &S, ui: &Ui) -> El {
         .child(
             el().size(42.0, 42.0)
                 .radius(21.0)
-                .fill(rgb(WATER_TINT))
+                .fill(ui.c.pill_dot)
                 .center()
-                .child(icon(&icons::DROP, 20.0).color(rgb(WATER)).a11y_hidden()),
+                .child(icon(&icons::DROP, 20.0).color(ui.c.ink).a11y_hidden()),
         )
         .child(
             text(format!("Log {}", format_ml(amount as f64)))

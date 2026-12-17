@@ -132,6 +132,21 @@ fn open() -> Engine {
     if fresh {
         let kind = std::env::var("WATER_DEMO_SEED").unwrap_or_else(|_| "empty".into());
         seed(&mut engine, &kind, now());
+        if kind == "unknown" {
+            let oldest = engine.snapshot(now()).expect("snapshot").water.drinks;
+            drop(engine);
+            if let Some(d) = oldest.last() {
+                let db = dir.join("work-time.db");
+                let c = rusqlite::Connection::open(&db).expect("db");
+                c.execute(
+                    "UPDATE water SET ml = NULL, name = NULL WHERE id = ?1",
+                    [&d.id],
+                )
+                .expect("forget the amount");
+            }
+            let (e, _) = profile::open_profile(&dir, now()).expect("profile");
+            return e;
+        }
     }
     engine
 }
