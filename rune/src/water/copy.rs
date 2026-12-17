@@ -296,6 +296,9 @@ pub const SERVINGS_HINT: &str =
     "The selected one is what the header drop and a \"Drank\" answer log.";
 pub const HOURS_ORDER: &str = "Work hours must end after they start";
 pub const SERVINGS_MAX_TOAST: &str = "Keep at most 12 servings";
+pub const SERVING_GONE: &str = "That serving is no longer here.";
+pub const SERVING_TAKEN: &str = "That serving is already here.";
+pub const OTHER_PROFILE: &str = "Another profile is open now, so that change was not saved.";
 
 /// "Why there's no default amount": (heading, what it counts, paragraphs).
 pub const GUIDE_LEDE: &str = "Public health bodies don't give one number for everyone. Needs change with heat, activity, illness, pregnancy and breastfeeding, and they count different things. The figures below are population reference values, not a personal prescription.";

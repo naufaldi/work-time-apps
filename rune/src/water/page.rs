@@ -63,23 +63,15 @@ fn revert<S: Host>(s: &mut S, field: &str) {
     }
 }
 
-fn with_serving(w: &WaterView, id: &str, f: impl FnOnce(&mut Serving)) -> Vec<Serving> {
-    let mut list = w.servings.clone();
-    if let Some(x) = list.iter_mut().find(|x| x.id == id) {
-        f(x);
-    }
-    list
-}
-
-fn save_servings<S: Host>(s: &mut S, servings: Vec<Serving>, default_id: String, purpose: Purpose) {
-    request(
-        s,
-        WaterAction::Servings {
-            servings,
-            default_id,
-        },
-        purpose,
-    );
+/// Renames a serving, resizes it, or both; the owner applies it to the list it has saved.
+fn edit_serving<S: Host>(
+    s: &mut S,
+    id: String,
+    name: Option<String>,
+    ml: Option<i64>,
+    purpose: Purpose,
+) {
+    request(s, WaterAction::ServingEdit { id, name, ml }, purpose);
 }
 
 /// Saves a number field's value (already clamped) if it changed.
@@ -111,8 +103,7 @@ fn save_number<S: Host>(s: &mut S, field: &str, v: i64) {
                 .trim_end_matches("/ml")
                 .to_string();
             if w.servings.iter().any(|x| x.id == id && x.ml != v) {
-                let list = with_serving(&w, &id, |x| x.ml = v);
-                save_servings(s, list, w.default_serving_id.clone(), Purpose::Quiet);
+                edit_serving(s, id, None, Some(v), Purpose::Quiet);
             }
         }
         _ => {}
@@ -170,8 +161,7 @@ fn commit<S: Host>(s: &mut S, field: &str, tx: &mut Tx) {
             return revert(s, field);
         }
         let name: String = typed.chars().collect();
-        let list = with_serving(&w, id, |x| x.name = name);
-        save_servings(s, list, w.default_serving_id.clone(), Purpose::Quiet);
+        edit_serving(s, id.to_string(), Some(name), None, Purpose::Quiet);
     }
 }
 
@@ -889,32 +879,47 @@ fn save_as_serving<S: Host>(s: &mut S, amount: i64, tx: &mut Tx) {
         return toast_now(s, copy::SERVINGS_MAX_TOAST, tx);
     }
     let id = mint_id(s);
-    let mut list = w.servings.clone();
-    list.push(Serving {
+    let serving = Serving {
         id,
         name: format!("{} serving", format_ml(amount as f64)),
         ml: amount,
-    });
-    save_servings(s, list, w.default_serving_id, Purpose::SavedServing);
+    };
+    request(
+        s,
+        WaterAction::ServingAdd {
+            serving,
+            make_default: false,
+        },
+        Purpose::SavedServing,
+    );
 }
 
 fn pick_for_header<S: Host>(s: &mut S, amount: i64, tx: &mut Tx) {
     let w = s.snapshot().water.clone();
     if let Some(m) = matching(&w, s.water()).cloned() {
-        return save_servings(s, w.servings.clone(), m.id, Purpose::HeaderServing(m.name));
+        return request(
+            s,
+            WaterAction::ServingDefault { id: m.id },
+            Purpose::HeaderServing,
+        );
     }
     if w.servings.len() >= SERVINGS_MAX {
         return toast_now(s, copy::SERVINGS_MAX_TOAST, tx);
     }
     let id = mint_id(s);
-    let name = format!("{} serving", format_ml(amount as f64));
-    let mut list = w.servings.clone();
-    list.push(Serving {
-        id: id.clone(),
-        name: name.clone(),
+    let serving = Serving {
+        id,
+        name: format!("{} serving", format_ml(amount as f64)),
         ml: amount,
-    });
-    save_servings(s, list, id, Purpose::HeaderServing(name));
+    };
+    request(
+        s,
+        WaterAction::ServingAdd {
+            serving,
+            make_default: true,
+        },
+        Purpose::HeaderServing,
+    );
 }
 
 /// Today's drinks (`WaterLog`), newest first. A removed row leaves with a fade while the rows
@@ -970,6 +975,7 @@ fn drinks<S: Host>(s: &S, ui: &Ui) -> El {
             .size(32.0, 32.0)
             .radius(16.0)
             .hover_fill(rgb(0x78643C).alpha(0.08))
+            .opacity(if s.water().removing(&d.id) { 0.4 } else { 1.0 })
             .center()
             .child(icon(&icons::CROSS, 14.0).color(ui.c.faint).a11y_hidden());
         let remove_btn = pressable(
@@ -1406,9 +1412,12 @@ fn servings<S: Host>(s: &S, ui: &Ui) -> El {
                     .child(dot),
             )
             .on_select(move |s: &mut S| {
-                let w = s.snapshot().water.clone();
-                if w.default_serving_id != id {
-                    save_servings(s, w.servings.clone(), id.clone(), Purpose::Quiet);
+                if s.snapshot().water.default_serving_id != id {
+                    request(
+                        s,
+                        WaterAction::ServingDefault { id: id.clone() },
+                        Purpose::Quiet,
+                    );
                 }
             })
             .build();
@@ -1423,20 +1432,14 @@ fn servings<S: Host>(s: &S, ui: &Ui) -> El {
             .child(icon(&icons::CROSS, 14.0).color(ui.c.faint).a11y_hidden());
         let mut acts = rune_headless::Acts::default();
         acts.press(move |s: &mut S| {
-            let w = s.snapshot().water.clone();
-            let list: Vec<Serving> = w
-                .servings
-                .iter()
-                .filter(|x| x.id != del_id)
-                .cloned()
-                .collect();
-            let Some(first) = list.first() else { return };
-            let def = if w.default_serving_id == del_id {
-                first.id.clone()
-            } else {
-                w.default_serving_id.clone()
-            };
-            save_servings(s, list, def, Purpose::Quiet);
+            if s.snapshot().water.servings.len() < 2 {
+                return;
+            }
+            request(
+                s,
+                WaterAction::ServingDelete { id: del_id.clone() },
+                Purpose::Quiet,
+            );
         });
         let delete = rune_headless::Button::new(x)
             .label(format!("Delete serving {}", sv.name))
@@ -1490,14 +1493,19 @@ fn servings<S: Host>(s: &S, ui: &Ui) -> El {
                 if w.servings.len() >= SERVINGS_MAX {
                     return;
                 }
-                let id = mint_id(s);
-                let mut list = w.servings.clone();
-                list.push(Serving {
-                    id,
+                let serving = Serving {
+                    id: mint_id(s),
                     name: "New serving".into(),
                     ml: 200,
-                });
-                save_servings(s, list, w.default_serving_id, Purpose::Quiet);
+                };
+                request(
+                    s,
+                    WaterAction::ServingAdd {
+                        serving,
+                        make_default: false,
+                    },
+                    Purpose::Quiet,
+                );
             },
         )))
         .child(hint(ui, copy::SERVINGS_HINT))

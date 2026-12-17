@@ -789,3 +789,84 @@ fn switching_to_another_profile_starts_water_clean() {
     assert!(!says(&rt, "Total water"), "the old profile's fold closed");
     assert!(!rt.state.water.guide_open);
 }
+
+#[test]
+fn a_request_asked_before_a_profile_switch_never_lands_in_the_new_profile() {
+    let now = at(17, 10, 0);
+    let base = std::env::temp_dir().join(format!(
+        "wt-water-switch-{}-{}",
+        std::process::id(),
+        chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)
+    ));
+    let mine = base.join("profiles").join("local").join("work-time.db");
+    let other = base.join("profiles").join("acct_two").join("work-time.db");
+    for db in [&mine, &other] {
+        std::fs::create_dir_all(db.parent().unwrap()).unwrap();
+    }
+    let mut app = App::open(mine, now);
+    app.hold = true;
+    let mut rt = window(app);
+    rt.click_by_role("button", "Log Glass, 250 ml. No drinks logged today");
+    settle(&mut rt);
+    let asked = rt
+        .state
+        .outbox
+        .pop()
+        .expect("the log is waiting for the owner");
+    assert_eq!(asked.profile, "local");
+    let mut next = App::open(other, now);
+    assert_eq!(next.snapshot.profile, "acct_two");
+    let answer = execute(&mut next.engine, now, asked);
+    assert!(answer.outcome.is_none(), "the held ask was refused");
+    assert!(answer.reply.result.is_err());
+    assert!(
+        next.reopened().drinks.is_empty(),
+        "nothing was written to the profile now open"
+    );
+}
+
+#[test]
+fn a_rename_and_a_header_pick_asked_together_both_save() {
+    let now = at(17, 10, 0);
+    let mut app = fresh("servings-race", now);
+    app.hold = true;
+    let mut rt = window(app);
+    click(&mut rt, "button", "Your servings");
+    retype(&mut rt, "Name of Mug", "Tea mug");
+    click(&mut rt, "radio", "Header drop logs Mug");
+    assert!(
+        rt.state.outbox.len() >= 2,
+        "the rename and the pick are both out"
+    );
+    rt.state.hold = false;
+    settle(&mut rt);
+    let w = rt.state.reopened();
+    let mug = w.servings.iter().find(|s| s.id == "mug").expect("mug");
+    assert_eq!(mug.name, "Tea mug", "the rename was not lost");
+    assert_eq!(w.default_serving_id, "mug", "the pick landed too");
+}
+
+#[test]
+fn a_second_press_on_remove_keeps_the_one_undo() {
+    let now = at(17, 10, 0);
+    let mut rt = window(fresh("remove-twice", now));
+    click(
+        &mut rt,
+        "button",
+        "Log Glass, 250 ml. No drinks logged today",
+    );
+    rt.state.hold = true;
+    click(&mut rt, "button", "Remove Glass at 10:00");
+    click(&mut rt, "button", "Remove Glass at 10:00");
+    assert_eq!(rt.state.sent, 2, "one log and one remove, not two removes");
+    rt.state.hold = false;
+    settle(&mut rt);
+    let w = rt.state.reopened();
+    assert_eq!(w.drinks_today, 0);
+    assert_eq!(
+        toast(&rt).as_deref(),
+        Some("Glass at 10:00 removed · No drinks logged today")
+    );
+    click(&mut rt, "button", "Undo");
+    assert_eq!(rt.state.reopened().drinks_today, 1, "the drink came back");
+}

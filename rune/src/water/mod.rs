@@ -29,7 +29,7 @@ use work_time_core::commands::{
     WaterSettingsArgs, WaterTargetArgs, WaterUndoArgs,
 };
 use work_time_core::engine::Engine;
-use work_time_core::model::Snapshot;
+use work_time_core::model::{CmdResult, CommandError, Snapshot};
 use work_time_core::water::{Serving, WaterKind, WaterView};
 use wt_ui::{SelectState, Toast, Ui, toasts, with_layer};
 
@@ -69,10 +69,21 @@ pub enum WaterAction {
     Remove { drink_id: String },
     /// Put a just-removed drink back (the toast's Undo).
     Restore { drink_id: String },
-    Servings {
-        servings: Vec<Serving>,
-        default_id: String,
+    /// Rename one serving, resize it, or both.
+    ServingEdit {
+        id: String,
+        name: Option<String>,
+        ml: Option<i64>,
     },
+    /// Add a serving; `make_default` also picks it for the header drop.
+    ServingAdd {
+        serving: Serving,
+        make_default: bool,
+    },
+    /// Take one serving out; the header falls back to the first when it was the picked one.
+    ServingDelete { id: String },
+    /// Pick the serving the header drop logs.
+    ServingDefault { id: String },
     /// No target, a number of drinks, or an amount in ml.
     Target {
         drinks: Option<i64>,
@@ -88,10 +99,13 @@ pub enum WaterAction {
     },
 }
 
-/// What Water asks of the engine's owner. `seq` comes back on the reply.
+/// What Water asks of the engine's owner. `seq` comes back on the reply; `profile` is the
+/// profile the window was showing when it asked, so a request held across a profile switch is
+/// refused instead of landing in the profile now open.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WaterRequest {
     pub seq: u64,
+    pub profile: String,
     pub action: WaterAction,
 }
 
@@ -111,10 +125,45 @@ pub struct Answer {
     pub outcome: Option<Outcome>,
 }
 
+/// Applies one edit to the servings as the engine has them now, then saves the list through
+/// the same core validation as any servings change. Each edit reads the latest saved list, so
+/// an edit waiting behind another one lands on top of it instead of overwriting it.
+fn change_servings(
+    engine: &mut Engine,
+    now: i64,
+    edit: impl FnOnce(&mut WaterView) -> Result<(), String>,
+) -> CmdResult<Outcome> {
+    let mut w = engine.snapshot(now)?.water;
+    if let Err(message) = edit(&mut w) {
+        return Err(CommandError::Invalid(message));
+    }
+    commands::water_servings(
+        engine,
+        now,
+        WaterServingsArgs {
+            servings: w.servings,
+            default_id: w.default_serving_id,
+        },
+    )
+}
+
 /// Runs one request on the engine at `now`. Only the engine's owner calls this, inside its
 /// single apply funnel.
 pub fn execute(engine: &mut Engine, now: i64, request: WaterRequest) -> Answer {
-    let WaterRequest { seq, action } = request;
+    let WaterRequest {
+        seq,
+        profile,
+        action,
+    } = request;
+    if profile != engine.profile() {
+        return Answer {
+            reply: WaterReply {
+                seq,
+                result: Err(copy::OTHER_PROFILE.to_string()),
+            },
+            outcome: None,
+        };
+    }
     let ran = match action {
         WaterAction::Log { serving_id, ml } => commands::water_log(
             engine,
@@ -147,17 +196,50 @@ pub fn execute(engine: &mut Engine, now: i64, request: WaterRequest) -> Answer {
         WaterAction::Restore { drink_id } => {
             commands::water_restore(engine, now, WaterDrinkArgs { drink_id })
         }
-        WaterAction::Servings {
-            servings,
-            default_id,
-        } => commands::water_servings(
-            engine,
-            now,
-            WaterServingsArgs {
-                servings,
-                default_id,
-            },
-        ),
+        WaterAction::ServingEdit { id, name, ml } => change_servings(engine, now, |w| {
+            let Some(s) = w.servings.iter_mut().find(|s| s.id == id) else {
+                return Err(copy::SERVING_GONE.to_string());
+            };
+            if let Some(name) = name {
+                s.name = name;
+            }
+            if let Some(ml) = ml {
+                s.ml = ml;
+            }
+            Ok(())
+        }),
+        WaterAction::ServingAdd {
+            serving,
+            make_default,
+        } => change_servings(engine, now, |w| {
+            if w.servings.iter().any(|s| s.id == serving.id) {
+                return Err(copy::SERVING_TAKEN.to_string());
+            }
+            if make_default {
+                w.default_serving_id = serving.id.clone();
+            }
+            w.servings.push(serving);
+            Ok(())
+        }),
+        WaterAction::ServingDelete { id } => change_servings(engine, now, |w| {
+            let Some(i) = w.servings.iter().position(|s| s.id == id) else {
+                return Err(copy::SERVING_GONE.to_string());
+            };
+            w.servings.remove(i);
+            if w.default_serving_id == id
+                && let Some(first) = w.servings.first()
+            {
+                w.default_serving_id = first.id.clone();
+            }
+            Ok(())
+        }),
+        WaterAction::ServingDefault { id } => change_servings(engine, now, |w| {
+            if !w.servings.iter().any(|s| s.id == id) {
+                return Err(copy::SERVING_GONE.to_string());
+            }
+            w.default_serving_id = id;
+            Ok(())
+        }),
         WaterAction::Target { drinks, ml } => {
             commands::water_target(engine, now, WaterTargetArgs { drinks, ml })
         }
@@ -247,8 +329,8 @@ enum Purpose {
     Restore,
     /// Save as a serving: open Your servings to rename it.
     SavedServing,
-    /// Use this amount instead: the header drop now logs this serving.
-    HeaderServing(String),
+    /// Pick the serving the header drop logs.
+    HeaderServing,
     Quiet,
 }
 
@@ -337,6 +419,13 @@ impl WaterState {
         self.pending.values().any(|p| p == purpose)
     }
 
+    /// This drink was asked to be removed and the owner hasn't answered yet.
+    pub fn removing(&self, drink_id: &str) -> bool {
+        self.pending
+            .values()
+            .any(|p| matches!(p, Purpose::Remove { drink_id: id, .. } if id == drink_id))
+    }
+
     fn show_toast(&mut self, message: String, undo: Option<WaterAction>, clock: f64) {
         self.next_toast += 1;
         let until = clock
@@ -389,7 +478,12 @@ fn request<S: Host>(s: &mut S, action: WaterAction, purpose: Purpose) {
     w.next_seq += 1;
     let seq = w.next_seq;
     w.pending.insert(seq, purpose);
-    s.send(WaterRequest { seq, action });
+    let profile = s.snapshot().profile.clone();
+    s.send(WaterRequest {
+        seq,
+        profile,
+        action,
+    });
 }
 
 /// Logs a drink and offers Undo on it; one at a time, as main's `useLogDrink`.
@@ -457,7 +551,14 @@ pub fn receive<S: Host>(s: &mut S, reply: WaterReply, tx: &mut Tx) -> bool {
             s.water_mut().servings_open = true;
             ("Saved · rename it under Your servings".to_string(), None)
         }
-        Purpose::HeaderServing(name) => (format!("Header drop now logs {name}"), None),
+        Purpose::HeaderServing => {
+            let name = after
+                .servings
+                .iter()
+                .find(|s| s.id == after.default_serving_id)
+                .map_or_else(|| "that serving".to_string(), |s| s.name.clone());
+            (format!("Header drop now logs {name}"), None)
+        }
         Purpose::Answer | Purpose::Quiet => {
             follow(s);
             return true;
@@ -607,8 +708,12 @@ pub fn open_guide(state: &mut WaterState) {
     state.guide_open = true;
 }
 
-/// Removes one of today's drinks, naming it as the list showed it.
+/// Removes one of today's drinks, naming it as the list showed it. A press on a drink already
+/// on its way out is ignored, so the row's one removal keeps its single Undo.
 fn remove<S: Host>(s: &mut S, drink_id: String) {
+    if s.water().removing(&drink_id) {
+        return;
+    }
     let Some(d) = s.snapshot().water.drinks.iter().find(|d| d.id == drink_id) else {
         return;
     };
