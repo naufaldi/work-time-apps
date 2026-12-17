@@ -1,0 +1,27 @@
+[package]
+name = "work-time-history-harness"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "Builds and tests rune/src/history alone, on the real engine and wt_ui, until the root wires it in (NAU-431)"
+
+# Its own workspace, so it never joins or edits the root's.
+[workspace]
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "history-demo"
+path = "src/main.rs"
+
+[dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "ee8292efbc2fae95cba793cdda7db67c8221f25f", features = ["woff2"] }
+rune-headless = { git = "https://github.com/anomalyco/rune", rev = "ee8292efbc2fae95cba793cdda7db67c8221f25f" }
+work-time-ui = { path = "../../../ui" }
+work-time-core = { path = "../../../core" }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+
+[lints.rust]
+unsafe_code = "forbid"
