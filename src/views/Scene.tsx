@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useState, useSyncExternalStore } from "react";
 import { api } from "../lib/api";
 import { meetingHint } from "../lib/calendar";
 import { categoryError } from "../lib/edits";
@@ -33,6 +33,14 @@ const SKY = {
   focus: { top: "#FF6E47", bot: "#FFC38A", a: "#E2502F", b: "#B83A22" },
   break: { top: "#7FD3C4", bot: "#E3F6EF", a: "#3FAE9B", b: "#23806F" },
 };
+
+const NARROW = "(max-width: 720px)";
+const narrowNow = () => window.matchMedia(NARROW).matches;
+function onNarrowChange(notify: () => void) {
+  const query = window.matchMedia(NARROW);
+  query.addEventListener("change", notify);
+  return () => query.removeEventListener("change", notify);
+}
 
 export function primaryLabel(s: Snapshot): { text: string; pause: boolean; disabled: boolean } {
   switch (s.phase) {
@@ -111,6 +119,9 @@ export function Scene({
   const [picked, setPicked] = useState<Scenery | null>(null);
   const s = snapshot;
   const scenery = picked ?? s.scenery;
+  // Phones have room beside the button, above the task label; wider windows below it, left of
+  // the timer. Either way the open choices never cover the countdown.
+  const narrow = useSyncExternalStore(onNarrowChange, narrowNow);
   const palette =
     s.phase === "focus" || s.phase === "gapPending"
       ? SKY.focus
@@ -225,6 +236,7 @@ export function Scene({
         onOpenChange={setPickOpen}
         onValueChange={pickScenery}
         trigger={<SceneryIcon />}
+        side={narrow ? "right" : "bottom"}
         options={SCENERIES.map((id) => ({
           value: id,
           label: SCENERY_NAMES[id],

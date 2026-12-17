@@ -202,6 +202,26 @@ function record(name: string): Subprocess | null {
 
 const card = (name: string) => `.pick-card[data-name="${name}"]`;
 
+/** Opens the picker by a real click, checks the open choices clear the task label and the
+ * countdown digits, then closes it with Escape. */
+async function panelClear(where: string) {
+  await wd.click(s, ".scene .pick-trigger");
+  await waitFor("picker open", async () => (await view()).popover, 3000);
+  await sleep(300);
+  const v = await view();
+  const panel = await wd.exec<Box | null>(
+    s,
+    "const el = document.querySelector('.pick-pop'); if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height };",
+  );
+  check(
+    `${where}: the open Scenery choices clear the task label and the countdown`,
+    !!panel && !overlaps(panel, v.boxes.label) && !overlaps(panel, v.boxes.time),
+    { panel, label: v.boxes.label, time: v.boxes.time },
+  );
+  await wd.keys(s, wd.KEY.Escape);
+  await sleep(300);
+}
+
 /** Opens the picker with the mouse; false when this build has none. */
 async function openPicker(): Promise<boolean> {
   try {
@@ -393,6 +413,10 @@ try {
     { deadline: f4.deadlineMs, draft: v3.draft, trigger: v3.trigger?.label },
   );
   await pair("04-focus-pines");
+  await panelClear("focus 1280×800");
+  await size(NARROW);
+  await panelClear("focus 760×560");
+  await size(DESKTOP);
 
   // Paused, focus done and break: same controls and readable timer over every landscape.
   await wd.click(s, ".scene .pill");
@@ -411,8 +435,31 @@ try {
   await invoke("set_scenery", { args: { scenery: "pines" } });
   await sleep(400);
   await pair("08-break-pines");
-  await invoke("set_scenery", { args: { scenery: "coast" } });
-  await sleep(400);
+
+  // The break's Water reminder is showing; the Scenery button stays visible and pressable.
+  await waitFor("water reminder", async () =>
+    wd.exec<boolean>(s, "return !!document.querySelector('.water-nudge')?.checkVisibility();"),
+  );
+  const onTop = await wd.exec<boolean>(
+    s,
+    "const t = document.querySelector('.scene .pick-trigger'); const r = t.getBoundingClientRect(); const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!hit && t.contains(hit);",
+  );
+  await wd.click(s, ".scene .pick-trigger");
+  await waitFor("picker open", async () => (await view()).popover, 3000);
+  await wd.click(s, card("coast"));
+  await sleep(500);
+  const nudgeStill = await wd.exec<boolean>(
+    s,
+    "return !!document.querySelector('.water-nudge')?.checkVisibility();",
+  );
+  check(
+    "with the Water reminder up, the Scenery button is uncovered and a click picks Coast",
+    onTop && (await snap()).scenery === "coast" && (await snap()).phase === "break" && nudgeStill,
+    { onTop, saved: (await snap()).scenery, nudgeStill },
+  );
+  await shot("09-break-coast-picker-water-desktop");
+  await wd.keys(s, wd.KEY.Escape);
+  await sleep(300);
   await pair("09-break-coast");
 
   for (const [w, h] of [DESKTOP, NARROW, [1120, 760] as const, [760, 900] as const]) {
@@ -426,6 +473,7 @@ try {
         !overlaps(v.boxes.trigger, v.boxes.pill),
       v.boxes,
     );
+    await panelClear(`break ${w}×${h}`);
   }
   await size(DESKTOP);
 

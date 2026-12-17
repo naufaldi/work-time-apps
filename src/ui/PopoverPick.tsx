@@ -18,6 +18,8 @@ interface PopoverPickProps<T extends string> {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   trigger: ReactNode;
+  /** Which edge of the trigger the choices open beside. A row beside it, a column below it. */
+  side?: "bottom" | "right";
   className?: string;
 }
 
@@ -31,6 +33,7 @@ export function PopoverPick<T extends string>({
   open,
   onOpenChange,
   trigger,
+  side = "bottom",
   className,
 }: PopoverPickProps<T>) {
   const current = options.find((o) => o.value === value);
@@ -43,8 +46,8 @@ export function PopoverPick<T extends string>({
       >
         {trigger}
       </PopoverTrigger>
-      <PopoverContent className="pick-pop" side="bottom" align="end" sideOffset={8}>
-        <PopoverTitle className="pick-title">{title}</PopoverTitle>
+      <PopoverContent className="pick-pop" side={side} align="start" sideOffset={8}>
+        <PopoverTitle className="sr-only">{title}</PopoverTitle>
         <RadioGroup
           className="pick-options"
           aria-label={title}

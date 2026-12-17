@@ -108,7 +108,7 @@
 .scene .pick-trigger {
   position: absolute;
   top: 68px;
-  right: 16px;
+  left: 16px;
   z-index: 2;
   display: grid;
   place-items: center;
@@ -140,15 +140,14 @@
 
 [data-slot="popover-content"].pick-pop {
   margin: 0;
-  width: min(352px, calc(100vw - 24px));
-  padding: 12px;
+  padding: 6px;
   border: 0;
-  border-radius: 16px;
+  border-radius: 14px;
   background: #fffbf3;
   color: var(--ink);
   box-shadow:
     0 0 0 1.5px rgba(60, 40, 10, 0.08),
-    0 14px 32px rgba(60, 20, 0, 0.22);
+    0 12px 28px rgba(60, 20, 0, 0.22);
   transform-origin: var(--transform-origin);
   transition:
     opacity 150ms ease-out,
@@ -158,28 +157,28 @@
   opacity: 0;
   transform: scale(0.97);
 }
-.pick-pop .pick-title {
-  margin: 2px 4px 10px;
-  font-size: 14px;
-  font-weight: 700;
-}
 .pick-pop .pick-options {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
+  gap: 4px;
+}
+.pick-pop[data-side="right"] .pick-options,
+.pick-pop[data-side="left"] .pick-options {
+  grid-auto-flow: column;
 }
 .pick-pop .pick-card {
   display: grid;
-  gap: 6px;
-  padding: 4px 4px 6px;
+  justify-items: center;
+  gap: 3px;
+  width: 68px;
+  padding: 4px 4px 3px;
   border: 0;
-  border-radius: 12px;
+  border-radius: 10px;
   background: transparent;
   color: var(--ink);
   font: inherit;
-  font-size: 14px;
+  font-size: 12px;
   font-weight: 650;
-  text-align: center;
+  line-height: 16px;
   cursor: pointer;
 }
 @media (hover: hover) and (pointer: fine) {
@@ -189,9 +188,10 @@
 }
 .pick-pop .pick-preview {
   display: block;
-  aspect-ratio: 8 / 5;
+  width: 56px;
+  height: 35px;
   overflow: hidden;
-  border-radius: 9px;
+  border-radius: 7px;
   box-shadow: 0 0 0 1.5px rgba(60, 40, 10, 0.1);
 }
 .pick-pop .pick-preview svg {
@@ -202,17 +202,17 @@
 .pick-pop .pick-card[data-checked] .pick-preview {
   box-shadow:
     0 0 0 2px #fffbf3,
-    0 0 0 4.5px var(--ink);
+    0 0 0 4px var(--ink);
 }
 .pick-pop .pick-card:focus-visible {
   outline: 2.5px solid var(--ink);
-  outline-offset: 2px;
+  outline-offset: 1px;
 }
 
 @media (max-width: 720px) {
   .scene .pick-trigger {
     top: 120px;
-    right: 12px;
+    left: 12px;
   }
 }
 @media (pointer: coarse) {
