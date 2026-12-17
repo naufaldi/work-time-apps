@@ -9,13 +9,11 @@ import {
   minutesToClock,
   nextReminderLabel,
   nextReminderText,
-  plural,
   type ReminderMode,
   reminderMode,
   settingsForMode,
   TIMED_CHOICES,
   waterChip,
-  waterProgress,
   waterSummary,
 } from "../lib/water";
 import {
@@ -28,7 +26,6 @@ import {
   NumberField,
   type Option,
   OptionGroup,
-  ProgressBar,
   RadioDot,
   RadioPick,
   SettingSwitch,
@@ -38,6 +35,7 @@ import {
   TimeField,
 } from "../ui";
 import "./Water.css";
+import { WaterSummary } from "./WaterSummary";
 
 type Run = (command: () => Promise<Snapshot>) => Promise<boolean>;
 
@@ -266,7 +264,6 @@ export function WaterTab({ snapshot, run, hidden }: TabProps) {
       observer?.disconnect();
     };
   }, [hidden]);
-  const progress = waterProgress(w);
   const mode = reminderMode(w);
 
   const save = (next: Partial<ReturnType<typeof settingsForMode>>) =>
@@ -333,14 +330,6 @@ export function WaterTab({ snapshot, run, hidden }: TabProps) {
   const setTargetKind = (k: TargetKind) =>
     run(() => api.waterTarget(k === "drinks" ? 6 : null, k === "ml" ? 2000 : null));
 
-  const stackScale = Math.max(w.targetMl !== null ? w.targetMl * 1.15 : 0, w.mlToday * 1.1, 1500);
-  const known = [...w.drinks].reverse();
-  const sub =
-    w.target !== null
-      ? `${w.drinksToday} of ${plural(w.target, "drink")} · your target`
-      : w.targetMl !== null && progress
-        ? `${progress.pct}% of your ${formatMl(w.targetMl)} target · ${plural(w.drinksToday, "drink")}`
-        : `${plural(w.drinksToday, "drink")} today · no target`;
   const relative = nextReminderLabel(w, now);
 
   return (
@@ -353,46 +342,7 @@ export function WaterTab({ snapshot, run, hidden }: TabProps) {
     >
       <div className="water-page">
         <div className="water-col">
-          <div className="wcard water-hero">
-            <div
-              className="water-stack"
-              role="img"
-              aria-label={`${plural(w.drinksToday, "drink")}, ${formatMl(w.mlToday)} logged`}
-            >
-              {known.map((d) => (
-                <span
-                  key={d.id}
-                  className={d.ml === null ? "seg-drink unknown" : "seg-drink"}
-                  style={{ height: `${Math.max(4, ((d.ml ?? 0) / stackScale) * 100)}%` }}
-                  title={`${drinkLabel(d.name, d.ml)} at ${drinkTime(d.at)}`}
-                />
-              ))}
-              {w.targetMl !== null ? (
-                <span
-                  className="water-tline"
-                  style={{ bottom: `${(w.targetMl / stackScale) * 100}%` }}
-                >
-                  <span>Your target</span>
-                </span>
-              ) : null}
-              {w.drinksToday === 0 ? <span className="water-empty-tag">Empty</span> : null}
-            </div>
-            <div className="water-hero-text">
-              <p className="eyebrow">Today</p>
-              <div className="water-big">{formatMl(w.mlToday)}</div>
-              <p className="water-sub">{sub}</p>
-              {w.unknownToday > 0 ? (
-                <p className="water-unknown">
-                  {w.unknownToday === 1
-                    ? "1 drink has no amount recorded, so it isn't in the total."
-                    : `${w.unknownToday} drinks have no amount recorded, so they aren't in the total.`}
-                </p>
-              ) : null}
-              {progress ? (
-                <ProgressBar label="Progress to your target" value={progress.pct} />
-              ) : null}
-            </div>
-          </div>
+          <WaterSummary water={w} animate={!hidden} />
 
           <div className="wcard">
             <h2>How much?</h2>
