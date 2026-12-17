@@ -1,7 +1,8 @@
 /**
  * Real-flow check: Start fresh (NAU-353). Drives the built Tauri app (e2e-clock feature) through
  * tauri-driver: to-dos made yesterday roll over untouched, Start fresh archives only them, the
- * Scene notebook follows, Undo and Restore bring them back, and the archive survives a restart.
+ * Scene notebook follows, Undo and Restore (from the Archive panel) bring them back, and the archive
+ * survives a restart.
  * Usage: bun e2e/fresh.ts <app binary> <data dir> <screens dir> [before]
  * "before" runs the same steps against a build without Start fresh and stops after the
  * next-day screens, recording the missing offer as failures.
@@ -138,7 +139,8 @@ const texts = (css: string) =>
 
 const todayOpen = () => texts('.today ul[aria-label="To-dos"] .row:not(.untitled) .rt-text');
 const todayDone = () => texts('.today ul[aria-label="Done"] .rt-text');
-const archivedRows = () => texts(".today .archived-row-title");
+const archivedRows = () => texts(".archive-panel .archive-row-title");
+const archiveDays = () => texts(".archive-panel .archive-day h3");
 const cardText = async () =>
   (await texts('.today [data-name="start-fresh"]'))[0]?.replace(/\s+/g, " ") ?? null;
 const sorted = (v: string[]) => [...v].sort();
@@ -174,21 +176,29 @@ async function toToday() {
   await sleep(300);
 }
 
-const archivedOpen = () =>
+const archiveSettled = () =>
   wd.exec<boolean>(
     s,
-    `const p = document.querySelector('.archived [data-slot="collapsible-panel"]');
-     const inner = p ? p.firstElementChild : null;
-     if (!p || !inner) return false;
-     const ph = p.getBoundingClientRect().height;
-     return ph > 20 && ph >= inner.getBoundingClientRect().height - 1;`,
+    `const p = document.querySelector(".side-panel.archive-panel");
+     if (!p) return false;
+     const r = p.getBoundingClientRect();
+     return Math.abs(r.right - innerWidth) < 1 && getComputedStyle(p).opacity === "1";`,
   );
 
-async function openArchived() {
-  await wd.click(s, ".archived-head");
-  await waitFor("archived list", () => visible(".archived-list"));
-  await waitFor("archived panel expanded", archivedOpen, 5000);
+async function openArchive() {
+  await wd.click(s, ".archive-link");
+  await waitFor("Archive panel", () => visible(".archive-panel .side-panel-body"));
+  await waitFor("Archive panel settled", archiveSettled, 5000);
   await sleep(200);
+}
+
+async function closeArchive() {
+  await wd.keys(s, wd.KEY.Escape);
+  await waitFor(
+    "Archive panel closed",
+    async () => !(await wd.exec<boolean>(s, "return !!document.querySelector('.archive-panel');")),
+    5000,
+  );
 }
 
 const sceneState = async () => ({
@@ -338,13 +348,22 @@ try {
     JSON.stringify(historyAfter.selected) === JSON.stringify(historyBefore.selected),
     historyAfter.selected.entries.map((e) => e.taskTitle),
   );
-  await openArchived();
   check(
-    "the Archived fold lists the four",
-    same(await archivedRows(), [...OLD_OPEN, OLD_DONE]),
-    await archivedRows(),
+    "Today shows a compact Archive link, not the archived rows",
+    (await texts(".today .archive-link"))[0]?.replace(/\s+/g, " ").includes("Archive 4") === true &&
+      (await texts(".today .archive-row-title")).length === 0,
+    await texts(".today .archive-link"),
   );
   await shot("today-after-start-fresh");
+  await openArchive();
+  check(
+    "the Archive panel lists the four under today's date",
+    same(await archivedRows(), [...OLD_OPEN, OLD_DONE]) &&
+      JSON.stringify(await archiveDays()) === JSON.stringify(["Today"]),
+    { rows: await archivedRows(), days: await archiveDays() },
+  );
+  await shot("archive-panel");
+  await closeArchive();
   await toScene();
   const sceneAfter = await sceneState();
   check(
@@ -368,10 +387,16 @@ try {
       ),
     relaunched.tasks.map((t) => t.title),
   );
-  await openArchived();
-  await wd.click(s, `.archived-row[data-task-id="${draftId}"] .ghost-btn`);
+  await openArchive();
+  await wd.click(s, `.archive-row[data-task-id="${draftId}"] .restore`);
   await waitFor("restored", async () => (await snap()).tasks.some((t) => t.id === draftId));
   await sleep(500);
+  check(
+    "three stay archived",
+    same(await archivedRows(), [OLD_OPEN[1] as string, OLD_OPEN[2] as string, OLD_DONE]),
+    await archivedRows(),
+  );
+  await closeArchive();
   const draftRow = (await texts(`.today .row[data-task-id="${draftId}"] .rm`))[0] ?? "";
   check(
     "Restore brings the draft back with its effort",
@@ -384,11 +409,6 @@ try {
     ((await cardText()) ?? "").includes("1 to-do from before today") &&
       ((await cardText()) ?? "").includes("Start fresh archives it."),
     await cardText(),
-  );
-  check(
-    "three stay archived",
-    same(await archivedRows(), [OLD_OPEN[1] as string, OLD_OPEN[2] as string, OLD_DONE]),
-    await archivedRows(),
   );
   await sleep(2400);
   await shot("today-after-restore");

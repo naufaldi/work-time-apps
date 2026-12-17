@@ -9,6 +9,8 @@ export interface TaskView {
   pomodoros: number;
   focusMs: number;
   partialMs: number;
+  /** When Start fresh archived it; null while it is in Today. */
+  archivedAt: number | null;
 }
 
 export interface GapEdit {

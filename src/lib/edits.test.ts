@@ -11,6 +11,7 @@ const todo = (id: string, title: string, doneAt: number | null = null): TaskView
   pomodoros: 0,
   focusMs: 0,
   partialMs: 0,
+  archivedAt: null,
 });
 
 test("extra focus is whole minutes from 0 up to the gap", () => {

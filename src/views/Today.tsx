@@ -8,10 +8,10 @@ import {
 } from "react";
 import { api } from "../lib/api";
 import { clock, completionLine, effort, hhmm, type Live, pastFocusReceipt } from "../lib/format";
-import { freshNote, freshOffer, titleLength, todoCount } from "../lib/tasks";
+import { archiveGroups, freshNote, freshOffer, titleLength, todoCount } from "../lib/tasks";
 import type { Snapshot, TaskView } from "../lib/types";
 import {
-  Disclosure,
+  ChevronRightIcon,
   DoneCheckbox,
   EffortSelect,
   LedgerItem,
@@ -19,6 +19,7 @@ import {
   PauseIcon,
   PencilIcon,
   PlayIcon,
+  SidePanel,
   StopIcon,
   showActionToast,
   showToast,
@@ -109,8 +110,26 @@ export function Today({
   const ready = canStart && !running && !complete;
   const offer = freshOffer(s);
   const lastControl = useRef<HTMLElement | null>(null);
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  const archiveFocus = useRef<string | null>(null);
+  const archiveLink = useRef<HTMLButtonElement | null>(null);
+  const archiveFinalFocus = useCallback(() => {
+    const link = archiveLink.current;
+    return link?.isConnected && !link.hidden ? link : phaseTarget();
+  }, [phaseTarget]);
 
   useLayoutEffect(() => {
+    const next = archiveFocus.current;
+    if (next !== null) {
+      archiveFocus.current = null;
+      const panel = document.querySelector<HTMLElement>(".side-panel.archive-panel");
+      const target =
+        panel?.querySelector<HTMLElement>(`[data-task-id="${CSS.escape(next)}"] .restore`) ??
+        panel?.querySelector<HTMLElement>(".archive-empty") ??
+        null;
+      if (target && document.activeElement !== target) target.focus();
+      return;
+    }
     const previous = lastControl.current;
     if (!previous || previous.isConnected) return;
     lastControl.current = null;
@@ -135,7 +154,14 @@ export function Today({
   };
 
   const restore = async (task: TaskView) => {
-    if (await run(() => api.restoreTasks([task.id]))) showToast(`${task.title} is back in Today`);
+    const ids = s.archived.map((t) => t.id);
+    const at = ids.indexOf(task.id);
+    archiveFocus.current = ids[at + 1] ?? ids[at - 1] ?? "";
+    if (await run(() => api.restoreTasks([task.id]))) {
+      showToast(`${task.title} is back in Today`);
+    } else {
+      archiveFocus.current = null;
+    }
   };
 
   const add = async (e: FormEvent) => {
@@ -434,45 +460,62 @@ export function Today({
             </button>
           </div>
         ) : null}
-        {s.archived.length > 0 ? (
-          <Disclosure
-            className="archived"
-            triggerClassName="archived-head"
-            panelClassName="archived-panel"
+        <div className="archive-link-row">
+          <SidePanel
+            open={archiveOpen}
+            onOpenChange={setArchiveOpen}
+            triggerRef={archiveLink}
             trigger={
               <>
-                <span className="archived-title">Archived</span>
-                <span className="archived-count">{s.archived.length}</span>
-                <i className="archived-chevron" aria-hidden="true" />
+                Archive <span className="archive-count">{s.archived.length}</span>
+                <ChevronRightIcon />
               </>
             }
-            triggerLabel={`Archived to-dos, ${s.archived.length}`}
+            triggerLabel={`Archive, ${todoCount(s.archived.length)}`}
+            triggerClassName="archive-link"
+            triggerHidden={s.archived.length === 0}
+            className="archive-panel"
+            title="Archive"
+            description="To-dos you set aside with Start fresh. Their focus time stays in History."
+            closeLabel="Close Archive"
+            finalFocus={archiveFinalFocus}
           >
-            <ul className="archived-list" aria-label="Archived to-dos">
-              {s.archived.map((t) => (
-                <li key={t.id} className="archived-row" data-task-id={t.id}>
-                  <div style={{ minWidth: 0 }}>
-                    <span className="archived-row-title" title={t.title}>
-                      {t.title}
-                    </span>
-                    <span className="archived-row-meta">
-                      {t.doneAt !== null ? "done · " : ""}
-                      {effort(t)}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    className="ghost-btn"
-                    aria-label={`Restore ${t.title}`}
-                    onClick={() => restore(t)}
-                  >
-                    Restore
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </Disclosure>
-        ) : null}
+            {s.archived.length === 0 ? (
+              <p className="archive-empty" tabIndex={-1}>
+                Nothing archived. Restored to-dos are back in Today.
+              </p>
+            ) : (
+              archiveGroups(s.archived, now).map((g) => (
+                <section key={g.day} className="archive-day" aria-labelledby={`archive-${g.day}`}>
+                  <h3 id={`archive-${g.day}`}>{g.label}</h3>
+                  <ul className="archive-list">
+                    {g.tasks.map((t) => (
+                      <li key={t.id} className="archive-row" data-task-id={t.id}>
+                        <div style={{ minWidth: 0 }}>
+                          <span className="archive-row-title" title={t.title}>
+                            {t.title}
+                          </span>
+                          <span className="archive-row-meta">
+                            {t.doneAt !== null ? "done · " : ""}
+                            {effort(t)}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          className="ghost-btn restore"
+                          aria-label={`Restore ${t.title}`}
+                          onClick={() => restore(t)}
+                        >
+                          Restore
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ))
+            )}
+          </SidePanel>
+        </div>
       </div>
       <TaskEditSheet
         snapshot={s}

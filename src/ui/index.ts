@@ -32,6 +32,7 @@ export { LedgerItem, LedgerNav } from "./LedgerNav";
 export { Panel } from "./Panel";
 export { SettingSwitch } from "./SettingSwitch";
 export { Sheet, SheetClose } from "./Sheet";
+export { SidePanel } from "./SidePanel";
 export { useShortcut } from "./shortcuts";
 export { showActionToast, showToast, type ToastActionOptions, Toasts } from "./Toasts";
 export { type Surface, ViewSwitch } from "./ViewSwitch";

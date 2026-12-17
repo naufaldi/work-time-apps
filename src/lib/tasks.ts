@@ -1,4 +1,4 @@
-import { minutes } from "./format";
+import { dayParts, localDay, minutes, shiftDay } from "./format";
 import type { Snapshot, TaskView } from "./types";
 
 /** True when the to-do is the subject of the current focus or keep/discard question. */
@@ -34,11 +34,42 @@ export function todoCount(n: number): string {
 /** What Start fresh does, in words that match the count. */
 export function freshNote(n: number): string {
   return n === 1
-    ? "Start fresh archives it. Its focus time stays in History, and you can restore it below."
-    : "Start fresh archives them. Their focus time stays in History, and you can restore them below.";
+    ? "Start fresh archives it. Its focus time stays in History, and you can restore it from Archive."
+    : "Start fresh archives them. Their focus time stays in History, and you can restore them from Archive.";
 }
 
 /** Title length the way the engine counts it: Unicode characters, not UTF-16 units. */
 export function titleLength(title: string): number {
   return [...title].length;
+}
+
+export interface ArchiveDay {
+  day: string;
+  label: string;
+  tasks: TaskView[];
+}
+
+/** Archived to-dos grouped by the local day they were archived, newest day first, each day in
+ * the order given. Labels read "Today", "Yesterday", then "Monday, 14 Dec" (year added when it
+ * isn't this year). */
+export function archiveGroups(archived: TaskView[], now: number): ArchiveDay[] {
+  const today = localDay(now);
+  const groups = new Map<string, TaskView[]>();
+  for (const t of archived) {
+    const day = localDay(t.archivedAt ?? now);
+    const list = groups.get(day);
+    if (list) list.push(t);
+    else groups.set(day, [t]);
+  }
+  return [...groups.entries()]
+    .sort(([a], [b]) => (a < b ? 1 : a > b ? -1 : 0))
+    .map(([day, tasks]) => ({ day, label: archiveDayLabel(day, today), tasks }));
+}
+
+function archiveDayLabel(day: string, today: string): string {
+  if (day === today) return "Today";
+  if (day === shiftDay(today, -1)) return "Yesterday";
+  const p = dayParts(day);
+  const year = day.slice(0, 4) === today.slice(0, 4) ? "" : ` ${p.year}`;
+  return `${p.weekday}, ${p.date} ${p.month.slice(0, 3)}${year}`;
 }
