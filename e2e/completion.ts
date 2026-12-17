@@ -25,7 +25,7 @@ const SEC = 1_000;
 const MIN = 60_000;
 const PORT = 4444;
 const MINI_TITLE = "Work Time · mini";
-let offsetMs = 0;
+let offsetMs = new Date().setHours(10, 0, 0, 0) - Date.now();
 let driver: Subprocess | null = null;
 let s = { id: "", base: "" } as wd.Session;
 let mainHandle = "";
@@ -260,8 +260,11 @@ async function checkTodayStatic(label: string, deadline: number, subject: string
   const sent = await textOf(".today:not([data-hidden]) .sent");
   check(
     `${label}: Today shows 25 min complete and finish time`,
-    summary === `25 min complete · finished ${finish}.` &&
-      sent.includes(`Focus done on ${subject}`),
+    summary === `25 min complete · finished ${finish}` &&
+      sent === summary &&
+      (subject === "untitled focus"
+        ? !card.toLowerCase().includes(subject)
+        : card.includes(subject)),
     `${sent} | ${summary}`,
   );
   check(
@@ -270,8 +273,9 @@ async function checkTodayStatic(label: string, deadline: number, subject: string
     `ghost=${ghost} go=${go}`,
   );
   check(
-    `${label}: Today card names the outside cycle and any badge`,
-    card.includes("Outside the cycle") && card.includes("not counted"),
+    `${label}: extra time stays uncounted and the reminder follows the engine`,
+    card.includes("Extra time isn’t counted") &&
+      card.includes("Break waiting") === (await snap()).badge,
     card,
   );
   check(
@@ -365,7 +369,7 @@ try {
   check(
     "Today card shows break waiting after +5",
     (await textOf('.today:not([data-hidden]) .cycle-card[data-name="outside-cycle"]')).includes(
-      "break waiting",
+      "Break waiting",
     ),
   );
 
@@ -388,8 +392,9 @@ try {
     !!compactToday.ghost &&
       !!compactToday.go &&
       !!compactToday.card &&
-      compactToday.ghost.right <= compactToday.go.x + 0.5 &&
-      compactToday.go.right <= compactToday.card.right &&
+      compactToday.go.right <= compactToday.ghost.x + 0.5 &&
+      compactToday.ghost.right <= compactToday.card.right &&
+      compactToday.go.x >= compactToday.card.x &&
       compactToday.card.w <= compactToday.innerW &&
       compactToday.scrollW <= compactToday.innerW,
     JSON.stringify(compactToday),
@@ -749,6 +754,67 @@ try {
       final.today.focusMs - final.today.partialMs === 125 * MIN &&
       final.today.pomodoros === 5,
     `completed=${completed} gaps=${scalar("SELECT COUNT(*) FROM gaps")} breaks=${scalar("SELECT COUNT(*) FROM breaks")} focusAlerts=${focusAlerts} breakOvers=${breakOvers} credited=${final.today.focusMs - final.today.partialMs}`,
+  );
+  await invoke("finish");
+  await kill();
+  offsetMs = new Date(final.nowMs).setHours(23, 50, 0, 0) - Date.now();
+  await launch();
+  await invoke("start_focus", { args: { taskId: null } });
+  const night = await snap();
+  await wd.type(s, ".qa input", "Morning notes");
+  await advance(11 * MIN);
+  check(
+    "midnight keeps the active focus and quick-add draft",
+    night.phase === "focus" &&
+      (await snap()).deadlineMs === night.deadlineMs &&
+      (await visible('.today [aria-label="Pause focus"]')) &&
+      (await js<boolean>(
+        "return document.activeElement === document.querySelector('.qa input') && document.activeElement.value === 'Morning notes'",
+      )),
+  );
+  await advance(15 * MIN);
+  await waitFor("night focus complete", async () => (await snap()).phase === "focusOver");
+  check(
+    "the finish day, not the start day, decides the prompt",
+    (await textOf(".today .sent")).startsWith("25 min complete") &&
+      (await js<boolean>("return document.activeElement === document.querySelector('.qa input')")),
+  );
+  await kill();
+  offsetMs += 24 * 60 * MIN;
+  await launch();
+  await wd.click(s, ".fresh-card button");
+  await waitFor("archived", async () => (await snap()).tasks.length === 0);
+  await waitFor("Undo expired", async () => !(await visible(".toast-action")));
+  await shot("today-morning");
+  const morning = await snap();
+  check(
+    "a fresh list leads with quick add, one taskless start and yesterday’s receipt",
+    (await textOf(".today .sent")) === "What’s first today?" &&
+      (await textOf(".today")).includes(
+        `Yesterday · 25 min finished at ${finishTime(night.deadlineMs ?? 0)}`,
+      ) &&
+      (await textOf(".today .just button")) === "Start focus without a task" &&
+      !(await textOf(".today")).includes("Start next focus") &&
+      !(await visible(".archived-list")) &&
+      morning.phase === "focusOver" &&
+      morning.today.pomodoros === 0,
+  );
+  await wd.click(s, ".today [data-name='outside-cycle'] [data-phase-target]");
+  await waitFor("manual morning break", async () => (await snap()).phase === "break");
+  const started = await snap();
+  check(
+    "a late break still starts at five minutes with no automatic credit",
+    Math.abs((started.breakDeadlineMs ?? 0) - started.nowMs - 5 * MIN) < 3000 &&
+      started.today.focusMs === 0 &&
+      started.gapEdit !== null,
+  );
+  await wd.click(s, ".row-acts .btn.quiet");
+  await advance(5 * MIN + SEC);
+  check(
+    "Skip keeps the ledger clear and break end offers one start",
+    (await snap()).today.focusMs === 0 &&
+      (await textOf(".today")).includes("Break ended") &&
+      (await textOf(".today .just button")) === "Start focus without a task",
   );
 } catch (e) {
   if (!before) {

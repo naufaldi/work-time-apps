@@ -139,6 +139,16 @@ export function completionLine(s: Pick<Snapshot, "gapStartMs">): string {
     : `25 min complete · finished ${hhmm(s.gapStartMs)}`;
 }
 
+export function pastFocusReceipt(finish: number | null, now: number): string | null {
+  if (finish === null) return null;
+  const day = localDay(finish);
+  const today = localDay(now);
+  if (day >= today) return null;
+  const p = dayParts(day);
+  const date = day === shiftDay(today, -1) ? "Yesterday" : `${p.date} ${p.month} ${p.year}`;
+  return `${date} · 25 min finished at ${hhmm(finish)}`;
+}
+
 /** The big clock on Scene and the mini window: time left, a stopped 25:00 once focus is done or
  * when nothing runs. */
 export function dial(s: Snapshot, l: Live): string {

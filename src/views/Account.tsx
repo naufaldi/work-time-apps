@@ -40,7 +40,7 @@ function chip(a: AuthView, sync: SyncView | null): { text: string; tone: string 
     case "needsSignIn":
       return { text: "Needs sign-in", tone: "warn" };
     case "preview":
-      return { text: "Browser preview", tone: "off" };
+      return { text: "Preview", tone: "off" };
     default:
       return { text: "Sign in", tone: "off" };
   }

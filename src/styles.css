@@ -89,7 +89,7 @@ button:disabled {
 }
 .app {
   position: relative;
-  height: 100vh;
+  height: 100dvh;
   overflow: hidden;
   background: var(--paper);
 }
@@ -106,6 +106,7 @@ button:disabled {
   align-items: center;
   gap: 14px;
   padding: 0 18px;
+  white-space: nowrap;
 }
 .bar .sp {
   flex: 1;
@@ -183,8 +184,12 @@ button:disabled {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--pip);
-  min-width: 5ch;
+  width: 5ch;
   text-align: left;
+}
+.bar .seg [data-name="scene"] {
+  min-width: 126px;
+  justify-content: center;
 }
 .is-scene .seg {
   background: rgba(255, 255, 255, 0.35);
@@ -228,9 +233,17 @@ kbd {
   color: var(--soft);
 }
 .daycount-n {
-  display: none;
-  font-family: "FR", ui-rounded, sans-serif;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-variant-numeric: tabular-nums;
+}
+.daycount-n::before {
+  content: "";
+  background: var(--pip);
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
 }
 .is-scene .daycount {
   color: var(--scene-ink);
@@ -394,8 +407,7 @@ kbd {
   color: #0f2a26;
   box-shadow: none;
 }
-.mtg-more,
-.upnext-empty {
+.mtg-more {
   margin: 4px 0 2px;
   font-size: 13.5px;
   color: var(--faint);
@@ -798,12 +810,6 @@ button.rt:hover {
   text-decoration-thickness: 4px;
   text-underline-offset: 3px;
 }
-.empty {
-  padding: 26px 16px;
-  color: var(--soft);
-  font-size: 15px;
-  border-bottom: 1px solid var(--line);
-}
 .cycle-card {
   display: flex;
   gap: 16px;
@@ -824,14 +830,6 @@ button.rt:hover {
 }
 .cycle-card b {
   color: var(--ink);
-}
-.cycle-card .break-head {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 750;
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
 .cycle-card .acts {
   display: flex;
@@ -1103,6 +1101,7 @@ button.rt:hover {
 
 /* account (UI SDK Popover) */
 [data-slot="popover-trigger"].acct-trigger {
+  min-width: 0;
   height: 34px;
   padding: 0 14px 0 11px;
   border: 0;
@@ -1246,6 +1245,9 @@ button.rt:hover {
   list-style: none;
   z-index: 50;
   pointer-events: none;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  overflow-wrap: anywhere;
 }
 .toasts [data-slot="toast"] {
   pointer-events: auto;
@@ -2006,7 +2008,7 @@ button.rt:hover {
   box-shadow: 0 0 0 1.5px var(--line2);
 }
 /* Narrow windows keep the icon so the account button never clips (min width 760). */
-@media (max-width: 1000px) {
+@media (max-width: 1100px) {
   .mini-open {
     width: 34px;
     padding: 0;
@@ -2015,19 +2017,104 @@ button.rt:hover {
   .mini-open-label {
     display: none;
   }
+}
+@media (max-width: 1000px) {
   /* The fourth segment (Water) and the amount chip must fit beside the account at 760. */
   .bar .seg [data-slot="segmented-control-item"] {
     padding: 0 11px;
+    min-width: 0;
   }
-  .daycount-none {
+  .bar {
+    padding: 0 12px;
+    gap: 10px;
+  }
+  .bar .brand,
+  .bar .seg .mini {
     display: none;
   }
-  /* Many Pomodoros read as one pip and a number, so the header never pushes Sign in out. */
-  .pips i:nth-child(n + 2) {
+  .daycount-n span,
+  .bar .seg [data-name="today"] span {
     display: none;
   }
-  .daycount-n {
-    display: inline;
+}
+@media (max-width: 720px) {
+  .bar {
+    height: 112px;
+    display: grid;
+    grid-template-columns: 1fr max-content minmax(0, max-content);
+    align-content: center;
+    gap: 8px;
+  }
+  .bar .seg {
+    grid-column: 1 / -1;
+  }
+  .bar .seg [data-slot="segmented-control-item"] {
+    flex: 1;
+    justify-content: center;
+    padding: 0;
+    height: 44px;
+  }
+  .bar .sp {
+    display: none;
+  }
+  .bar .daycount {
+    margin-right: auto;
+    gap: 4px;
+  }
+  .bar .water-split,
+  .bar .acct-trigger {
+    height: 44px;
+  }
+  .bar .water-open {
+    width: 44px;
+  }
+  .bar .water-log-one {
+    padding-inline: 6px;
+    gap: 4px;
+  }
+  .bar .acct-trigger {
+    max-width: 36vw;
+    padding: 0 9px;
+    gap: 5px;
+  }
+  .bar .water-count {
+    max-width: 20vw;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .app .water-nudge {
+    top: 120px;
+  }
+  .app :is(.history, .water-view) {
+    top: 56px;
+  }
+  .app .scene .center {
+    top: 112px;
+  }
+  .preview-bar {
+    right: 8px;
+    bottom: 8px;
+    padding: 6px 6px 6px 12px;
+  }
+  .preview-bar > span span {
+    display: none;
+  }
+  .preview-bar button {
+    height: 44px;
+  }
+}
+@media (max-width: 360px) {
+  .bar .acct-dot {
+    display: none;
+  }
+}
+@media (pointer: coarse) {
+  .bar :is(.acct-trigger, .water-split, .mini-open, [data-slot="segmented-control-item"]),
+  .preview-bar button {
+    min-height: 44px;
+  }
+  .bar :is(.water-open, .mini-open) {
+    min-width: 44px;
   }
 }
 .is-scene .mini-open {
