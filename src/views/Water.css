@@ -393,7 +393,7 @@
   padding: 0;
   list-style: none;
 }
-.water-drinks li {
+.water-drinks .water-log-line {
   display: grid;
   grid-template-columns: 56px minmax(0, 1fr) auto auto;
   gap: 12px;
@@ -402,8 +402,8 @@
   padding: 4px 4px 4px 6px;
   border-bottom: 1px solid var(--line);
 }
-.water-drinks li:last-child {
-  border-bottom: 0;
+.water-drinks [data-last] .water-log-line {
+  border-bottom-color: transparent;
 }
 .water-drinks .t {
   font-family: "FR", ui-rounded, sans-serif;
