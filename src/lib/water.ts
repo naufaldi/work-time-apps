@@ -101,6 +101,11 @@ function clock(ms: number): string {
 /** The time of a drink, local "HH:MM". */
 export const drinkTime = clock;
 
+export function drinkLabel(name: string | null, ml: number | null): string {
+  if (name) return name;
+  return ml === null ? "Drink" : formatMl(ml);
+}
+
 /** When the next reminder comes, as Rhythm says it. */
 export function nextReminderText(w: WaterView, nowMs: number): string {
   const mode = reminderMode(w);
