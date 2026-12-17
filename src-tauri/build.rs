@@ -47,6 +47,11 @@ const COMMANDS: &[&str] = &[
     "mini_set_on_top",
     "export_data",
     "account_delete",
+    "notifications_state",
+    "notifications_set",
+    "notifications_request",
+    "notifications_open_settings",
+    "notifications_test",
 ];
 
 fn main() {

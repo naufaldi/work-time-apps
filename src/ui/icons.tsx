@@ -75,6 +75,21 @@ export function TickIcon() {
   );
 }
 
+export function BellIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+      <path
+        d="M4 11.25V7.5a4 4 0 0 1 8 0v3.75l1.25 1.25H2.75zM6.5 13.75a1.6 1.6 0 0 0 3 0"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
 export function MiniIcon() {
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">

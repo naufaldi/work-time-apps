@@ -560,21 +560,25 @@ fn open_timed_nudge(conn: &Connection) -> CmdResult<Option<WaterNudge>> {
 /// The 1 Hz scheduler's timed-reminder input: when timed reminders are on and the cadence has
 /// elapsed since the last nudge or drink (or since timed was turned on/changed), records one
 /// timed card if no card is already open. Missed intervals never queue or stack. Returns
-/// whether a nudge was recorded. Never touches the timer phase.
-pub fn tick_timed(conn: &mut Connection, current_break: Option<&str>, now: i64) -> CmdResult<bool> {
+/// the id of the card it recorded, if any. Never touches the timer phase.
+pub fn tick_timed(
+    conn: &mut Connection,
+    current_break: Option<&str>,
+    now: i64,
+) -> CmdResult<Option<String>> {
     let s = settings(conn)?;
     let Some(min) = s.timed_min else {
-        return Ok(false);
+        return Ok(None);
     };
     if !in_hours(hours(conn)?, now) {
-        return Ok(false);
+        return Ok(None);
     }
     if open_timed_nudge(conn)?.is_some() {
-        return Ok(false);
+        return Ok(None);
     }
     if let Some(b) = current_break {
         if open_break_nudge(conn, b)?.is_some() {
-            return Ok(false);
+            return Ok(None);
         }
     }
     let since = meta(conn, "water_timed_since")?.and_then(|v| v.parse::<i64>().ok());
@@ -583,18 +587,19 @@ pub fn tick_timed(conn: &mut Connection, current_break: Option<&str>, now: i64) 
         (a, b) => a.or(b),
     };
     let Some(anchor) = anchor else {
-        return Ok(false);
+        return Ok(None);
     };
     if now - anchor < min * 60_000 {
-        return Ok(false);
+        return Ok(None);
     }
+    let id = Uuid::now_v7().to_string();
     let tx = conn.transaction()?;
     tx.execute(
         "INSERT INTO water (id, at, kind, break_id) VALUES (?1, ?2, 'nudge', NULL)",
-        params![Uuid::now_v7().to_string(), now],
+        params![id, now],
     )?;
     tx.commit()?;
-    Ok(true)
+    Ok(Some(id))
 }
 
 /// The amount and label a drink is logged with: an explicit amount, a named serving, or the

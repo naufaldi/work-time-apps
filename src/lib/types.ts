@@ -130,6 +130,19 @@ export interface MiniView {
   alwaysOnTop: boolean;
 }
 
+/** What the operating system says about Work Time's notifications. */
+export type OsPermission = "granted" | "denied" | "notDetermined" | "unknown";
+
+/** The per-computer notification switch and the OS state behind it. */
+export interface NotifyView {
+  enabled: boolean;
+  platform: "macos" | "windows" | "other" | "preview";
+  permission: OsPermission;
+  canRequest: boolean;
+  canOpenSettings: boolean;
+  detail: string | null;
+}
+
 export interface HistoryDay {
   day: string;
   focusMs: number;

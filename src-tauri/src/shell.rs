@@ -5,7 +5,6 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
-use tauri_plugin_notification::NotificationExt;
 
 use crate::engine::Engine;
 use crate::model::{Alert, CmdResult, CommandError, Snapshot};
@@ -86,35 +85,22 @@ where
     Ok(snap)
 }
 
+/// Sends the claimed alerts (or none while notifications are off) and records each result.
 fn deliver(app: &AppHandle, alerts: &[Alert]) {
-    for alert in alerts {
-        let message = crate::notify::alert_message(alert);
-        let ok = if message.silent {
-            match crate::notify::show_silent_reminder(app, message.title, &message.body) {
-                Some(result) => result.is_ok(),
-                None => app
-                    .notification()
-                    .builder()
-                    .title(message.title)
-                    .body(message.body)
-                    .silent()
-                    .show()
-                    .is_ok(),
-            }
-        } else {
-            app.notification()
-                .builder()
-                .title(message.title)
-                .body(message.body)
-                .show()
-                .is_ok()
-        };
-        let result = if ok { "sent" } else { "failed" };
-        let state = app.state::<AppState>();
-        if let Ok(engine) = state.engine.lock() {
-            let _ = engine.record_alert_result(alert.key(), result);
-        };
+    if alerts.is_empty() {
+        return;
     }
+    let enabled = app
+        .try_state::<crate::notify::NotifyPrefs>()
+        .map(|p| p.enabled())
+        .unwrap_or(true);
+    let results = crate::notify::dispatch(alerts, enabled, &crate::notify::NativeNotifier(app));
+    let state = app.state::<AppState>();
+    if let Ok(engine) = state.engine.lock() {
+        for (key, result) in results {
+            let _ = engine.record_alert_result(&key, result);
+        }
+    };
 }
 
 fn publish(app: &AppHandle, snap: &Snapshot) {
@@ -315,6 +301,7 @@ pub fn run() {
             let base = data_dir(&handle);
             std::fs::create_dir_all(&base)?;
             app.manage(crate::mini::MiniPrefs::load(&base));
+            app.manage(crate::notify::NotifyPrefs::load(&base));
             let store = Box::new(crate::auth::KeyringStore {
                 service: handle.config().identifier.clone(),
             });

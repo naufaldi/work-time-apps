@@ -241,9 +241,93 @@ pub fn get_snapshot(app: AppHandle) -> CmdResult<Snapshot> {
 
 #[tauri::command]
 pub fn start_focus(app: AppHandle, args: StartFocusArgs) -> CmdResult<Snapshot> {
-    apply(&app, |e, now| {
+    let snap = apply(&app, |e, now| {
         e.start_focus_in(now, args.task_id, args.category)
-    })
+    })?;
+    ask_os_once(&app);
+    Ok(snap)
+}
+
+/// TRD: the app asks for notification access on the first focus start. Only macOS has a
+/// prompt; it shows once, while access is still undecided and notifications are on.
+fn ask_os_once(app: &AppHandle) {
+    if crate::notify::PLATFORM != "macos" || !notifications_on(app) {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        if crate::notify::os_permission(&app).0 == crate::notify::OsPermission::NotDetermined {
+            crate::notify::request_permission(&app);
+        }
+    });
+}
+
+fn notifications_on(app: &AppHandle) -> bool {
+    app.try_state::<crate::notify::NotifyPrefs>()
+        .map(|p| p.enabled())
+        .unwrap_or(true)
+}
+
+fn notify_view(app: &AppHandle, ask: bool) -> crate::notify::NotifyView {
+    let (permission, detail) = if ask {
+        crate::notify::request_permission(app)
+    } else {
+        crate::notify::os_permission(app)
+    };
+    crate::notify::view(notifications_on(app), permission, detail)
+}
+
+/// The switch and what the operating system allows. Async: reading macOS state waits on it.
+#[tauri::command]
+pub async fn notifications_state(app: AppHandle) -> crate::notify::NotifyView {
+    notify_view(&app, false)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NotificationsSetArgs {
+    pub enabled: bool,
+}
+
+/// Turning notifications on is the person asking for them, so macOS shows its prompt then if
+/// it hasn't asked yet. Turning them off only saves the switch.
+#[tauri::command]
+pub async fn notifications_set(
+    app: AppHandle,
+    args: NotificationsSetArgs,
+) -> CmdResult<crate::notify::NotifyView> {
+    let prefs = app
+        .try_state::<crate::notify::NotifyPrefs>()
+        .ok_or_else(|| {
+            crate::model::CommandError::Storage("notification settings are unavailable".into())
+        })?;
+    prefs.set_enabled(args.enabled)?;
+    Ok(notify_view(&app, args.enabled))
+}
+
+/// "Allow in macOS": shows the system prompt where one exists, then reports the new state.
+#[tauri::command]
+pub async fn notifications_request(app: AppHandle) -> crate::notify::NotifyView {
+    notify_view(&app, true)
+}
+
+#[tauri::command]
+pub fn notifications_open_settings(app: AppHandle) -> CmdResult<()> {
+    crate::notify::open_settings(&app)
+}
+
+/// Sends one test notification through the same path real alerts use.
+#[tauri::command]
+pub async fn notifications_test(app: AppHandle) -> CmdResult<()> {
+    use crate::notify::Notifier;
+    if !notifications_on(&app) {
+        return Err(crate::model::CommandError::NotAllowed(
+            "Turn notifications on first.".into(),
+        ));
+    }
+    crate::notify::NativeNotifier(&app)
+        .show(&crate::notify::test_message())
+        .map_err(|e| crate::model::CommandError::NotAllowed(format!("The test didn't send: {e}")))
 }
 
 #[tauri::command]
@@ -616,6 +700,11 @@ pub fn register(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wr
         mini_set_on_top,
         export_data,
         account_delete,
+        notifications_state,
+        notifications_set,
+        notifications_request,
+        notifications_open_settings,
+        notifications_test,
         e2e_advance_clock
     ]);
     #[cfg(not(feature = "e2e-clock"))]
@@ -667,7 +756,12 @@ pub fn register(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wr
         mini_state,
         mini_set_on_top,
         export_data,
-        account_delete
+        account_delete,
+        notifications_state,
+        notifications_set,
+        notifications_request,
+        notifications_open_settings,
+        notifications_test
     ]);
     builder
 }

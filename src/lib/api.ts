@@ -11,6 +11,7 @@ import type {
   HistoryWeek,
   MiniAction,
   MiniView,
+  NotifyView,
   SavedExport,
   Scenery,
   Serving,
@@ -35,6 +36,17 @@ const PREVIEW_CALENDAR: CalendarView = {
   message: "Calendar isn't available in the browser preview.",
 };
 const previewCalendar = () => Promise.resolve(PREVIEW_CALENDAR);
+
+/** The browser preview has no OS to notify through, so it says so instead of pretending. */
+const PREVIEW_NOTIFY: NotifyView = {
+  enabled: false,
+  platform: "preview",
+  permission: "unknown",
+  canRequest: false,
+  canOpenSettings: false,
+  detail: null,
+};
+const previewNotify = () => Promise.resolve(PREVIEW_NOTIFY);
 const SYNC_EVENT = "sync://state";
 
 /** True in the UI-only browser preview, where the Rust engine runs behind an HTTP bridge. */
@@ -137,6 +149,12 @@ export const api = {
   miniState: () => call<MiniView>("mini_state"),
   miniSetOnTop: (alwaysOnTop: boolean) =>
     call<MiniView>("mini_set_on_top", { args: { alwaysOnTop } }),
+  notifyState: () => (isPreview ? previewNotify() : call<NotifyView>("notifications_state")),
+  notifySet: (enabled: boolean) =>
+    isPreview ? previewNotify() : call<NotifyView>("notifications_set", { args: { enabled } }),
+  notifyRequest: () => (isPreview ? previewNotify() : call<NotifyView>("notifications_request")),
+  notifyOpenSettings: () => call<void>("notifications_open_settings"),
+  notifyTest: () => call<void>("notifications_test"),
 };
 
 /** Subscribes to Rust events; returns a cleanup that unlistens once the listener is ready.

@@ -46,6 +46,11 @@ permissions = [
   "allow-mini-open",
   "allow-export-data",
   "allow-account-delete",
+  "allow-notifications-state",
+  "allow-notifications-set",
+  "allow-notifications-request",
+  "allow-notifications-open-settings",
+  "allow-notifications-test",
 ]
 
 [[set]]

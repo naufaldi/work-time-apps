@@ -353,12 +353,13 @@ try {
       scalar("SELECT COUNT(*) FROM gaps WHERE session_id = ? AND end IS NULL", session1) === 1,
   );
   check(
-    "one focus-done and one reminder row for the session",
+    "one focus-start, one focus-done and one reminder row for the session",
     scalar(
-      "SELECT COUNT(*) FROM notifications WHERE key IN (?, ?)",
+      "SELECT COUNT(*) FROM notifications WHERE key IN (?, ?, ?)",
+      `focus-start:${session1}`,
       `focus-done:${session1}`,
       `remind:${session1}`,
-    ) === 2 && scalar("SELECT COUNT(*) FROM notifications") === 2,
+    ) === 3 && scalar("SELECT COUNT(*) FROM notifications") === 3,
     `notifications=${scalar("SELECT COUNT(*) FROM notifications")}`,
   );
   check("no break started by itself", scalar("SELECT COUNT(*) FROM breaks") === 0);
