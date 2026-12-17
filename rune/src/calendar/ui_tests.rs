@@ -625,3 +625,83 @@ fn a_browser_that_cannot_open_ends_the_connect_and_a_late_answer_keeps_nothing()
     assert_eq!(status(&rt), "notConnected");
     assert!(w.store.load(&store::token_key(&w.ana)).unwrap().is_none());
 }
+
+#[test]
+fn a_refresh_that_started_signed_out_never_cancels_the_next_accounts_connect() {
+    let f = fake();
+    let gate = Arc::new(std::sync::Barrier::new(2));
+    let g = gate.clone();
+    let live = Calendar::new(
+        Ok(config(&f)),
+        Box::new(Shared::default()),
+        Arc::new(move || {
+            if std::thread::current().name() == Some("gated-refresh") {
+                g.wait();
+            }
+            at(9, 0)
+        }),
+    );
+    let (_d, ana) = profile("acct-user_ana-x");
+    let worker = {
+        let live = live.clone();
+        std::thread::Builder::new()
+            .name("gated-refresh".into())
+            .spawn(move || live.refresh(true))
+            .unwrap()
+    };
+    std::thread::sleep(Duration::from_millis(100));
+    let (done_tx, done) = std::sync::mpsc::channel();
+    let user = {
+        let live = live.clone();
+        std::thread::spawn(move || {
+            live.set_profile(Some(ana));
+            let c = live.begin_connect().unwrap().expect("a connect starts");
+            let _ = done_tx.send(());
+            c
+        })
+    };
+    let _ = done.recv_timeout(Duration::from_millis(300));
+    gate.wait();
+    worker.join().unwrap();
+    let _connecting = user.join().unwrap();
+    let v = live.view();
+    assert_eq!(
+        v.status, "pending",
+        "the connect is still waiting for the browser"
+    );
+    assert!(v.message.is_none());
+}
+
+#[test]
+fn the_window_knows_when_the_list_next_changes_without_new_data() {
+    let w = world();
+    standup_and_review(&w);
+    let mut rt = window(&w);
+    assert_eq!(
+        super::next_change(&rt.state.cal, at(9, 0)),
+        None,
+        "nothing shown, nothing to redraw"
+    );
+    rt.state.cal.set_profile(Some(w.ana.clone()));
+    settle(&mut rt);
+    connect_through_panel(&mut rt, &w);
+    assert_eq!(
+        super::next_change(&rt.state.cal, at(9, 0)),
+        Some(at(10, 0)),
+        "Standup starts"
+    );
+    assert_eq!(
+        super::next_change(&rt.state.cal, at(10, 5)),
+        Some(at(10, 15)),
+        "Standup ends"
+    );
+    assert_eq!(
+        super::next_change(&rt.state.cal, at(14, 10)),
+        Some(at(14, 30))
+    );
+    assert_eq!(
+        super::next_change(&rt.state.cal, at(14, 40)),
+        None,
+        "everything has ended"
+    );
+}

@@ -123,26 +123,27 @@ impl Calendar {
     /// invalidates every connect and fetch started for the previous profile.
     pub fn set_profile(&self, profile: Option<PathBuf>) {
         {
-            let mut p = self
-                .0
-                .profile
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
+            let mut p = self.profile_lock();
             if *p == profile {
                 return;
             }
             *p = profile;
+            let _ = self.0.service.view(p.as_deref(), self.now());
         }
-        let _ = self.view();
         self.publish();
     }
 
-    pub fn profile(&self) -> Option<PathBuf> {
+    /// Held while the service is told which profile is active, so a worker that read the
+    /// profile can never act on it after another account signed in.
+    fn profile_lock(&self) -> std::sync::MutexGuard<'_, Option<PathBuf>> {
         self.0
             .profile
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+    }
+
+    pub fn profile(&self) -> Option<PathBuf> {
+        self.profile_lock().clone()
     }
 
     /// Grows with every change the window should draw.
@@ -152,7 +153,8 @@ impl Calendar {
 
     /// What the window may show for the active profile. Never carries a token.
     pub fn view(&self) -> CalendarView {
-        self.0.service.view(self.profile().as_deref(), self.now())
+        let p = self.profile_lock();
+        self.0.service.view(p.as_deref(), self.now())
     }
 
     fn publish(&self) {
@@ -171,12 +173,16 @@ impl Calendar {
     /// Starts a connect and opens its loopback listener. `Ok(None)` when one is already
     /// waiting for the browser.
     pub fn begin_connect(&self) -> Result<Option<Connecting>, CalendarError> {
-        let Some(profile) = self.profile() else {
-            return Err(CalendarError::SignedOut);
-        };
         let svc = &self.0.service;
-        let Some(generation) = svc.begin_connect(Some(&profile))? else {
-            return Ok(None);
+        let (profile, generation) = {
+            let p = self.profile_lock();
+            let Some(profile) = p.clone() else {
+                return Err(CalendarError::SignedOut);
+            };
+            let Some(generation) = svc.begin_connect(Some(&profile))? else {
+                return Ok(None);
+            };
+            (profile, generation)
         };
         let config = svc.config()?;
         let pending = match google::begin(&config, None) {
@@ -242,10 +248,13 @@ impl Calendar {
 
     /// Stops all reads and forgets the meetings. Sign-in, sync and the timer are untouched.
     pub fn disconnect(&self) -> Result<(), CalendarError> {
-        let Some(profile) = self.profile() else {
-            return Ok(());
+        let result = {
+            let p = self.profile_lock();
+            let Some(profile) = p.as_deref() else {
+                return Ok(());
+            };
+            self.0.service.disconnect(profile)
         };
-        let result = self.0.service.disconnect(&profile);
         self.publish();
         result
     }
@@ -254,8 +263,11 @@ impl Calendar {
     /// the network, so call it off the window thread.
     pub fn refresh(&self, on_focus: bool) {
         let svc = &self.0.service;
-        let profile = self.profile();
-        let Some(ticket) = svc.begin_fetch(profile.as_deref(), self.now(), on_focus) else {
+        let ticket = {
+            let p = self.profile_lock();
+            svc.begin_fetch(p.as_deref(), self.now(), on_focus)
+        };
+        let Some(ticket) = ticket else {
             return;
         };
         let Ok(config) = svc.config() else {

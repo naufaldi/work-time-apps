@@ -68,6 +68,15 @@ pub fn meeting_tag(m: &Meeting, now: i64) -> Option<Tag> {
     }
 }
 
+/// The first instant of the next local day after `now`.
+pub fn next_local_midnight(now: i64) -> Option<i64> {
+    let day = local(now)?.date_naive() + chrono::Days::new(1);
+    match Local.from_local_datetime(&day.and_time(chrono::NaiveTime::MIN)) {
+        LocalResult::Single(t) | LocalResult::Ambiguous(t, _) => Some(t.timestamp_millis()),
+        LocalResult::None => None,
+    }
+}
+
 /// Meetings still worth showing at `now` (the list can outlive a meeting between refreshes).
 pub fn upcoming(view: &CalendarView, now: i64) -> Vec<&Meeting> {
     view.meetings.iter().filter(|m| m.end_ms > now).collect()

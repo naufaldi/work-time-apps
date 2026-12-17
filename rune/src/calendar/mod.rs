@@ -130,6 +130,24 @@ pub fn sync(state: &mut CalendarState) -> bool {
     changed
 }
 
+/// The next instant Calendar draws differently with no new data: a meeting starts (its "now"
+/// tag and Scene's hint move on) or ends (it drops off the list), or the local day turns (a
+/// "Tomorrow" tag goes). The root's `poll` redraws once the clock reaches it, also while the
+/// timer is idle and clock-only snapshots draw nothing.
+pub fn next_change(state: &CalendarState, now: i64) -> Option<i64> {
+    let view = state.view.as_ref().filter(|v| v.status == "connected")?;
+    let meetings = copy::upcoming(view, now);
+    if meetings.is_empty() {
+        return None;
+    }
+    meetings
+        .iter()
+        .flat_map(|m| [m.start_ms, m.end_ms])
+        .filter(|&t| t > now)
+        .chain(copy::next_local_midnight(now))
+        .min()
+}
+
 /// The window came to the front (`on_window_focus` on the root element): a fetch, at most
 /// every 30 s, off the window thread.
 pub fn on_window_focus<S: Host>(s: &mut S, focused: bool) {

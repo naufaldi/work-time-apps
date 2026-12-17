@@ -312,15 +312,14 @@ impl CalendarService {
     }
 
     /// App sign-out, before the sign-out is recorded: removes a profile's Calendar token and
-    /// cache and invalidates any connect or fetch for it. A deletion failure is returned so the
-    /// sign-out can stop with nothing changed. Returns the token to revoke at Google and the
+    /// cache and, once the token is gone, invalidates any connect or fetch for it. A deletion
+    /// failure is returned so the sign-out can stop with nothing changed. Returns the token to revoke at Google and the
     /// sign-out sequence a later warning must match.
     pub fn forget(&self, profile: &Path) -> Result<Option<(Tokens, u64)>, CalendarError> {
         let _t = self
             .transition
             .lock()
             .map_err(|_| CalendarError::Storage("calendar unavailable".into()))?;
-        self.bump();
         let key = store::token_key(profile);
         let tokens = self
             .store
@@ -329,6 +328,7 @@ impl CalendarService {
         self.store
             .delete(&key)
             .map_err(|e| CalendarError::Storage(e.to_string()))?;
+        self.bump();
         store::clear(profile).map_err(CalendarError::Storage)?;
         let mut i = self
             .inner
@@ -356,7 +356,9 @@ impl CalendarService {
         true
     }
 
-    /// Claims a fetch when one is due: every 5 minutes, or on focus at most every 30 s.
+    /// Claims a fetch when one is due: every 5 minutes, or on focus at most every 30 s. Waits
+    /// for any connect, disconnect or sign-out that is changing the stored grant, so no read is
+    /// admitted with a grant that is being removed.
     pub fn begin_fetch(
         &self,
         profile: Option<&Path>,
@@ -364,6 +366,7 @@ impl CalendarService {
         on_focus: bool,
     ) -> Option<FetchTicket> {
         self.config.as_ref().ok()?;
+        let _t = self.transition.lock().ok()?;
         let mut i = self.inner.lock().ok()?;
         self.follow(&mut i, profile);
         let profile = profile?;
@@ -439,7 +442,8 @@ impl CalendarService {
     }
 
     /// Applies a fetch result only if its generation and profile are still current and the
-    /// grant is still stored. Returns whether anything was written.
+    /// grant is still stored. Any finished fetch frees its profile for the next one. Returns
+    /// whether anything was written.
     pub fn complete_fetch(&self, ticket: FetchTicket, outcome: FetchOutcome, now_ms: i64) -> bool {
         let Ok(_t) = self.transition.lock() else {
             return false;
@@ -447,11 +451,11 @@ impl CalendarService {
         let Ok(mut i) = self.inner.lock() else {
             return false;
         };
-        let current = self.is_current(ticket.generation)
-            && i.profile.as_deref() == Some(ticket.profile.as_path());
-        if current {
+        let same_profile = i.profile.as_deref() == Some(ticket.profile.as_path());
+        if same_profile {
             i.fetching = false;
         }
+        let current = same_profile && self.is_current(ticket.generation);
         let key = store::token_key(&ticket.profile);
         if !current || !matches!(self.store.load(&key), Ok(Some(_))) {
             return false;

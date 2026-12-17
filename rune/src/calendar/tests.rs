@@ -1022,3 +1022,90 @@ fn a_failed_calendar_deletion_stops_the_sign_out() {
     connect(&svc, &cfg, &a).unwrap();
     assert!(matches!(svc.forget(&a), Err(CalendarError::Storage(_))));
 }
+
+/// A credential store whose delete waits until the test lets it finish, so a fetch can try to
+/// start in the middle of a disconnect (NAU-426 verifier finding).
+struct SlowDelete {
+    inner: MemoryStore,
+    entered: std::sync::mpsc::SyncSender<()>,
+    release: Mutex<std::sync::mpsc::Receiver<()>>,
+}
+impl TokenStore for SlowDelete {
+    fn save(&self, k: &str, t: &Tokens) -> Result<(), String> {
+        self.inner.save(k, t)
+    }
+    fn load(&self, k: &str) -> Result<Option<Tokens>, String> {
+        self.inner.load(k)
+    }
+    fn delete(&self, k: &str) -> Result<(), String> {
+        let _ = self.entered.send(());
+        let _ = self.release.lock().unwrap().recv();
+        self.inner.delete(k)
+    }
+}
+
+#[test]
+fn no_read_can_start_while_disconnect_is_removing_the_grant() {
+    let f = fake();
+    let cfg = config(&f);
+    let (entered_tx, entered) = std::sync::mpsc::sync_channel(1);
+    let (release, release_rx) = std::sync::mpsc::channel();
+    let svc = Arc::new(CalendarService::new(
+        Ok(cfg.clone()),
+        Box::new(SlowDelete {
+            inner: MemoryStore::default(),
+            entered: entered_tx,
+            release: Mutex::new(release_rx),
+        }),
+    ));
+    let (_d, p) = profile("acct-user_ana-x");
+    connect(&svc, &cfg, &p).unwrap();
+    let (s, q) = (svc.clone(), p.clone());
+    let disconnecting = std::thread::spawn(move || s.disconnect(&q));
+    entered.recv_timeout(Duration::from_secs(5)).unwrap();
+    let (s, q) = (svc.clone(), p.clone());
+    let fetching = std::thread::spawn(move || s.begin_fetch(Some(&q), now(), true));
+    std::thread::sleep(Duration::from_millis(200));
+    release.send(()).unwrap();
+    disconnecting.join().unwrap().unwrap();
+    let ticket = fetching.join().unwrap();
+    assert_eq!(svc.view(Some(&p), now()).status, "notConnected");
+    assert!(
+        ticket.is_none_or(|t| !svc.is_current(t.generation)),
+        "a read admitted during disconnect may still call Google"
+    );
+}
+
+#[test]
+fn a_failed_sign_out_leaves_the_list_refreshing() {
+    let f = fake();
+    let cfg = config(&f);
+    let svc = CalendarService::new(
+        Ok(cfg.clone()),
+        Box::new(FailingDelete(MemoryStore::default())),
+    );
+    let (_d, a) = profile("acct-user_ana-x");
+    connect(&svc, &cfg, &a).unwrap();
+    let t = now();
+    f.g.lock().unwrap().events = vec![event(
+        "m",
+        "Standup",
+        t + H,
+        t + 2 * H,
+        serde_json::json!({}),
+    )];
+    let ticket = svc.begin_fetch(Some(&a), t, true).expect("a fetch is due");
+    assert!(matches!(svc.forget(&a), Err(CalendarError::Storage(_))));
+    let outcome =
+        CalendarService::run_fetch(&cfg, &ticket, t, &|| svc.is_current(ticket.generation));
+    svc.complete_fetch(ticket, outcome, t);
+    let v = svc.view(Some(&a), t);
+    assert_eq!(
+        v.status, "connected",
+        "the sign-out stopped with nothing changed"
+    );
+    assert!(
+        svc.begin_fetch(Some(&a), t + H, false).is_some(),
+        "the account still signed in keeps refreshing"
+    );
+}
