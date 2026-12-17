@@ -795,7 +795,7 @@ try {
       ) &&
       (await textOf(".today .just button")) === "Start focus without a task" &&
       !(await textOf(".today")).includes("Start next focus") &&
-      !(await visible(".archived-list")) &&
+      !(await visible(".archive-row")) &&
       morning.phase === "focusOver" &&
       morning.today.pomodoros === 0,
   );

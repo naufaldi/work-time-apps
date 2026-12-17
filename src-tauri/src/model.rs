@@ -109,6 +109,8 @@ pub struct TaskView {
     pub pomodoros: i64,
     pub focus_ms: i64,
     pub partial_ms: i64,
+    /// When Start fresh archived it; None while it is in Today.
+    pub archived_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]

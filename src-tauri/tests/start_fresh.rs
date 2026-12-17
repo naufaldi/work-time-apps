@@ -254,6 +254,49 @@ fn archived_to_dos_keep_their_effort_and_history() {
 }
 
 #[test]
+fn each_archived_to_do_says_when_it_was_archived_so_the_archive_can_group_by_day() {
+    let mut e = Engine::open_in_memory(at(14, 9, 0)).unwrap();
+    let monday = e.task_create(at(14, 9, 0), "Monday's draft", None).unwrap();
+    let tuesday = e
+        .task_create(at(15, 9, 0), "Tuesday's notes", None)
+        .unwrap();
+    let today = e.task_create(at(17, 8, 0), "Today's plan", None).unwrap();
+    e.tasks_archive(at(16, 9, 0), std::slice::from_ref(&monday))
+        .unwrap();
+    e.tasks_archive(at(17, 8, 30), std::slice::from_ref(&tuesday))
+        .unwrap();
+
+    let snap = e.snapshot(at(17, 8, 31)).unwrap();
+    let when: Vec<(&str, Option<i64>)> = snap
+        .archived
+        .iter()
+        .map(|t| (t.id.as_str(), t.archived_at))
+        .collect();
+    assert_eq!(
+        when,
+        vec![
+            (tuesday.as_str(), Some(at(17, 8, 30))),
+            (monday.as_str(), Some(at(16, 9, 0))),
+        ],
+        "newest archive first, each with its own archive time"
+    );
+    let listed: Vec<(&str, Option<i64>)> = snap
+        .tasks
+        .iter()
+        .map(|t| (t.id.as_str(), t.archived_at))
+        .collect();
+    assert_eq!(listed, vec![(today.as_str(), None)]);
+
+    e.tasks_restore(std::slice::from_ref(&monday)).unwrap();
+    let back = e.snapshot(at(17, 8, 32)).unwrap();
+    let restored = back.tasks.iter().find(|t| t.id == monday).unwrap();
+    assert_eq!(
+        restored.archived_at, None,
+        "restored to-dos are no longer dated as archived"
+    );
+}
+
+#[test]
 fn archive_survives_a_restart_and_restore_brings_to_dos_back_with_their_effort() {
     let db = temp_db("restart");
     let mut e = Engine::open(&db, at(15, 9, 0)).unwrap();

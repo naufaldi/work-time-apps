@@ -1052,7 +1052,8 @@ impl Engine {
                   WHERE g.task_id = t.id AND s.outcome != 'running')
                  + (SELECT COALESCE(SUM(c.extra_min), 0) * 60000 FROM credit c WHERE c.task_id = t.id),
                (SELECT COALESCE(SUM(g.end - g.start), 0) FROM segments g JOIN sessions s ON s.id = g.session_id
-                  WHERE g.task_id = t.id AND s.outcome = 'partial')
+                  WHERE g.task_id = t.id AND s.outcome = 'partial'),
+               t.archived_at
              FROM tasks t WHERE t.deleted = 0 AND {filter}
              ORDER BY {order}"
         ))?;
@@ -1066,6 +1067,7 @@ impl Engine {
                 pomodoros: r.get(5)?,
                 focus_ms: r.get(6)?,
                 partial_ms: r.get(7)?,
+                archived_at: r.get(8)?,
             })
         })?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)

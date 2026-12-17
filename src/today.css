@@ -142,7 +142,7 @@
   text-underline-offset: 3px;
 }
 
-.today :is(.receipt button, .just button, .cal-trigger, .archived-head) {
+.today :is(.receipt button, .just button, .cal-trigger, .archive-link) {
   min-height: 44px;
 }
 

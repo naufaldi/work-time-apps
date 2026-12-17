@@ -9,6 +9,7 @@ use std::sync::Mutex;
 use rusqlite::Connection;
 use work_time_lib::auth::{self, AuthConfig, AuthError, Tokens};
 use work_time_lib::engine::Engine;
+use work_time_lib::model::TaskView;
 use work_time_lib::sync::store::{self, StoreError, StoreResult};
 use work_time_lib::sync::{run_cycle, CycleError, CycleReport, Host, HttpTransport, SyncConfig};
 
@@ -1282,8 +1283,11 @@ fn archiving_on_one_computer_hides_the_to_do_on_the_other_and_a_later_restore_wi
     );
     assert_eq!(
         on_win.archived,
-        vec![effort.clone()],
-        "kept effort on the other computer"
+        vec![TaskView {
+            archived_at: Some(T0 + MIN),
+            ..effort.clone()
+        }],
+        "kept effort and the archive time on the other computer"
     );
 
     std::thread::sleep(std::time::Duration::from_millis(20));
