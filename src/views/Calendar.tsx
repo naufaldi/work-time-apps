@@ -81,10 +81,13 @@ function CalendarPanel({ view, run }: Omit<UpNextProps, "now">) {
       triggerLabel={
         view.status === "notConnected" ? "Connect Google Calendar" : "Google Calendar settings"
       }
-      trigger={view.status === "notConnected" || view.status === "pending" ? "Connect" : "Calendar"}
+      trigger={view.status === "notConnected" ? "Connect Calendar" : "Calendar"}
       title="Google Calendar"
       description="Read-only, and separate from your Work Time sign-in. Google asks you which account to use."
     >
+      {view.status === "unavailable" && view.message ? null : (
+        <p className="panel-note">{stripStatus(view)}</p>
+      )}
       {view.message && view.status !== "pending" ? (
         <p className={view.status === "unavailable" ? "panel-warn" : "panel-msg"} role="status">
           {view.message}
@@ -104,41 +107,45 @@ export function UpNext({ view, now, run }: UpNextProps) {
     view.status === "notConnected" || view.status === "connected" || view.status === "signedOut"
       ? view.message
       : null;
+  const hasMeetings = shown.length > 0 && view.fetchedAtMs !== null;
+  const showStatus = hasMeetings || view.stale || view.status === "pending";
   return (
-    <section className="upnext" aria-labelledby="upnext-label" data-status={view.status}>
+    <section
+      className={showStatus || note ? "upnext" : "upnext quiet"}
+      aria-label="Calendar"
+      data-status={view.status}
+    >
       <div className="upnext-head">
-        <h2 id="upnext-label" className="upnext-label">
-          Up next
-        </h2>
-        <span className={view.stale ? "upnext-status is-stale" : "upnext-status"}>
+        {hasMeetings ? <h2 className="upnext-label">Up next</h2> : null}
+        <span
+          className={
+            !showStatus ? "sr-only" : view.stale ? "upnext-status is-stale" : "upnext-status"
+          }
+        >
           {stripStatus(view)}
         </span>
         <CalendarPanel view={view} run={run} />
       </div>
-      {view.status === "connected" && view.fetchedAtMs !== null ? (
-        shown.length > 0 ? (
-          <ol className="upnext-list" aria-label="Upcoming meetings">
-            {shown.map((m) => {
-              const tag = meetingTag(m, now);
-              return (
-                <li key={`${m.id}-${m.startMs}`} className="mtg" title={meetingLine(m)}>
-                  <i
-                    className="mtg-dot"
-                    aria-hidden="true"
-                    style={m.color ? { background: m.color } : undefined}
-                  />
-                  <span className="mtg-line">{meetingLine(m)}</span>
-                  {tag ? (
-                    <span className={`mtg-tag ${tag === "now" ? "is-now" : ""}`}>{tag}</span>
-                  ) : null}
-                </li>
-              );
-            })}
-            {more > 0 ? <li className="mtg-more">+{more} more later</li> : null}
-          </ol>
-        ) : (
-          <p className="upnext-empty">No more meetings today or tomorrow.</p>
-        )
+      {hasMeetings ? (
+        <ol className="upnext-list" aria-label="Upcoming meetings">
+          {shown.map((m) => {
+            const tag = meetingTag(m, now);
+            return (
+              <li key={`${m.id}-${m.startMs}`} className="mtg" title={meetingLine(m)}>
+                <i
+                  className="mtg-dot"
+                  aria-hidden="true"
+                  style={m.color ? { background: m.color } : undefined}
+                />
+                <span className="mtg-line">{meetingLine(m)}</span>
+                {tag ? (
+                  <span className={`mtg-tag ${tag === "now" ? "is-now" : ""}`}>{tag}</span>
+                ) : null}
+              </li>
+            );
+          })}
+          {more > 0 ? <li className="mtg-more">+{more} more later</li> : null}
+        </ol>
       ) : null}
       {note ? (
         <p className="upnext-msg" role="status">

@@ -1,4 +1,26 @@
-/* Today layout: stable clock slots, outside-cycle card wrap and narrow widths. Scoped to .today. */
+.today {
+  top: 56px;
+  scroll-padding-block: 12px;
+}
+
+.app[data-preview] .today {
+  bottom: 74px;
+}
+
+.today .ledger {
+  padding-top: clamp(24px, 5vh, 64px);
+  padding-bottom: 32px;
+}
+
+.today .sent {
+  margin-bottom: 24px;
+  font-size: clamp(30px, 5vw, 42px);
+}
+
+.today .sub {
+  margin: -16px 0 20px;
+  font-variant-numeric: tabular-nums;
+}
 
 .today .sent .mark.clock {
   width: 2.95em;
@@ -6,69 +28,203 @@
 }
 
 .today .rclock {
-  display: inline-block;
   flex: none;
-  width: 2.6em;
+  width: 2.8em;
   text-align: center;
 }
 
-.today .sent-tail {
-  white-space: nowrap;
+.today .live-task {
+  margin: 0 0 24px;
 }
 
-.today .cycle-card[data-name="outside-cycle"] {
-  flex-wrap: wrap;
-  gap: 10px;
-  padding: 14px 12px 14px 14px;
+.today .completion {
+  display: block;
+  padding: 0;
+  margin-bottom: 32px;
+  background: none;
+  box-shadow: none;
+  overflow-wrap: anywhere;
 }
 
-.today .cycle-card[data-name="outside-cycle"] p {
-  flex: 1 1 480px;
-  min-width: 0;
-}
-
-.today .cycle-card[data-name="outside-cycle"] p b {
+.today .completion .sent {
+  margin-bottom: 8px;
   font-variant-numeric: tabular-nums;
 }
 
-.today .cycle-card[data-name="outside-cycle"] .acts {
-  gap: 8px;
+.completion strong {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 19px;
+}
+
+.completion .acts {
+  flex-wrap: wrap;
+  margin-top: 20px;
+  gap: 14px;
+}
+
+.qa .add:not([data-ready]) {
+  background: #f1ebdd;
+  color: var(--soft);
+  box-shadow: none;
+}
+
+.ledger-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin: 8px 0 12px;
+}
+
+.ledger-tools .just {
+  margin-top: 0;
+}
+
+.ledger-tools .upnext {
+  flex-basis: 100%;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.ledger-tools .upnext.quiet {
+  flex-basis: auto;
   margin-left: auto;
+  background: none;
+  box-shadow: none;
+  padding: 0;
 }
 
-.today .cycle-card[data-name="outside-cycle"] .ghost-btn {
-  padding: 0 12px;
+.upnext.quiet .cal-trigger {
+  background: transparent;
+  color: var(--soft);
 }
 
-.today .cycle-card[data-name="outside-cycle"] .go {
-  padding: 0 12px 0 7px;
+.ledger-tools .upnext-status {
+  white-space: normal;
 }
 
-@media (max-width: 560px) {
+.receipt {
+  margin-top: 24px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line2);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 16px;
+  color: var(--soft);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.receipt p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.receipt button {
+  padding: 0;
+  background: none;
+  border: none;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.today :is(.receipt button, .just button, .cal-trigger, .archived-head) {
+  min-height: 44px;
+}
+
+@media (max-width: 720px) {
+  .today {
+    top: 112px;
+  }
   .today .ledger {
-    padding-left: 16px;
-    padding-right: 16px;
+    padding-inline: 16px;
   }
-
-  .today .sent {
-    padding-right: 0.25em;
+  .today .row {
+    padding-inline: 10px;
+    gap: 10px;
   }
-
-  .today .sent-tail {
-    white-space: normal;
-  }
-
   .today .row.is-active {
-    grid-template-columns: 24px minmax(0, 1fr);
-    column-gap: 12px;
-    row-gap: 10px;
-    padding-left: 12px;
-    padding-right: 12px;
+    grid-template-columns: 26px minmax(0, 1fr);
   }
-
   .today .row.is-active .rr {
-    grid-column: 2;
+    grid-column: 1 / -1;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  .today .rclock {
+    margin-right: auto;
+    font-size: 25px;
+  }
+  .today .rr .go {
+    padding-right: 10px;
+    font-size: 14px;
+    gap: 5px;
+  }
+  .today .rt-text {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+  .today .rt .pencil {
+    opacity: 1;
+  }
+  .today .rm {
+    gap: 5px;
+  }
+  .today .upnext-head {
+    gap: 8px;
     flex-wrap: wrap;
-    row-gap: 8px;
+  }
+  .today .qa {
+    gap: 6px;
+    padding-left: 10px;
+  }
+  .today .add {
+    padding-inline: 12px;
+  }
+}
+
+@media (max-width: 360px) {
+  .today .qa {
+    flex-wrap: wrap;
+    padding: 8px;
+  }
+  .today .qa input {
+    flex-basis: 100%;
+    padding-left: 6px;
+  }
+  .today .qa .add {
+    margin-left: auto;
+  }
+  .ledger-tools .upnext.quiet {
+    margin-left: 0;
+  }
+  .upnext.quiet .cal-trigger {
+    padding-inline: 2px;
+  }
+}
+
+@media (pointer: coarse) {
+  .today :is(.ib, .go, .ghost-btn, .rt, .effort, .qa input, .add),
+  .effort-list [data-slot="select-item"] {
+    min-height: 44px;
+  }
+  .today .ib {
+    width: 44px;
+    padding: 0;
+  }
+  .today .check {
+    position: relative;
+  }
+  .today .check::before {
+    content: "";
+    position: absolute;
+    inset: -12px;
   }
 }

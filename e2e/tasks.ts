@@ -355,14 +355,14 @@ try {
   const startFocusShown = await wd.exec<boolean>(
     s,
     "return [...document.querySelectorAll('.today button')].some((b) => (b.textContent ?? '').trim() === arguments[0] && b.checkVisibility());",
-    ["Start focus"],
+    ["Start focus without a task"],
   );
   check("once the break has ended, Today shows a visible Start focus button", startFocusShown);
   await deleteViaSheet("Spare");
   const overActive = await active();
   check(
     "after deleting once the break has ended, focus goes to Start focus (US-124)",
-    overActive === "Start focus",
+    overActive === "Start focus without a task",
     overActive,
   );
   const so = await snap();
@@ -544,7 +544,7 @@ try {
   );
   check(
     "after the delete, focus goes to Start focus (Just focus)",
-    (await active()) === "Just focus, name it later",
+    (await active()) === "Start focus without a task",
     await active(),
   );
   await wd.exec(s, "document.activeElement?.blur()");

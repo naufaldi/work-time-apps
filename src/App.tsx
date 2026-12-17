@@ -85,7 +85,7 @@ export function App() {
   if (!snapshot) return <div className="app" />;
 
   const live = liveOf(snapshot, now);
-  const mini = navClock(snapshot, live);
+  const mini = surface === "today" ? "" : navClock(snapshot, live);
   const isScene = surface === "scene";
   const meeting = tagged.view ? nextMeeting(tagged.view, now) : null;
   const revision = [
@@ -100,11 +100,16 @@ export function App() {
   ].join("|");
 
   return (
-    <div className={isScene ? "app is-scene" : "app"} data-phase={snapshot.phase}>
+    <div
+      className={isScene ? "app is-scene" : "app"}
+      data-phase={snapshot.phase}
+      data-preview={isPreview || undefined}
+    >
       <Today
         key={`today:${snapshot.profile}`}
         snapshot={snapshot}
         live={live}
+        now={now}
         hidden={surface !== "today"}
         run={run}
         openScene={() => setSurface("scene")}
@@ -149,25 +154,15 @@ export function App() {
         <ViewSwitch
           value={surface}
           onValueChange={setSurface}
-          sceneExtra={<span className="mini">{mini}</span>}
+          sceneExtra={mini ? <span className="mini">{mini}</span> : null}
         />
         <div className="sp" />
         <span className="daycount">
-          <span className="sr-only">{`${snapshot.today.pomodoros} Pomodoros today`}</span>
-          <span className="pips" aria-hidden="true">
-            {Array.from({ length: Math.min(12, snapshot.today.pomodoros) }, (_, i) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: pips are positional
-              <i key={i} className="on" />
-            ))}
+          <span className="sr-only">{`${snapshot.today.pomodoros} ${snapshot.today.pomodoros === 1 ? "Pomodoro" : "Pomodoros"} today`}</span>
+          <span className="daycount-n" aria-hidden="true">
+            {snapshot.today.pomodoros}{" "}
+            <span>{snapshot.today.pomodoros === 1 ? "Pomodoro" : "Pomodoros"} </span>today
           </span>
-          {snapshot.today.pomodoros > 1 ? (
-            <span className="daycount-n" aria-hidden="true">
-              {snapshot.today.pomodoros}
-            </span>
-          ) : null}
-          {snapshot.today.pomodoros === 0 ? (
-            <span className="daycount-none">No Pomodoros yet today</span>
-          ) : null}
         </span>
         {isPreview ? null : (
           <button
@@ -192,7 +187,8 @@ export function App() {
       {isPreview ? (
         <aside className="preview-bar" aria-label="Browser preview">
           <span>
-            <b>Browser preview.</b> Same timer engine, no tray, notifications or sign-in.
+            <b>Browser preview</b>
+            <span> · No tray, notifications or sign-in.</span>
           </span>
           <button type="button" onClick={() => run(() => api.previewAdvance(60_000))}>
             +1 min

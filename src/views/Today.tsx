@@ -1,6 +1,13 @@
-import { type FormEvent, type ReactNode, useCallback, useRef, useState } from "react";
+import {
+  type FormEvent,
+  type ReactNode,
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { api } from "../lib/api";
-import { clock, completionLine, effort, hhmm, type Live } from "../lib/format";
+import { clock, completionLine, effort, hhmm, type Live, pastFocusReceipt } from "../lib/format";
 import { freshNote, freshOffer, titleLength, todoCount } from "../lib/tasks";
 import type { Snapshot, TaskView } from "../lib/types";
 import {
@@ -23,6 +30,7 @@ import { TaskEditSheet } from "./TaskEdit";
 interface TodayProps {
   snapshot: Snapshot;
   live: Live;
+  now: number;
   hidden: boolean;
   run: (command: () => Promise<Snapshot>) => Promise<boolean>;
   openScene: () => void;
@@ -44,80 +52,10 @@ function Pips({ done, est }: { done: number; est: number | null }) {
   );
 }
 
-function Sentence({ snapshot, live }: { snapshot: Snapshot; live: Live }) {
-  const subject = snapshot.taskTitle ?? "untitled focus";
-  switch (snapshot.phase) {
-    case "focus":
-      return snapshot.paused ? (
-        <>
-          <span className="soft">Paused on</span> <span className="mark">{subject}</span>{" "}
-          <span className="soft">with</span>{" "}
-          <span className="mark clock">{clock(live.remainingMs)}</span>{" "}
-          <span className="soft">left.</span>
-        </>
-      ) : (
-        <>
-          <span className="soft">You’re on</span> <span className="mark">{subject}</span>{" "}
-          <span className="sent-tail">
-            <span className="soft">with</span>{" "}
-            <span className="mark clock">{clock(live.remainingMs)}</span>{" "}
-            <span className="soft">to go.</span>
-          </span>
-        </>
-      );
-    case "focusOver":
-      return (
-        <>
-          <span className="soft">Focus done on</span> <span className="mark">{subject}</span>
-          <span className="soft">.</span>{" "}
-          <span className="done-summary">{completionLine(snapshot)}.</span>
-        </>
-      );
-    case "break":
-      return (
-        <>
-          <span className="soft">On a break. Back in</span>{" "}
-          <span className="mark clock">{clock(live.remainingMs)}</span>
-          <span className="soft">.</span>
-        </>
-      );
-    case "breakOver":
-      return (
-        <>
-          <span className="soft">Break’s over.</span> Pick a to-do and press{" "}
-          <span className="mark">play</span>.
-        </>
-      );
-    case "gapPending":
-      return (
-        <>
-          <span className="soft">You were away.</span> Keep or discard that time?
-        </>
-      );
-    default:
-      return (
-        <>
-          <span className="soft">Nothing running.</span> Pick a to-do and press{" "}
-          <span className="mark">play</span>.
-        </>
-      );
-  }
-}
-
-function subline(s: Snapshot): string {
-  const open = s.tasks.filter((t) => t.doneAt === null).length;
-  const parts = [
-    `${open} open`,
-    `${s.today.pomodoros} ${s.today.pomodoros === 1 ? "Pomodoro" : "Pomodoros"} today`,
-  ];
-  if (s.phase === "focus" && s.deadlineMs !== null) parts.unshift(`ends ${hhmm(s.deadlineMs)}`);
-  parts.push("adding a to-do never stops the timer");
-  return parts.join(" · ");
-}
-
 export function Today({
   snapshot,
   live,
+  now,
   hidden,
   run,
   openScene,
@@ -150,9 +88,21 @@ export function Today({
   }, [phaseTarget]);
   const running = s.phase === "focus";
   const canStart = s.phase !== "break" && s.phase !== "gapPending";
-  const open = s.tasks.filter((t) => t.doneAt === null);
-  const done = s.tasks.filter((t) => t.doneAt !== null);
+  const activeTask = running ? s.tasks.find((t) => t.id === s.taskId) : null;
+  const open = s.tasks.filter((t) => t !== activeTask && t.doneAt === null);
+  const done = s.tasks.filter((t) => t !== activeTask && t.doneAt !== null);
+  const receipt = s.phase === "focusOver" ? pastFocusReceipt(s.gapStartMs, now) : null;
+  const complete = s.phase === "focusOver" && !receipt;
+  const ready = canStart && !running && !complete;
   const offer = freshOffer(s);
+  const lastControl = useRef<HTMLElement | null>(null);
+
+  useLayoutEffect(() => {
+    const previous = lastControl.current;
+    if (!previous || previous.isConnected) return;
+    lastControl.current = null;
+    if (!hidden && document.activeElement === document.body) phaseTarget()?.focus();
+  });
 
   const startFresh = async () => {
     if (!offer) return;
@@ -205,7 +155,10 @@ export function Today({
 
   const activeControls = (
     <>
-      <span className={s.paused ? "rclock paused" : "rclock"}>{clock(live.remainingMs)}</span>
+      <span className={s.paused ? "rclock paused" : "rclock"}>
+        {clock(live.remainingMs)}
+        <span className="sr-only"> left</span>
+      </span>
       <button
         type="button"
         className="ib"
@@ -257,8 +210,7 @@ export function Today({
                 {t.pomodoros} / {t.estimate} 🍅
               </span>
             ) : null}
-            <span className="effort-text">{effort(t)}</span>
-            {active ? <span>{s.paused ? "paused" : "focusing now"}</span> : null}
+            {!active || t.focusMs > 0 ? <span className="effort-text">{effort(t)}</span> : null}
           </div>
           {active ? (
             <div className="fuse">
@@ -292,139 +244,140 @@ export function Today({
       ref={section}
       className="view today"
       aria-label="Today"
+      onFocusCapture={(event) => {
+        lastControl.current = event.target;
+      }}
       data-hidden={hidden || undefined}
       inert={hidden}
     >
       <div className="ledger">
-        <h1 className="sent">
-          <Sentence snapshot={s} live={live} />
-        </h1>
-        <p className="sub">{subline(s)}</p>
-        {upNext}
-
-        {s.phase === "focusOver" ? (
-          <div className="cycle-card" data-name="outside-cycle">
-            <p>
-              <b>Outside the cycle</b> · not counted
-              {s.badge ? " · break waiting" : ""}
-            </p>
-            <div className="acts">
-              <button
-                type="button"
-                className="ghost-btn"
-                onClick={() => run(() => api.startFocus(null))}
-              >
-                Start next focus
-              </button>
-              <button
-                type="button"
-                className="go"
-                data-phase-target
-                onClick={() => run(api.startBreak)}
-              >
-                <span>
-                  <PlayIcon />
-                </span>
-                Start 5-minute break
-              </button>
-            </div>
-          </div>
-        ) : null}
-        {s.phase === "break" && s.breakDeadlineMs !== null ? (
-          <div className="cycle-card" data-name="break">
-            <h2 className="break-head" tabIndex={-1} data-phase-target>
-              Break · {clock(live.remainingMs)} left
-            </h2>
-            <p>Until {hhmm(s.breakDeadlineMs)} · always the full 5 minutes</p>
-          </div>
-        ) : null}
-
-        {s.phase === "breakOver" ? (
-          <div className="cycle-card" data-name="break-over">
-            <p>
-              <b>Break’s over.</b> Start the next focus when you’re ready.
-            </p>
-            <div className="acts">
-              <button
-                type="button"
-                className="go"
-                data-phase-target
-                onClick={() => run(() => api.startFocus(null))}
-              >
-                <span>
-                  <PlayIcon />
-                </span>
-                Start focus
-              </button>
-            </div>
-          </div>
-        ) : null}
-
-        {offer ? (
-          <div className="cycle-card fresh-card" data-name="start-fresh">
-            <p>
-              <b>{todoCount(offer.ids.length)} from before today</b>
-              {offer.done > 0 ? ` · ${offer.open} open, ${offer.done} done` : ""}
-              <span className="fresh-note">{freshNote(offer.ids.length)}</span>
-            </p>
-            <div className="acts">
-              <button
-                type="button"
-                className="ghost-btn"
-                aria-label={`Start fresh: archive ${todoCount(offer.ids.length)} from before today`}
-                onClick={startFresh}
-              >
-                Start fresh
-              </button>
-            </div>
-          </div>
-        ) : null}
-
-        <form className="qa" autoComplete="off" onSubmit={add}>
-          <input
-            value={title}
-            onChange={(e) => {
-              setTitle(e.target.value);
-              if (error) setError(null);
-            }}
-            placeholder="Add a to-do — doesn’t touch the timer"
-            aria-label="New to-do"
-            aria-invalid={error ? true : undefined}
-            maxLength={200}
-          />
-          <EffortSelect value={estimate} onValueChange={setEstimate} />
-          <button type="submit" className="add">
-            Add
-          </button>
-        </form>
-        {error ? (
-          <p className="qa-error" role="alert">
-            {error}
-          </p>
-        ) : null}
-
         <LedgerNav onOpen={openEdit}>
-          <ul className="list" aria-label="To-dos">
-            {running && s.taskId === null ? (
-              <li className="row is-active untitled" data-task-id="untitled">
-                <span className="check ghost" aria-hidden="true" />
-                <div style={{ minWidth: 0 }}>
-                  <div className="rt">Untitled focus</div>
-                  <div className="rm">
-                    Press play on a to-do to give this run its name — time carries over
-                  </div>
-                  <div className="fuse">
-                    <span style={{ transform: `scaleX(${live.progress})` }} />
-                  </div>
-                </div>
-                <div className="rr">{activeControls}</div>
-              </li>
+          {complete ? (
+            <div className="cycle-card completion" data-name="outside-cycle">
+              <h1 className="sent done-summary">{completionLine(s)}</h1>
+              {s.taskTitle ? <strong>{s.taskTitle}</strong> : null}
+              <p>Extra time isn’t counted{s.badge ? " · Break waiting" : ""}</p>
+              <div className="acts">
+                <button
+                  type="button"
+                  className="go"
+                  data-phase-target
+                  onClick={() => run(api.startBreak)}
+                >
+                  <span>
+                    <PlayIcon />
+                  </span>
+                  Start 5-minute break
+                </button>
+                <button
+                  type="button"
+                  className="ghost-btn"
+                  onClick={() => run(() => api.startFocus(null))}
+                >
+                  Start next focus
+                </button>
+              </div>
+            </div>
+          ) : running ? (
+            <>
+              <h1 className="sent">In focus</h1>
+              <p className="sub">
+                {s.deadlineMs !== null ? `ends ${hhmm(s.deadlineMs)}` : "Paused"}
+              </p>
+              <ul className="list live-task" aria-label="Current focus">
+                {activeTask ? (
+                  row(activeTask)
+                ) : (
+                  <li className="row is-active untitled" data-task-id="untitled">
+                    <span className="check ghost" aria-hidden="true" />
+                    <div style={{ minWidth: 0 }}>
+                      <div className="rt">Focus without a task</div>
+                      <div className="rm">Play a to-do to name this focus</div>
+                      <div className="fuse">
+                        <span style={{ transform: `scaleX(${live.progress})` }} />
+                      </div>
+                    </div>
+                    <div className="rr">{activeControls}</div>
+                  </li>
+                )}
+              </ul>
+            </>
+          ) : s.phase === "break" ? (
+            <h1 className="sent" tabIndex={-1} data-phase-target>
+              Break · <span className="mark clock">{clock(live.remainingMs)}</span> left
+            </h1>
+          ) : s.phase === "gapPending" ? (
+            <h1 className="sent">You were away. Keep or discard that time?</h1>
+          ) : (
+            <h1 className="sent">
+              {open.length ? `${open.length} open today` : "What’s first today?"}
+            </h1>
+          )}
+          {s.phase === "breakOver" ? <p className="sub">Break ended</p> : null}
+          <form className="qa" autoComplete="off" onSubmit={add}>
+            <input
+              value={title}
+              onChange={(e) => {
+                setTitle(e.target.value);
+                if (error) setError(null);
+              }}
+              placeholder="Add a to-do"
+              aria-label="New to-do"
+              aria-invalid={error ? true : undefined}
+              maxLength={200}
+            />
+            <EffortSelect value={estimate} onValueChange={setEstimate} />
+            <button type="submit" className="add" data-ready={!!title.trim() || undefined}>
+              Add
+            </button>
+          </form>
+          {error ? (
+            <p className="qa-error" role="alert">
+              {error}
+            </p>
+          ) : null}
+
+          <div className="ledger-tools">
+            {ready ? (
+              <div className="just">
+                <button
+                  type="button"
+                  data-phase-target
+                  onClick={async () => {
+                    if (await run(() => api.startFocus(null))) openScene();
+                  }}
+                >
+                  Start focus without a task
+                </button>
+              </div>
             ) : null}
-            {open.map(row)}
-            {open.length === 0 && !(running && s.taskId === null) ? (
-              <li className="empty">No to-dos yet. Add one above, or just focus.</li>
-            ) : null}
-          </ul>
+            {upNext}
+          </div>
+          {offer ? (
+            <div className="cycle-card fresh-card" data-name="start-fresh">
+              <p>
+                <b>{todoCount(offer.ids.length)} from before today</b>
+                {offer.done > 0 ? ` · ${offer.open} open, ${offer.done} done` : ""}
+                <span className="fresh-note">{freshNote(offer.ids.length)}</span>
+              </p>
+              <div className="acts">
+                <button
+                  type="button"
+                  className="ghost-btn"
+                  aria-label={`Start fresh: archive ${todoCount(offer.ids.length)} from before today`}
+                  onClick={startFresh}
+                >
+                  Start fresh
+                </button>
+              </div>
+            </div>
+          ) : null}
+
+          {open.length > 0 ? (
+            <ul className="list" aria-label="To-dos">
+              {open.map(row)}
+            </ul>
+          ) : null}
           {done.length > 0 ? (
             <>
               <h2 className="row-heading">Done today and earlier</h2>
@@ -435,6 +388,17 @@ export function Today({
           ) : null}
         </LedgerNav>
 
+        {receipt ? (
+          <div className="receipt" data-name="outside-cycle">
+            <p>
+              {receipt}
+              {s.taskTitle ? ` · ${s.taskTitle}` : ""} · Extra time not counted
+            </p>
+            <button type="button" data-phase-target onClick={() => run(api.startBreak)}>
+              Start 5-minute break
+            </button>
+          </div>
+        ) : null}
         {s.archived.length > 0 ? (
           <Disclosure
             className="archived"
@@ -473,21 +437,6 @@ export function Today({
               ))}
             </ul>
           </Disclosure>
-        ) : null}
-
-        {s.phase === "idle" || s.phase === "breakOver" || s.phase === "focusOver" ? (
-          <div className="just">
-            <span>No task in mind?</span>
-            <button
-              type="button"
-              data-phase-target={s.phase === "breakOver" ? undefined : true}
-              onClick={async () => {
-                if (await run(() => api.startFocus(null))) openScene();
-              }}
-            >
-              Just focus, name it later
-            </button>
-          </div>
         ) : null}
       </div>
       <TaskEditSheet

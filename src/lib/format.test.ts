@@ -8,6 +8,7 @@ import {
   live,
   longDay,
   navClock,
+  pastFocusReceipt,
   share,
   shiftDay,
   span,
@@ -15,6 +16,16 @@ import {
   weekStartOf,
 } from "./format";
 import type { Snapshot } from "./types";
+
+test("a finished focus becomes a dated receipt on the next local day, not after 24 hours", () => {
+  const finish = new Date(2026, 11, 31, 23, 59).getTime();
+  expect(pastFocusReceipt(finish, finish + 59_000)).toBeNull();
+  expect(pastFocusReceipt(finish, finish + 60_000)).toBe("Yesterday · 25 min finished at 23:59");
+  expect(pastFocusReceipt(finish, new Date(2027, 0, 2).getTime())).toBe(
+    "31 December 2026 · 25 min finished at 23:59",
+  );
+  expect(pastFocusReceipt(null, finish)).toBeNull();
+});
 
 const MIN = 60_000;
 
