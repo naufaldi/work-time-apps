@@ -1,12 +1,46 @@
-/* action toasts (Undo), scoped to this component */
+body:has(.water-view:not([data-hidden])) [data-slot="toast-region"].toasts {
+  bottom: max(12px, env(safe-area-inset-bottom));
+}
+body:has(.preview-bar):has(.water-view:not([data-hidden])) [data-slot="toast-region"].toasts {
+  bottom: 72px;
+}
+body:has(.water-view[data-log-at-bottom]:not([data-hidden])) [data-slot="toast-region"].toasts {
+  top: 64px;
+  bottom: auto;
+}
+@media (max-width: 720px) {
+  body:has(.water-view[data-log-at-bottom]:not([data-hidden])) [data-slot="toast-region"].toasts {
+    top: 120px;
+  }
+}
 .toasts li[data-slot="toast"] {
   display: inline-flex;
   align-items: center;
   gap: 10px;
+  transition: opacity 140ms var(--ease);
+}
+.toasts li[data-slot="toast"]:is([data-starting-style], [data-ending-style]) {
+  transform: none;
+}
+.toasts li[data-slot="toast"][data-ending-style] {
+  transition-duration: 100ms;
+  pointer-events: none;
+}
+.toasts li[data-slot="toast"]:not([data-ending-style]) ~ li[data-ending-style] {
+  display: none;
+}
+.toasts[data-keyboard] li[data-slot="toast"] {
+  transition: none;
+}
+.toasts li[data-slot="toast"]:has(.toast-action) {
+  padding: 6px 8px 6px 16px;
+  border-radius: 28px;
 }
 .toasts li[data-slot="toast"] .toast-action {
-  height: 24px;
-  padding: 0 10px;
+  flex: none;
+  white-space: nowrap;
+  height: 44px;
+  padding: 0 14px;
   border: 0;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.16);
