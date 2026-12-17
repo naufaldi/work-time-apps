@@ -185,8 +185,8 @@ impl Segment {
 
 /// The window bar's view switch (`.seg`): segments in a sunken well with a raised paper
 /// indicator that slides to the selected one. Arrow keys move between segments and select them;
-/// Tab enters at the selected segment only. On narrow windows it fills the width with 44pt
-/// segments; on a sky it turns translucent.
+/// Tab enters at the selected segment only. Under 1000pt it drops the live clock; under 720pt
+/// it fills the width with 44pt segments; on a sky it turns translucent.
 pub struct ViewSwitch {
     key: String,
     label: String,
@@ -265,7 +265,13 @@ impl ViewSwitch {
             _ => None,
         };
 
-        let clocks: Vec<Option<String>> = self.segments.iter().map(|s| s.clock.clone()).collect();
+        // Under 1000pt the bar drops the live clock beside "Scene" (\`.bar .seg .mini\`).
+        let show_clock = ui.breakpoint.shows_brand();
+        let clocks: Vec<Option<String>> = self
+            .segments
+            .iter()
+            .map(|s| s.clock.clone().filter(|_| show_clock))
+            .collect();
         let mut group = Segmented::new(self.key.clone())
             .label(self.label)
             .selected(selected);

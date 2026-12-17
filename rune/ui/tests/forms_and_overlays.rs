@@ -234,6 +234,16 @@ fn the_view_switch_fills_a_narrow_window_with_touch_sized_segments() {
         (nh - 50.0).abs() < 0.5,
         "44pt segments for fingers ({nh}pt)"
     );
+    let shows_clock = |rt: &rune::Runtime<App>| {
+        rt.elements()
+            .iter()
+            .any(|e| e.text.as_deref() == Some("15:59") && e.rect[2] > 0.0)
+    };
+    assert!(shows_clock(&wide), "a wide bar shows the live clock beside Scene");
+    assert!(
+        !shows_clock(&narrow),
+        "a narrow bar drops it, as the stylesheet does under 1000pt"
+    );
 }
 
 #[test]

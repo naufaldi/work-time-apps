@@ -337,7 +337,12 @@ fn view(s: &Gallery, cx: &mut Cx<Gallery>) -> El {
                 .radius(18.0)
                 .border(1.5, c.marker.alpha(0.6))
                 .shadow(10.0, 24.0, rgb(0x785A14).alpha(0.12))
-                .child(text("15:59").font(ty::CLOCK_SMALL).color(c.ink))
+                .child(
+                    text("15:59")
+                        .font(ty::CLOCK_SMALL)
+                        .color(c.ink)
+                        .hidden(narrow),
+                )
                 .child(TactileButton::new(format!("go-{i}"), Tactile::Go, "Scene").build(&ui))
         } else {
             r.child(
