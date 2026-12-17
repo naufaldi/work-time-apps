@@ -227,6 +227,11 @@ kbd {
   font-weight: 650;
   color: var(--soft);
 }
+.daycount-n {
+  display: none;
+  font-family: "FR", ui-rounded, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
 .is-scene .daycount {
   color: var(--scene-ink);
 }
@@ -2016,6 +2021,13 @@ button.rt:hover {
   }
   .daycount-none {
     display: none;
+  }
+  /* Many Pomodoros read as one pip and a number, so the header never pushes Sign in out. */
+  .pips i:nth-child(n + 2) {
+    display: none;
+  }
+  .daycount-n {
+    display: inline;
   }
 }
 .is-scene .mini-open {

@@ -1318,6 +1318,7 @@ impl Engine {
             archived: self.archived_tasks()?,
             water: crate::water::view(
                 &self.conn,
+                now,
                 local_midnight_bounds(now),
                 Self::current_break(&phase),
             )?,

@@ -593,3 +593,86 @@ fn a_drink_synced_from_an_older_computer_applies_with_an_unknown_amount() {
         .unwrap();
     assert_eq!(mine, (350, "Mug".to_string()));
 }
+
+#[test]
+fn undo_takes_back_the_drink_just_logged_even_when_a_synced_drink_is_dated_later() {
+    let db = temp_db("undo-synced");
+    let mut e = Engine::open(&db, at(20, 0)).unwrap();
+    drop(e);
+    // Another computer's Mug, dated 20:05, arrives before this computer logs at 20:00.
+    let mut c = store::open(&db).unwrap();
+    store::apply_page(
+        &mut c,
+        "user_ana",
+        &[Record {
+            seq: 1,
+            kind: "water".into(),
+            id: "synced-mug".into(),
+            fields: BTreeMap::from([(
+                "core".to_string(),
+                FieldValue {
+                    v: serde_json::json!({ "at": at(20, 5), "kind": "drank", "ml": 350, "name": "Mug" }),
+                    hlc: format!("{}-0000-devother", at(20, 5)),
+                },
+            )]),
+        }],
+        1,
+    )
+    .unwrap();
+    drop(c);
+    e = Engine::open(&db, at(20, 0)).unwrap();
+    e.water_log(at(20, 0), WaterKind::Drank, None).unwrap();
+    let w = e.snapshot(at(20, 0)).unwrap().water;
+    let mine = w
+        .drinks
+        .iter()
+        .find(|d| d.ml == Some(250))
+        .unwrap()
+        .id
+        .clone();
+    assert_eq!(
+        w.last_drink_id.as_deref(),
+        Some(mine.as_str()),
+        "Undo offers this drink"
+    );
+    e.water_undo(at(20, 0) + SEC, &mine).unwrap();
+    let w = e.snapshot(at(20, 0) + SEC).unwrap().water;
+    assert_eq!(w.drinks.len(), 1);
+    assert_eq!(w.drinks[0].id, "synced-mug", "the synced Mug stays");
+}
+
+#[test]
+fn an_overdue_reminder_after_work_hours_comes_at_the_next_start_of_work() {
+    let db = temp_db("overdue");
+    let mut e = Engine::open(&db, at(15, 0)).unwrap();
+    e.water_settings(
+        at(15, 0),
+        WaterSettings {
+            enabled: true,
+            interval_min: 60,
+            target: None,
+            timed_min: Some(30),
+        },
+    )
+    .unwrap();
+    e.water_hours(Some((9 * 60, 18 * 60))).unwrap();
+    e.water_log(at(16, 0), WaterKind::Drank, None).unwrap();
+    drop(e);
+    // Closed before 16:30 and opened again at 20:00: nothing ticked in between.
+    let e = Engine::open(&db, at(20, 0)).unwrap();
+    let w = e.snapshot(at(20, 0)).unwrap().water;
+    let tomorrow_nine = at(9, 0) + 24 * 60 * MIN;
+    assert_eq!(
+        w.next_reminder_at,
+        Some(tomorrow_nine),
+        "not 'due now' after hours"
+    );
+    assert_eq!(w.next_break_after, Some(tomorrow_nine));
+    assert!(w.nudge.is_none());
+    // Inside work hours an overdue reminder still reads as due.
+    let e2 = Engine::open(&db, at(16, 40)).unwrap();
+    assert_eq!(
+        e2.snapshot(at(16, 40)).unwrap().water.next_reminder_at,
+        Some(at(16, 30))
+    );
+}

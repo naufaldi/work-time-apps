@@ -140,9 +140,20 @@ async function clickText(css: string, text: string) {
   );
   if (!ok) throw new Error(`nothing to click: ${css} "${text}"`);
 }
-async function toastAction() {
-  await waitFor("toast action", () => visible(".toast-action"));
-  await wd.click(s, ".toast-action");
+/** Presses Undo on the toast that says `text`, never on an older one still leaving. */
+async function toastAction(text = "") {
+  await waitFor("toast action", async () => {
+    return wd.exec<boolean>(
+      s,
+      "return [...document.querySelectorAll('.toasts li[data-slot=\"toast\"]')].some((t) => !t.hasAttribute('data-ending-style') && t.textContent.includes(arguments[0]) && t.querySelector('.toast-action'));",
+      [text],
+    );
+  });
+  await wd.exec(
+    s,
+    "[...document.querySelectorAll('.toasts li[data-slot=\"toast\"]')].find((t) => !t.hasAttribute('data-ending-style') && t.textContent.includes(arguments[0]))?.querySelector('.toast-action')?.click()",
+    [text],
+  );
 }
 
 /** Header and window overlaps: no two header controls intersect and nothing scrolls sideways. */
@@ -290,6 +301,49 @@ try {
   );
   await advance(2 * MIN);
 
+  // 6b. Two servings with the same amount: the picked one is what logs (Tea, not Glass).
+  st = await snap();
+  await invoke("water_servings", {
+    args: {
+      servings: [...st.water.servings, { id: "tea", name: "Tea", ml: 250 }],
+      defaultId: st.water.defaultServingId,
+    },
+  });
+  await waitFor("tea preset", async () => (await wd.findAll(s, ".btn.preset")).length === 5);
+  await clickText(".btn.preset", "Tea");
+  await waitFor("tea picked", async () => (await textOf(".water-amount-val")).trim() === "250 ml");
+  const current = await wd.exec<string[]>(
+    s,
+    "return [...document.querySelectorAll('.btn.preset[data-current]')].map((e) => e.textContent.trim())",
+  );
+  check(
+    "only the picked Tea preset shows as selected",
+    current.length === 1 && current[0]?.startsWith("Tea") === true,
+    current,
+  );
+  await clickText(".water-pill", "Log 250 ml");
+  await waitFor("tea logged", async () => (await snap()).water.drinksToday === 5);
+  check(
+    "Log records Tea, not Glass",
+    (await snap()).water.drinks[0]?.name === "Tea",
+    (await snap()).water.drinks[0],
+  );
+  await wd.click(s, ".water-log-one");
+  await waitFor("tea in toast", async () => (await textOf(".toasts")).includes("400 ml serving"));
+  // Undo the header drink and the Tea so the later counts stay as before.
+  await toastAction("400 ml serving");
+  await waitFor("header undone", async () => (await snap()).water.drinksToday === 5);
+  const tea = (await snap()).water.drinks.find((d) => d.name === "Tea");
+  await wd.exec(s, "document.querySelector(arguments[0]).click()", [
+    `.water-drinks button[aria-label^="Remove Tea"]`,
+  ]);
+  await waitFor("tea removed", async () => (await snap()).water.drinksToday === 4);
+  check(
+    "the Tea row removes by its own id",
+    !(await snap()).water.drinks.some((d) => d.id === tea?.id),
+  );
+  await advance(MIN);
+
   // 7. Remove an older drink (the Mug), then Undo.
   const mug = st.water.drinks.find((d) => d.ml === 350);
   await wd.exec(s, "document.querySelector(arguments[0]).click()", [
@@ -297,7 +351,7 @@ try {
   ]);
   await waitFor("removed", async () => (await snap()).water.drinksToday === 3);
   check("removing the Mug corrects the total", (await snap()).water.mlToday === 400);
-  await toastAction();
+  await toastAction("Mug at");
   await waitFor("restored", async () => (await snap()).water.drinksToday === 4);
   st = await snap();
   const back = st.water.drinks.find((d) => d.ml === 350);
@@ -405,6 +459,20 @@ try {
   });
   check("History counts today's 5 drinks", h.selected.drinksLogged === 5, h.selected.drinksLogged);
 
+  // 12b. History open on today follows a drink logged from the header.
+  await wd.click(s, '[data-slot="segmented-control-item"][data-name="history"]');
+  await waitFor("history", () => visible(".history:not([data-hidden])"));
+  const histWater = () => textOf('.hist-summary [data-metric="water"] dd');
+  await waitFor("history water 5", async () => (await histWater()).trim() === "5");
+  await wd.click(s, ".water-log-one");
+  await waitFor(
+    "history follows the header drink",
+    async () => (await histWater()).trim() === "6",
+  ).then(
+    () => check("History on today updates after a header drink", true),
+    async () => check("History on today updates after a header drink", false, await histWater()),
+  );
+
   // 13. Narrow desktop: no overlaps in the header or the tab.
   await wd.click(s, '[data-slot="segmented-control-item"][data-name="water"]');
   await waitFor("water tab", () => visible(".water-view:not([data-hidden])"));
@@ -428,6 +496,24 @@ try {
   );
   await shot("today-narrow", "after");
   check("focus is on a real element after switching", !(await focusedIs("body")));
+  // A busy day: eight Pomodoros and a running focus still leave Sign in on screen at 760.
+  for (let i = 0; i < 8; i++) {
+    await invoke("start_focus", { args: { taskId: null, category: null } });
+    await advance(25 * MIN + 2000);
+    await invoke("start_break");
+    await advance(5 * MIN + 2000);
+  }
+  await invoke("start_focus", { args: { taskId: null, category: null } });
+  await advance(MIN);
+  st = await snap();
+  check(
+    "eight Pomodoros today and a focus running",
+    st.today.pomodoros === 8 && st.phase === "focus",
+    st.today,
+  );
+  const busy = await layoutProblems();
+  check("busy day: no header overlap at 760", busy.length === 0, busy);
+  await shot("today-busy-narrow", "after");
 } catch (e) {
   if (!(BEFORE_ONLY && String(e).includes("before-only")))
     check("flow ran to the end", false, String(e));

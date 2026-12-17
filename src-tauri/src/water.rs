@@ -394,6 +394,16 @@ fn into_hours(window: Option<(i64, i64)>, at: i64) -> i64 {
     }
 }
 
+/// When a reminder due at `due` can actually come: as is inside work hours, or the next start
+/// of work hours. One already overdue while work hours are over comes at the next start.
+fn next_in_hours(window: Option<(i64, i64)>, due: i64, now: i64) -> i64 {
+    if due <= now && !in_hours(window, now) {
+        into_hours(window, now)
+    } else {
+        into_hours(window, due)
+    }
+}
+
 pub fn settings(conn: &Connection) -> CmdResult<WaterSettings> {
     let d = WaterSettings::default();
     let enabled = meta(conn, "water_enabled")?.map_or(d.enabled, |v| v == "1");
@@ -647,10 +657,14 @@ pub fn log(
                     params![id, kind.as_str(), now],
                 )? == 1;
                 if answered {
+                    let id = Uuid::now_v7().to_string();
                     tx.execute(
                         "INSERT INTO water (id, at, kind, ml, name) VALUES (?1, ?2, ?3, ?4, ?5)",
-                        params![Uuid::now_v7().to_string(), now, kind.as_str(), ml, name],
+                        params![id, now, kind.as_str(), ml, name],
                     )?;
+                    if kind == WaterKind::Drank {
+                        put_meta(&tx, "water_last_logged", &id)?;
+                    }
                 }
             }
         }
@@ -660,10 +674,12 @@ pub fn log(
                     "Skip answers a water reminder.".into(),
                 ));
             }
+            let id = Uuid::now_v7().to_string();
             tx.execute(
                 "INSERT INTO water (id, at, kind, ml, name) VALUES (?1, ?2, 'drank', ?3, ?4)",
-                params![Uuid::now_v7().to_string(), now, ml, name],
+                params![id, now, ml, name],
             )?;
+            put_meta(&tx, "water_last_logged", &id)?;
             if let Some(b) = current_break {
                 tx.execute(
                     "UPDATE water SET answer = 'drank', answered_at = ?2
@@ -680,6 +696,33 @@ pub fn log(
     }
     tx.commit()?;
     Ok(())
+}
+
+/// The drink Undo may take back: the one this computer logged last, while it still exists.
+/// A drink synced in from another computer, even one dated later, never takes its place.
+/// Without one (a profile from before this was recorded, or after that drink was undone), the
+/// latest drink by time.
+fn undoable_drink(conn: &Connection) -> CmdResult<Option<String>> {
+    if let Some(id) = meta(conn, "water_last_logged")? {
+        let exists = conn
+            .query_row(
+                "SELECT 1 FROM water WHERE id = ?1 AND kind = 'drank'",
+                [&id],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some();
+        if exists {
+            return Ok(Some(id));
+        }
+    }
+    Ok(conn
+        .query_row(
+            "SELECT id FROM water WHERE kind = 'drank' ORDER BY at DESC, id DESC LIMIT 1",
+            [],
+            |r| r.get(0),
+        )
+        .optional()?)
 }
 
 /// Undoes one just-logged drink. Only the latest non-deleted drink logged within the undo
@@ -715,13 +758,7 @@ pub fn undo(conn: &mut Connection, now: i64, drink_id: &str) -> CmdResult<()> {
             "Only a logged drink can be undone.".into(),
         ));
     }
-    let latest: Option<String> = tx
-        .query_row(
-            "SELECT id FROM water WHERE kind = 'drank' ORDER BY at DESC, id DESC LIMIT 1",
-            [],
-            |r| r.get(0),
-        )
-        .optional()?;
+    let latest = undoable_drink(&tx)?;
     if latest.as_deref() != Some(drink_id) {
         return Err(CommandError::Invalid(
             "Only the latest drink can be undone.".into(),
@@ -799,6 +836,7 @@ pub fn restore(conn: &mut Connection, now: i64, drink_id: &str) -> CmdResult<()>
 
 pub fn view(
     conn: &Connection,
+    now: i64,
     day: (i64, i64),
     current_break: Option<&str>,
 ) -> CmdResult<WaterView> {
@@ -825,14 +863,14 @@ pub fn view(
                 (Some(a), Some(b)) => Some(a.max(b)),
                 (a, b) => a.or(b),
             };
-            anchor.map(|a| into_hours(window, a + min * 60_000))
+            anchor.map(|a| next_in_hours(window, a + min * 60_000, now))
         }
         None => None,
     };
     let next_break_after = if s.enabled {
         last_event_at(conn)?
             .map(|a| a + s.interval_min * 60_000)
-            .map(|at| into_hours(window, at))
+            .map(|at| next_in_hours(window, at, now))
     } else {
         None
     };
@@ -858,13 +896,7 @@ pub fn view(
     } else {
         target_ml(conn)?
     };
-    let last_drink_id: Option<String> = conn
-        .query_row(
-            "SELECT id FROM water WHERE kind = 'drank' ORDER BY at DESC, id DESC LIMIT 1",
-            [],
-            |r| r.get(0),
-        )
-        .optional()?;
+    let last_drink_id = undoable_drink(conn)?;
     Ok(WaterView {
         enabled: s.enabled,
         interval_min: s.interval_min,

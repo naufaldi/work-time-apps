@@ -246,7 +246,13 @@ export function WaterTab({ snapshot, run, hidden }: TabProps) {
   const now = snapshot.nowMs;
   const { busy, log } = useLogDrink(run);
   const usual = defaultServing(w);
-  const [amount, setAmount] = useState(usual?.ml ?? 250);
+  const [amount, setAmountRaw] = useState(usual?.ml ?? 250);
+  /** The serving picked from the presets; any other change of amount forgets it. */
+  const [picked, setPicked] = useState<string | null>(usual?.id ?? null);
+  const setAmount = (next: number | ((a: number) => number)) => {
+    setPicked(null);
+    setAmountRaw(next);
+  };
   const [servingsOpen, setServingsOpen] = useState(false);
   const progress = waterProgress(w);
   const mode = reminderMode(w);
@@ -280,7 +286,9 @@ export function WaterTab({ snapshot, run, hidden }: TabProps) {
     );
   };
 
-  const matching = w.servings.find((s) => s.ml === amount);
+  const matching =
+    w.servings.find((s) => s.id === picked && s.ml === amount) ??
+    w.servings.find((s) => s.ml === amount);
   const saveAsServing = async () => {
     if (w.servings.length >= 12) {
       showToast("Keep at most 12 servings");
@@ -413,8 +421,11 @@ export function WaterTab({ snapshot, run, hidden }: TabProps) {
                   key={s.id}
                   type="button"
                   className="btn quiet preset"
-                  data-current={s.ml === amount || undefined}
-                  onClick={() => setAmount(s.ml)}
+                  data-current={s.id === matching?.id || undefined}
+                  onClick={() => {
+                    setAmountRaw(s.ml);
+                    setPicked(s.id);
+                  }}
                 >
                   <span className="preset-name">{s.name}</span> · {formatMl(s.ml)}
                 </button>
@@ -568,7 +579,7 @@ export function WaterTab({ snapshot, run, hidden }: TabProps) {
             </div>
             <p className="water-next" role="status">
               {nextReminderText(w, now)}
-              {mode !== "off" && mode !== "breaks" && relative
+              {mode !== "off" && mode !== "breaks" && relative?.startsWith("Next reminder in")
                 ? ` · ${relative.replace("Next reminder ", "")}`
                 : ""}
               .

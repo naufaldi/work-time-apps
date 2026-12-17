@@ -95,6 +95,8 @@ export function App() {
     snapshot.today.pomodoros,
     snapshot.gapEdit?.extraMin,
     sync?.lastSyncedAt,
+    snapshot.water.drinksToday,
+    snapshot.water.lastDrinkId,
   ].join("|");
 
   return (
@@ -158,6 +160,11 @@ export function App() {
               <i key={i} className="on" />
             ))}
           </span>
+          {snapshot.today.pomodoros > 1 ? (
+            <span className="daycount-n" aria-hidden="true">
+              {snapshot.today.pomodoros}
+            </span>
+          ) : null}
           {snapshot.today.pomodoros === 0 ? (
             <span className="daycount-none">No Pomodoros yet today</span>
           ) : null}
