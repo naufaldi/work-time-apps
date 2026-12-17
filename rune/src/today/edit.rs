@@ -9,7 +9,7 @@ use wt_ui::typography as ty;
 use wt_ui::{Button, TextField, Ui};
 
 use super::copy::{effort, in_play, kept_effort, title_problem};
-use super::ledger::{phase_target, title_key};
+use super::ledger::{ADD_INPUT, PHASE_FOCUS, phase_target, title_key};
 use super::{EditState, FieldError, Host, TodayCommand, act};
 
 const KEEP: &str = "today/edit-keep";
@@ -235,8 +235,13 @@ pub(super) fn dialog<S: Host>(s: &S, ui: &Ui, layer: &mut Vec<El>) {
                 ),
         );
     }
+    let back = match phase_target(snap, s.now_ms()) {
+        ADD_INPUT => ADD_INPUT,
+        _ => PHASE_FOCUS,
+    };
     Dialog::new("today/edit")
         .open(true)
+        .focus_return(back)
         .labelled_by("today/edit-heading")
         .described_by("today/edit-effort")
         .content(card)

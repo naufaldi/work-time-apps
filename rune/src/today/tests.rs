@@ -581,6 +581,37 @@ fn a_finished_focus_reads_as_complete_then_offers_the_break() {
 }
 
 #[test]
+fn focus_follows_the_timer_when_its_control_goes_away() {
+    let mut app = four();
+    let first = app.snapshot.tasks[0].id.clone();
+    app.cmd(TodayCommand::StartFocus {
+        task_id: Some(first),
+    });
+    let mut rt = window(app, (1100.0, 720.0));
+    click(&mut rt, "button", "Pause focus");
+    click(&mut rt, "button", "Resume focus");
+    assert_eq!(focused_name(&rt).as_deref(), Some("Pause focus"));
+    advance(&mut rt, 26 * MIN);
+    assert_eq!(
+        focused_name(&rt).as_deref(),
+        Some("Start 5-minute break"),
+        "the focus ran out under the keyboard; its next step takes focus"
+    );
+    key(&mut rt, Key::Enter);
+    assert_eq!(rt.state.fresh().phase, "break");
+    assert!(
+        focused_name(&rt).is_some_and(|n| n.starts_with("Break · ")),
+        "starting the break focuses its heading, got {:?}",
+        focused_name(&rt)
+    );
+    advance(&mut rt, 6 * MIN);
+    assert_eq!(
+        focused_name(&rt).as_deref(),
+        Some("Start focus without a task")
+    );
+}
+
+#[test]
 fn start_next_focus_from_the_completion_starts_an_untitled_focus() {
     let mut app = four();
     app.cmd(TodayCommand::StartFocus { task_id: None });
@@ -810,6 +841,11 @@ fn a_to_do_deleted_on_another_computer_closes_its_edit_with_a_note() {
     advance(&mut rt, 0);
     assert!(!says(&rt, "Edit to-do"));
     assert!(says(&rt, "That to-do was deleted on another computer."));
+    assert_eq!(
+        focused_name(&rt).as_deref(),
+        Some("Start focus without a task"),
+        "focus lands on the phase's control, not nowhere"
+    );
 }
 
 #[test]

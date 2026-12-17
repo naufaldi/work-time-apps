@@ -3,6 +3,7 @@
 
 use rune::{El, Family, Key, KeyEvent, TextStyle, Tx, col, el, icon, row, text};
 use rune_headless::{self as hl, Acts};
+use std::rc::Rc;
 use work_time_core::model::{Snapshot, TaskView};
 use wt_ui::tokens::{radius, rgb, rgba, shadow};
 use wt_ui::typography as ty;
@@ -81,6 +82,19 @@ pub(super) fn phase_target(s: &Snapshot, now: i64) -> &'static str {
     }
 }
 
+/// Wraps the phase's focus target so a timer control that goes away (a focus ending, a break
+/// starting) hands focus to the next phase's control instead of the window's first field.
+pub(super) const PHASE_FOCUS: &str = "today/phase-focus";
+
+fn timer_control(target: &str, key: &str, control: El, full: bool) -> El {
+    let control = control.focus_return(PHASE_FOCUS);
+    if key != target {
+        return control;
+    }
+    let slot = row().key(PHASE_FOCUS);
+    if full { slot.w_full() } else { slot }.child(control)
+}
+
 /// Titles in the order they appear, for the ledger's arrow keys.
 fn title_order(s: &Snapshot, p: &Phase<'_>) -> Vec<String> {
     let mut ids: Vec<String> = p.active.iter().map(|t| t.id.clone()).collect();
@@ -119,7 +133,7 @@ pub(super) fn ledger<S: Host>(s: &S, ui: &Ui, layer: &mut Vec<El>) -> El {
         .iter()
         .filter(|t| t.done_at.is_some() && Some(t.id.as_str()) != p.active.map(|a| a.id.as_str()))
         .collect();
-    let order = title_order(snap, &p);
+    let order: Rc<[String]> = title_order(snap, &p).into();
     let stop = s
         .today()
         .roving
@@ -133,6 +147,7 @@ pub(super) fn ledger<S: Host>(s: &S, ui: &Ui, layer: &mut Vec<El>) -> El {
         p: &p,
         order: &order,
         stop: stop.as_deref(),
+        target: phase_target(snap, now),
     };
 
     let mut page = col()
@@ -149,16 +164,27 @@ pub(super) fn ledger<S: Host>(s: &S, ui: &Ui, layer: &mut Vec<El>) -> El {
     }
     page = page.child(quick_add(s, ui, layer));
     if p.ready {
-        page = page.child(row().key("today/tools").pt(8.0).pb(12.0).child(link_button(
-            ui,
-            "today/start-untitled",
-            "Start focus without a task",
-            |s: &mut S, _| {
-                if act(s, TodayCommand::StartFocus { task_id: None }) {
-                    s.open_scene();
-                }
-            },
-        )));
+        page = page.child(
+            row()
+                .key("today/tools")
+                .pt(8.0)
+                .pb(12.0)
+                .child(timer_control(
+                    rows.target,
+                    "today/start-untitled",
+                    link_button(
+                        ui,
+                        "today/start-untitled",
+                        "Start focus without a task",
+                        |s: &mut S, _| {
+                            if act(s, TodayCommand::StartFocus { task_id: None }) {
+                                s.open_scene();
+                            }
+                        },
+                    ),
+                    false,
+                )),
+        );
     }
     if let Some(offer) = fresh_offer(snap) {
         page = page.child(fresh_card::<S>(ui, offer.ids.len(), offer.open, offer.done));
@@ -190,7 +216,7 @@ pub(super) fn ledger<S: Host>(s: &S, ui: &Ui, layer: &mut Vec<El>) -> El {
             .child(list);
     }
     if let Some(receipt) = &p.receipt {
-        page = page.child(receipt_line::<S>(ui, snap, receipt));
+        page = page.child(receipt_line::<S>(ui, snap, receipt, rows.target));
     }
     page = page.child(archive_link::<S>(ui, snap.archived.len()));
     row().w_full().justify_center().child(page)
@@ -244,7 +270,9 @@ fn headline<S: Host>(s: &S, ui: &Ui, rows: &Rows<'_>) -> El {
                     .gap(14.0)
                     .flex_wrap()
                     .center_y()
-                    .child(
+                    .child(timer_control(
+                        rows.target,
+                        "today/start-break",
                         TactileButton::new(
                             "today/start-break",
                             Tactile::Go,
@@ -254,15 +282,21 @@ fn headline<S: Host>(s: &S, ui: &Ui, rows: &Rows<'_>) -> El {
                             act(s, TodayCommand::StartBreak);
                         })
                         .build(ui),
-                    )
-                    .child(ghost(
-                        ui,
+                        false,
+                    ))
+                    .child(timer_control(
+                        rows.target,
                         "today/start-next",
-                        "Start next focus",
-                        "Start next focus",
-                        |s: &mut S, _| {
-                            act(s, TodayCommand::StartFocus { task_id: None });
-                        },
+                        ghost(
+                            ui,
+                            "today/start-next",
+                            "Start next focus",
+                            "Start next focus",
+                            |s: &mut S, _| {
+                                act(s, TodayCommand::StartFocus { task_id: None });
+                            },
+                        ),
+                        false,
                     )),
             );
     }
@@ -294,7 +328,7 @@ fn headline<S: Host>(s: &S, ui: &Ui, rows: &Rows<'_>) -> El {
         "break" => {
             let left = live(snap, rows.now).remaining_ms;
             let time = super::copy::clock(left);
-            row()
+            let heading = row()
                 .key("today/break-heading")
                 .role("heading")
                 .label(format!("Break · {time} left"))
@@ -317,7 +351,8 @@ fn headline<S: Host>(s: &S, ui: &Ui, rows: &Rows<'_>) -> El {
                         .font(sentence(ui))
                         .color(ui.c.ink)
                         .a11y_hidden(),
-                )
+                );
+            timer_control(rows.target, "today/break-heading", heading, true)
         }
         "gapPending" => big("You were away. Keep or discard that time?".into()).pb(24.0),
         _ => {
@@ -452,7 +487,7 @@ fn start_fresh<S: Host>(s: &mut S) {
     s.today_mut().show_toast(message, Some(moved), now);
 }
 
-fn receipt_line<S: Host>(ui: &Ui, snap: &Snapshot, receipt: &str) -> El {
+fn receipt_line<S: Host>(ui: &Ui, snap: &Snapshot, receipt: &str, target: &str) -> El {
     let mut words = receipt.to_owned();
     if let Some(title) = &snap.task_title {
         words.push_str(" · ");
@@ -471,13 +506,18 @@ fn receipt_line<S: Host>(ui: &Ui, snap: &Snapshot, receipt: &str) -> El {
                 .color(ui.c.soft)
                 .wrap_anywhere(),
         )
-        .child(link_button(
-            ui,
+        .child(timer_control(
+            target,
             "today/receipt-break",
-            "Start 5-minute break",
-            |s: &mut S, _| {
-                act(s, TodayCommand::StartBreak);
-            },
+            link_button(
+                ui,
+                "today/receipt-break",
+                "Start 5-minute break",
+                |s: &mut S, _| {
+                    act(s, TodayCommand::StartBreak);
+                },
+            ),
+            false,
         ))
 }
 
@@ -601,8 +641,9 @@ struct Rows<'a> {
     snap: &'a Snapshot,
     now: i64,
     p: &'a Phase<'a>,
-    order: &'a [String],
+    order: &'a Rc<[String]>,
     stop: Option<&'a str>,
+    target: &'static str,
 }
 
 impl Rows<'_> {
@@ -796,12 +837,11 @@ impl Rows<'_> {
         } else {
             (&icons::PAUSE, "Pause focus")
         };
-        r.child(icon_button(
-            ui,
+        let target = self.target;
+        r.child(timer_control(
+            target,
             "today/pause",
-            glyph,
-            name,
-            move |s: &mut S| {
+            icon_button(ui, "today/pause", glyph, name, move |s: &mut S| {
                 act(
                     s,
                     if paused {
@@ -810,22 +850,31 @@ impl Rows<'_> {
                         TodayCommand::Pause
                     },
                 );
-            },
+            }),
+            false,
         ))
-        .child(icon_button(
-            ui,
+        .child(timer_control(
+            target,
             "today/finish",
-            &icons::STOP,
-            "Finish now, count as partial",
-            |s: &mut S| {
-                act(s, TodayCommand::Finish);
-            },
+            icon_button(
+                ui,
+                "today/finish",
+                &icons::STOP,
+                "Finish now, count as partial",
+                |s: &mut S| {
+                    act(s, TodayCommand::Finish);
+                },
+            ),
+            false,
         ))
-        .child(
+        .child(timer_control(
+            target,
+            "today/scene",
             TactileButton::new("today/scene", Tactile::Go, "Scene")
                 .on_press(|s: &mut S| s.open_scene())
                 .build(ui),
-        )
+            false,
+        ))
     }
 
     /// The to-do's title: opens the edit dialog. All titles share one Tab stop; Up, Down, Home
@@ -875,7 +924,7 @@ impl Rows<'_> {
         acts.press_tx(move |s: &mut S, tx: &mut Tx| {
             super::edit::open(s, &id, tx);
         });
-        let order: Vec<String> = self.order.to_vec();
+        let order = Rc::clone(self.order);
         let me = t.id.clone();
         hl::Button::new(face)
             .label(format!("Edit {}", t.title))
