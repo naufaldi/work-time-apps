@@ -6,6 +6,10 @@ license = "Apache-2.0"
 publish = false
 description = "Work Time native desktop app built on Rune"
 
+[features]
+# Test only: the Linux real flow moves the clock through `<data dir>/clock-offset-ms`.
+e2e-clock = []
+
 [[bin]]
 name = "work-time"
 path = "src/main.rs"

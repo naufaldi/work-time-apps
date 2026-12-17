@@ -553,3 +553,111 @@ fn an_older_publication_never_replaces_an_answer_already_shown() {
         "the added to-do stays on screen"
     );
 }
+
+// ---------------------------------------------------------------- Water in the joined window
+
+#[test]
+fn the_header_drop_logs_the_usual_drink_from_today_and_undo_takes_it_back() {
+    let mut rig = launch();
+    assert_eq!(region(&rig.rt).as_deref(), Some("Today"));
+    click(
+        &mut rig,
+        "button",
+        "Log Glass, 250 ml. No drinks logged today",
+    );
+    rig.sync();
+    let w = fresh(&rig).water;
+    assert_eq!(
+        (w.drinks_today, w.ml_today),
+        (1, 250),
+        "saved by the one timer"
+    );
+    assert_eq!(rig.rt.state.snapshot().unwrap().water.drinks_today, 1);
+    click(&mut rig, "button", "Undo");
+    rig.sync();
+    assert_eq!(
+        fresh(&rig).water.drinks_today,
+        0,
+        "Undo takes the same drink back"
+    );
+    assert_eq!(
+        region(&rig.rt).as_deref(),
+        Some("Today"),
+        "never left Today"
+    );
+}
+
+#[test]
+fn the_header_arrow_opens_the_water_tab_on_the_same_totals() {
+    let mut rig = launch();
+    click(&mut rig, "button", "Open the Water tab");
+    assert_eq!(rig.rt.state.surface, Surface::Water);
+    assert_eq!(region(&rig.rt).as_deref(), Some("Water"));
+    click(
+        &mut rig,
+        "button",
+        "Log Glass, 250 ml. No drinks logged today",
+    );
+    rig.sync();
+    assert_eq!(fresh(&rig).water.drinks_today, 1);
+    press(&mut rig, Key::Escape, Mods::default());
+    assert_eq!(rig.rt.state.surface, Surface::Today, "Esc leaves Water");
+}
+
+#[test]
+fn a_drink_asked_for_just_before_a_profile_switch_lands_in_neither_profile() {
+    let mut rig = launch();
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    rig.timer().apply(move |_, _| {
+        let _ = held.recv();
+        Ok(Vec::new())
+    });
+    let other = profile::account_profile(&rig.base, "user_ana");
+    rig.timer()
+        .apply(move |e, now| profile::switch_profile(e, &other, now));
+    rig.rt
+        .click_by_role("button", "Log Glass, 250 ml. No drinks logged today");
+    settle(&mut rig.rt);
+    assert_eq!(
+        rig.rt.state.snapshot().unwrap().profile,
+        "local",
+        "the window asked while still showing the local profile"
+    );
+    release.send(()).unwrap();
+    rig.sync();
+    let now = fresh(&rig);
+    assert_ne!(now.profile, "local");
+    assert_eq!(
+        now.water.drinks_today, 0,
+        "the account's profile gets nothing"
+    );
+    let local = profile::local_profile(&rig.base);
+    rig.timer()
+        .apply_wait(move |e, now| profile::switch_profile(e, &local, now))
+        .unwrap();
+    rig.sync();
+    assert_eq!(
+        fresh(&rig).water.drinks_today,
+        0,
+        "nor does the one it was asked in"
+    );
+}
+
+#[test]
+fn the_water_card_at_a_break_shows_on_today_and_drank_logs_without_touching_the_timer() {
+    let mut rig = launch();
+    rig.timer()
+        .apply_wait(|e, now| e.start_focus(now, None))
+        .unwrap();
+    rig.advance(25 * MIN);
+    rig.timer().apply_wait(|e, now| e.start_break(now)).unwrap();
+    rig.sync();
+    assert_eq!(region(&rig.rt).as_deref(), Some("Today"));
+    assert!(says(&rig.rt, "Water?"));
+    click(&mut rig, "button", "Drank Glass, 250 ml");
+    rig.sync();
+    let s = fresh(&rig);
+    assert_eq!(s.water.drinks_today, 1);
+    assert_eq!(s.phase, "break", "the timer is untouched");
+    assert!(!says(&rig.rt, "Water?"), "the card leaves once answered");
+}

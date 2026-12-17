@@ -5,7 +5,6 @@
 //! brand, switch (with the running clock beside Scene off Today), day count, Mini window,
 //! notifications, Water and the account.
 
-use rune::tok::type_;
 use rune::{AppSpec, Color, Cx, El, KeyEvent, Tx, Waker, col, el, icon, row, text};
 use rune_headless::{self as hl, Acts};
 use work_time_core::model::{GapAnswer, Snapshot};
@@ -14,7 +13,7 @@ use wt_ui::{Button, Mood, Segment, Sky, TextField, Ui, ViewSwitch, typography as
 
 use crate::engine::EngineStatus;
 use crate::wiring::{AppState, Event, Surface, dispatch, key_event, poll};
-use crate::{account, calendar, history, notifications, scene, today};
+use crate::{account, calendar, history, notifications, scene, today, water};
 
 pub const TITLE: &str = "Work Time";
 pub const SIZE: (f32, f32) = (1100.0, 720.0);
@@ -30,7 +29,7 @@ pub const SCREENS: [(Surface, ScreenView); 4] = [
     (Surface::Today, today::view),
     (Surface::Scene, scene_body),
     (Surface::History, history::view),
-    (Surface::Water, water_body),
+    (Surface::Water, water::view),
 ];
 
 /// Scene under the bar: it lays out for the body's height, and the bar above it takes the
@@ -39,31 +38,6 @@ fn scene_body(s: &AppState, cx: &mut Cx<AppState>) -> El {
     let mut ui = Ui::install(cx);
     ui.height = (ui.height - BAR_HEIGHT).max(0.0);
     scene::view(s, &ui)
-}
-
-/// Water arrives with NAU-430. Until it lands the surface says so instead of pretending.
-fn water_body(_: &AppState, cx: &mut Cx<AppState>) -> El {
-    let ui = Ui::install(cx);
-    col()
-        .key("screen")
-        .role("region")
-        .label("Water")
-        .w_full()
-        .h_full()
-        .center()
-        .gap(8.0)
-        .child(
-            text("Water")
-                .key("screen/title")
-                .font(ty::DIALOG_TITLE)
-                .color(ui.c.ink),
-        )
-        .child(
-            text("Native Water arrives with NAU-430.")
-                .key("screen/pending")
-                .font(type_::BODY)
-                .color(ui.c.soft),
-        )
 }
 
 fn mood(s: Option<&Snapshot>) -> Mood {
@@ -104,6 +78,9 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         );
     }
     if let Some(snap) = s.snapshot() {
+        if s.surface != Surface::Water {
+            water::overlay(s, &ui, &mut layer);
+        }
         if snap.phase == "gapPending" {
             layer.push(gap_prompt(snap, &ui));
         }
@@ -240,6 +217,9 @@ fn header(s: &AppState, cx: &mut Cx<AppState>, ui: &Ui, on_scene: bool, layer: &
     bar = bar.child(daycount);
     bar = bar.child(mini_button(ui, on_scene));
     bar = bar.child(notifications::bell(s, ui, layer));
+    if s.snapshot().is_some() {
+        bar = bar.child(water::header(s, ui));
+    }
     if let Some(chip) = account::view(s, cx, layer) {
         bar = bar.child(chip);
     }

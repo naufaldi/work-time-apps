@@ -40,10 +40,11 @@ impl Launch {
     /// variable is unset).
     pub fn system() -> Self {
         let data_dir = wt_shell::lifecycle::data_dir();
+        let clock = wall_clock(&data_dir);
         Launch {
             notifications: Notifications::local(&data_dir),
             data_dir,
-            clock: system_clock(),
+            clock,
             calendar: Calendar::from_env(),
             auth: AuthConfig::from_env(),
             tokens: Box::new(KeyringStore {
@@ -53,6 +54,25 @@ impl Launch {
             downloads: Box::new(dirs::download_dir),
         }
     }
+}
+
+#[cfg(not(feature = "e2e-clock"))]
+fn wall_clock(_: &std::path::Path) -> Clock {
+    system_clock()
+}
+
+/// Test only (the `e2e-clock` feature, never in a release): `<data dir>/clock-offset-ms` moves
+/// the clock, so the Linux real flow can pass 25 minutes in seconds.
+#[cfg(feature = "e2e-clock")]
+fn wall_clock(dir: &std::path::Path) -> Clock {
+    let file = dir.join("clock-offset-ms");
+    std::sync::Arc::new(move || {
+        let offset = std::fs::read_to_string(&file)
+            .ok()
+            .and_then(|v| v.trim().parse::<i64>().ok())
+            .unwrap_or(0);
+        system_clock()() + offset
+    })
 }
 
 /// What [`assemble`] started besides the app; [`Launched::finish`] stops it after `run`.

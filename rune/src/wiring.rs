@@ -23,6 +23,7 @@ use crate::history::{self, HistoryReply, HistoryRequest, HistoryState};
 use crate::notifications::{self, Notifications, NotifyState};
 use crate::scene::{self, Scene};
 use crate::today::{self, TodayCommand, TodayState};
+use crate::water::{self, WaterRequest, WaterState};
 
 /// The four main surfaces of the Work Time window, in switch order.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -91,6 +92,7 @@ pub struct AppState {
     pub today: TodayState,
     pub scene: Scene,
     pub history: HistoryState,
+    pub water: WaterState,
     pub calendar: CalendarState,
     pub notifications: NotifyState,
     pub account: AccountUi,
@@ -120,6 +122,7 @@ impl AppState {
             today: TodayState::default(),
             scene: Scene::default(),
             history: HistoryState::default(),
+            water: WaterState::default(),
             calendar: CalendarState::new(services.calendar),
             notifications: NotifyState::new(services.notifications),
             account: AccountUi::default(),
@@ -391,6 +394,44 @@ impl history::Host for AppState {
     }
 }
 
+impl water::Host for AppState {
+    fn snapshot(&self) -> &Snapshot {
+        self.shell
+            .snapshot
+            .as_ref()
+            .expect("Water is drawn only once the snapshot is ready")
+    }
+    fn now_ms(&self) -> i64 {
+        self.shell.snapshot.as_ref().map_or(0, |s| s.now_ms)
+    }
+    fn water(&self) -> &WaterState {
+        &self.water
+    }
+    fn water_mut(&mut self) -> &mut WaterState {
+        &mut self.water
+    }
+    /// Runs in the timer's one funnel, so `execute` checks the request against the profile
+    /// open right then; the reply reaches the window before the snapshot the funnel publishes.
+    fn send(&mut self, request: WaterRequest) {
+        let Some(timer) = self.timer() else {
+            self.notice = Some(NOT_CONNECTED.into());
+            return;
+        };
+        let inbox = self.inbox.clone();
+        timer.apply(move |e, now| {
+            let answer = water::execute(e, now, request);
+            inbox.push(Update::Water(answer.reply));
+            Ok(answer.outcome.map(|o| o.alerts).unwrap_or_default())
+        });
+    }
+    fn water_shown(&self) -> bool {
+        self.surface == Surface::Water
+    }
+    fn open_water(&mut self) {
+        dispatch(self, Event::Navigate(Surface::Water));
+    }
+}
+
 impl calendar::Host for AppState {
     fn calendar(&self) -> &CalendarState {
         &self.calendar
@@ -491,7 +532,11 @@ pub fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
                 true
             }
             Update::History(reply) => receive_history(state, reply, tx),
+            Update::Water(reply) => state.snapshot().is_some() && water::receive(state, reply, tx),
         };
+    }
+    if state.snapshot().is_some() {
+        changed |= water::poll(state, tx);
     }
     if state.surface == Surface::History && state.snapshot().is_some() {
         changed |= history::poll(state, tx);

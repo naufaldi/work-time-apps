@@ -123,6 +123,8 @@ pub enum Update {
     },
     /// History's answer to one of its requests.
     History(crate::history::HistoryReply),
+    /// Water's answer to one of its requests.
+    Water(crate::water::WaterReply),
 }
 
 /// Sends a screen's command into the timer's apply funnel. A refusal comes back as

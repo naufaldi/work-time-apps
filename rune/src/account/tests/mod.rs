@@ -15,7 +15,7 @@ mod sync_flow;
 mod water_sync;
 
 /// The repository root, found from this crate's manifest, so the fixture runs the same from
-/// the standalone harness and from the root crate.
+/// any working directory.
 pub fn repo_root() -> PathBuf {
     let mut dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     loop {

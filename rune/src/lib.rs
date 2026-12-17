@@ -13,6 +13,7 @@ pub mod launch;
 pub mod notifications;
 pub mod scene;
 pub mod today;
+pub mod water;
 pub mod wiring;
 
 #[cfg(test)]
