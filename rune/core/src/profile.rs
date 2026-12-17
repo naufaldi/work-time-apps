@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::engine::Engine;
-use crate::model::{CmdResult, CommandError, Phase};
+use crate::model::{Alert, CmdResult, CommandError, Phase};
 
 /// Profile folder name for an account id; never trusts the id as a path.
 pub fn profile_key(account_id: &str) -> String {
@@ -173,22 +173,28 @@ pub fn switch_blocker(phase: &Phase) -> Option<&'static str> {
     }
 }
 
-/// Opens a profile's database and runs its first reconcile, the way a launch does.
-pub fn open_profile(dir: &Path, now: i64) -> CmdResult<Engine> {
+/// Opens a profile's database and runs its first reconcile, the way a launch does. Returns
+/// the alerts that launch claimed so the caller delivers them exactly as it does a command's;
+/// they can never be recovered from a later tick. A break that ended while the app was closed
+/// is claimed as suppressed here and adds no alert.
+pub fn open_profile(dir: &Path, now: i64) -> CmdResult<(Engine, Vec<Alert>)> {
     std::fs::create_dir_all(dir).map_err(|e| CommandError::Storage(e.to_string()))?;
     let mut engine = Engine::open(&database(dir), now)?;
-    engine.launch(now)?;
-    Ok(engine)
+    let alerts = engine.launch(now)?;
+    Ok((engine, alerts))
 }
 
 /// Swaps the open database for another profile, closing an Outside-cycle gap first. Refuses
 /// while a focus, break or keep/discard question is open, so nothing is left behind in the
-/// profile being left.
-pub fn switch_profile(current: &mut Engine, dir: &Path, now: i64) -> CmdResult<()> {
+/// profile being left. Returns the alerts claimed while closing the old profile and launching
+/// the new one, for the caller to deliver.
+pub fn switch_profile(current: &mut Engine, dir: &Path, now: i64) -> CmdResult<Vec<Alert>> {
     if let Some(msg) = switch_blocker(&current.phase()?) {
         return Err(CommandError::NotAllowed(msg.into()));
     }
-    current.confirm_quit(now)?;
-    *current = open_profile(dir, now)?;
-    Ok(())
+    let mut alerts = current.confirm_quit(now)?;
+    let (next, launch_alerts) = open_profile(dir, now)?;
+    alerts.extend(launch_alerts);
+    *current = next;
+    Ok(alerts)
 }

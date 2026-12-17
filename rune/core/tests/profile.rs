@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use work_time_core::engine::Engine;
-use work_time_core::model::CommandError;
+use work_time_core::model::{Alert, CommandError};
 use work_time_core::profile::{
     account_profile, database, finish_sign_out, finish_unfinished_cleanup, local_profile,
     open_profile, profile_key, record_sign_out_intent, remove_account_data, switch_blocker,
@@ -218,7 +218,8 @@ fn the_open_profile_swaps_only_between_runs_and_a_completed_focus_closes_its_gap
     let base = temp_base("switch");
     let local = local_profile(&base);
     let ana = account_profile(&base, "user_ana");
-    let mut engine = open_profile(&local, T0).unwrap();
+    let (mut engine, alerts) = open_profile(&local, T0).unwrap();
+    assert!(alerts.is_empty());
     engine.start_focus(T0, None).unwrap();
 
     let err = switch_profile(&mut engine, &ana, T0 + 10 * MIN).unwrap_err();
@@ -263,7 +264,7 @@ fn the_open_profile_swaps_only_between_runs_and_a_completed_focus_closes_its_gap
 #[test]
 fn a_break_blocks_the_swap_and_the_idle_phases_do_not() {
     let base = temp_base("blockers");
-    let mut engine = open_profile(&local_profile(&base), T0).unwrap();
+    let (mut engine, _) = open_profile(&local_profile(&base), T0).unwrap();
     engine.start_focus(T0, None).unwrap();
     run(&mut engine, T0, T0 + 25 * MIN + SEC);
     assert_eq!(engine.snapshot(T0 + 26 * MIN).unwrap().phase, "focusOver");
@@ -294,7 +295,8 @@ fn opening_a_profile_creates_its_folder_and_silences_an_overdue_break() {
     let base = temp_base("open");
     let dir = account_profile(&base, "user_new");
     assert!(!dir.exists());
-    let mut e = open_profile(&dir, T0).unwrap();
+    let (mut e, opened) = open_profile(&dir, T0).unwrap();
+    assert!(opened.is_empty());
     assert!(database(&dir).exists());
     assert_eq!(e.profile(), profile_key("user_new"));
 
@@ -304,12 +306,44 @@ fn opening_a_profile_creates_its_folder_and_silences_an_overdue_break() {
     drop(e);
 
     // The app was closed for a while: the break ended silently, with no alert.
-    let mut reopened = Engine::open(&database(&dir), T0 + 40 * MIN).unwrap();
-    let alerts = reopened.launch(T0 + 40 * MIN).unwrap();
+    let (mut reopened, alerts) = open_profile(&dir, T0 + 40 * MIN).unwrap();
     assert!(
         alerts.is_empty(),
         "no alert for a break that ended while closed"
     );
     assert_eq!(reopened.snapshot(T0 + 40 * MIN).unwrap().phase, "breakOver");
+    assert!(reopened.tick(T0 + 40 * MIN + SEC).unwrap().is_empty());
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn reopening_after_a_missed_quiet_reminder_hands_that_alert_to_the_caller_once() {
+    let base = temp_base("reopen-reminder");
+    let dir = account_profile(&base, "user_ana");
+    let (mut e, opened) = open_profile(&dir, T0).unwrap();
+    assert!(opened.is_empty());
+    e.start_focus(T0, None).unwrap();
+    run(&mut e, T0, T0 + 25 * MIN);
+    assert_eq!(e.snapshot(T0 + 25 * MIN).unwrap().phase, "focusOver");
+    drop(e);
+
+    // Reopened at 31:00, after the +5:00 quiet reminder came due while the app was closed.
+    let reopen = T0 + 31 * MIN;
+    let (mut e, alerts) = open_profile(&dir, reopen).unwrap();
+    assert!(
+        matches!(alerts.as_slice(), [Alert::Reminder { .. }]),
+        "launch hands the due reminder to the caller: {alerts:?}"
+    );
+    let snap = e.snapshot(reopen).unwrap();
+    assert_eq!((snap.phase, snap.badge), ("focusOver", true));
+
+    // It was claimed at launch: the next tick and a retried launch never repeat it.
+    assert!(e.tick(reopen + SEC).unwrap().is_empty());
+    assert!(e.tick(reopen + 2 * SEC).unwrap().is_empty());
+    assert!(
+        e.launch(reopen + 3 * SEC).unwrap().is_empty(),
+        "a second launch returns nothing new"
+    );
+    assert!(e.snapshot(reopen + 3 * SEC).unwrap().badge);
     let _ = std::fs::remove_dir_all(&base);
 }

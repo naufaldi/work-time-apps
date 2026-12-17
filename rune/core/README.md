@@ -25,8 +25,10 @@ plus the typed boundary in `commands.rs`.
 ## What the shell must do
 
 1. Open a profile with `profile::open_profile(dir, now)` (creates the folder, migrates, runs the
-   first `launch` reconcile). `Engine::launch` must run exactly once per launch; overdue breaks
-   end silently there.
+   first `launch` reconcile). It returns `(engine, launch_alerts)`: deliver those alerts the
+   same way as a command's, since the engine has already claimed them at most once and later
+   ticks never repeat them. A break that ended while the app was closed is suppressed at launch
+   and adds no alert. `Engine::launch` runs exactly once per launch.
 2. Tick once a second through `commands::tick(&mut engine, now)`. Each command returns
    `Outcome { alerts, snapshot }`.
 3. For each alert, send `notify::alert_message(&alert)` through the OS unless the switch is off
@@ -36,7 +38,8 @@ plus the typed boundary in `commands.rs`.
 4. Publish the snapshot to every surface and update the tray/mini window from it.
 5. On quit, call `commands::confirm_quit` first. Swapping profiles goes through
    `profile::switch_profile`, which refuses during a focus, break or keep/discard question and
-   closes an Outside-cycle gap first.
+   closes an Outside-cycle gap first; it returns alerts claimed while closing the old profile
+   and launching the new one, for the caller to deliver.
 6. Sign-out cleanup uses `profile::finish_sign_out` with a `Cleanup` whose `tokens` deletes the
    account's stored tokens and whose `forget` clears the Calendar adapter's data in the profile
    folder. Call `profile::finish_unfinished_cleanup` at launch before starting any new sign-in.
