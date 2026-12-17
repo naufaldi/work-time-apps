@@ -20,8 +20,7 @@ describe("Today log rows on removal and Undo", () => {
     const leaving = reconcileRows(onScreen([glass, tea, drink]), [glass, drink], true);
     const back = reconcileRows(leaving, [glass, { ...tea, id: "restored" }, drink], true);
     expect(view(back)).toEqual(["d-glass", "restored", "d-drink"]);
-    expect(back[1].appear).toBe(false);
-    expect(back[1].key).toBe(leaving[1].key);
+    expect(back[1]).toMatchObject({ appear: false, key: "d-tea" });
   });
 
   test("Undo after the row has gone opens it again in its time slot", () => {
