@@ -17,6 +17,7 @@ import { shownWeek } from "../lib/history";
 import type { DayHistory, HistoryEntry, HistoryWeek, Snapshot, TaskView } from "../lib/types";
 import { ChoiceSelect, DayStrip, Sheet, SheetClose, type StripDay } from "../ui";
 import { HistorySummary } from "./HistorySummary";
+import "./History.css";
 
 interface HistoryProps {
   hidden: boolean;
@@ -400,18 +401,20 @@ export function History({
   const week = shownWeek(loaded, profile);
   const showing = week && week.selected.day === selected ? week : null;
   const thisWeek = weekStartOf(today);
-  const weekStart = showing?.weekStart ?? week?.weekStart ?? thisWeek;
+  const weekStart = weekStartOf(selected);
 
   const days: StripDay[] = Array.from({ length: 7 }, (_, i) => {
     const value = shiftDay(weekStart, i);
     const p = dayParts(value);
-    const focusMs = week?.weekStart === weekStart ? (week.days[i]?.focusMs ?? 0) : 0;
+    const focusMs = week?.weekStart === weekStart ? week.days[i]?.focusMs : undefined;
+    const focus = focusMs === undefined ? "" : `, ${duration(focusMs)} focus`;
     return {
       value,
       weekday: p.short,
       date: p.date,
-      total: focusMs > 0 && focusMs < 60_000 ? "<1m" : minutes(focusMs),
-      label: `${p.weekday} ${p.date} ${p.month}, ${duration(focusMs)} focus${value === today ? ", today" : ""}`,
+      total:
+        focusMs === undefined ? "—" : focusMs > 0 && focusMs < 60_000 ? "<1m" : minutes(focusMs),
+      label: `${p.weekday} ${p.date} ${p.month}${focus}${value === today ? ", today" : ""}`,
       isToday: value === today,
     };
   });
@@ -429,13 +432,7 @@ export function History({
       inert={hidden}
     >
       <div className="ledger hist">
-        <h1 className="sent">
-          {showing ? (
-            <Sentence d={showing.selected} isToday={selected === today} />
-          ) : (
-            <span className="soft">History</span>
-          )}
-        </h1>
+        <h1 className="sent">History</h1>
         <p className="sub">
           Finished focus and breaks only · minutes count on the day they ran · a Pomodoro only at
           25:00
@@ -479,6 +476,9 @@ export function History({
           ) : null}
           {showing ? (
             <>
+              <p className="sent hist-sentence">
+                <Sentence d={showing.selected} isToday={selected === today} />
+              </p>
               <HistorySummary d={showing.selected} />
               <div className="hist-grid">
                 <Totals d={showing.selected} />

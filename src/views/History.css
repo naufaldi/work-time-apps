@@ -1,0 +1,70 @@
+.history {
+  scrollbar-gutter: stable;
+}
+
+.hist .hist-sentence.sent {
+  font-size: 22px;
+  margin-bottom: 18px;
+}
+
+.hist .wk-nav .ib {
+  width: 44px;
+  height: 44px;
+}
+
+.hist .wk-nav .wk-today {
+  height: 44px;
+}
+
+.hist .wk-range {
+  flex: 0 1 13em;
+  min-width: 0;
+  text-wrap: balance;
+}
+
+.hist .wk-day:not([data-today]) .wk-date {
+  padding-bottom: 7px;
+}
+
+@media (max-width: 620px) {
+  .history .hist {
+    padding-inline: 16px;
+  }
+
+  .hist .wk-nav {
+    gap: 6px;
+  }
+
+  .hist .wk-days {
+    gap: 6px;
+  }
+
+  .hist .wk-day {
+    padding-inline: 2px;
+  }
+
+  .hist .wk-total {
+    line-height: 1.2;
+    min-height: 2.4em;
+    align-content: center;
+  }
+}
+
+@media (max-width: 390px) {
+  .history {
+    scrollbar-width: thin;
+  }
+
+  .hist .wk-days {
+    margin-inline: clamp(-15px, 50vw - 175px, 0px);
+    gap: clamp(0px, (100vw - 350px) / 6, 6px);
+  }
+
+  .hist .wk-day:focus-visible {
+    outline-offset: -3px;
+  }
+
+  .hist .wk-nav .wk-today {
+    padding-inline: 10px;
+  }
+}
