@@ -35,6 +35,7 @@ import {
   TimeField,
 } from "../ui";
 import "./Water.css";
+import "./WaterReminders.css";
 import { WaterSummary } from "./WaterSummary";
 
 type Run = (command: () => Promise<Snapshot>) => Promise<boolean>;
@@ -498,7 +499,7 @@ export function WaterTab({ snapshot, run, hidden }: TabProps) {
             </p>
           </div>
 
-          <div className="wcard">
+          <div className="wcard water-reminders" data-hours={w.hoursFrom !== null || undefined}>
             <h2>How should it remind you?</h2>
             <OptionGroup
               label="Reminder style"
@@ -507,50 +508,54 @@ export function WaterTab({ snapshot, run, hidden }: TabProps) {
               options={MODES}
               onValueChange={(m) => save(settingsForMode(w, m))}
             />
-            <div className="settings water-settings">
-              {w.enabled ? (
-                <ChoiceSelect
-                  label="At breaks, no more than every"
-                  value={String(w.intervalMin)}
-                  choices={INTERVAL_CHOICES}
-                  onValueChange={(v) => save({ intervalMin: Number(v) })}
-                />
-              ) : null}
-              {w.timedMin !== null ? (
-                <ChoiceSelect
-                  label="On the clock, every"
-                  value={String(w.timedMin)}
-                  choices={TIMED_CHOICES.filter((c) => c.value !== "none")}
-                  onValueChange={(v) => save({ timedMin: Number(v) })}
-                />
-              ) : null}
-              {mode !== "off" ? (
-                <SettingSwitch
-                  label="Only in work hours"
-                  checked={w.hoursFrom !== null}
-                  onCheckedChange={(on) =>
-                    run(() => (on ? api.waterHours(9 * 60, 18 * 60) : api.waterHours(null, null)))
-                  }
-                />
-              ) : null}
-              {mode !== "off" && w.hoursFrom !== null && w.hoursTo !== null ? (
-                <HoursRow
-                  from={w.hoursFrom}
-                  to={w.hoursTo}
-                  onChange={(from, to) => run(() => api.waterHours(from, to))}
-                />
-              ) : null}
+            <div className="water-details" data-mode={mode}>
+              <div className="settings water-settings" key={mode}>
+                {w.enabled ? (
+                  <ChoiceSelect
+                    label="At breaks, no more than every"
+                    value={String(w.intervalMin)}
+                    choices={INTERVAL_CHOICES}
+                    onValueChange={(v) => save({ intervalMin: Number(v) })}
+                  />
+                ) : null}
+                {w.timedMin !== null ? (
+                  <ChoiceSelect
+                    label="On the clock, every"
+                    value={String(w.timedMin)}
+                    choices={TIMED_CHOICES.filter((c) => c.value !== "none")}
+                    onValueChange={(v) => save({ timedMin: Number(v) })}
+                  />
+                ) : null}
+                {mode !== "off" ? (
+                  <SettingSwitch
+                    label="Only in work hours"
+                    checked={w.hoursFrom !== null}
+                    onCheckedChange={(on) =>
+                      run(() => (on ? api.waterHours(9 * 60, 18 * 60) : api.waterHours(null, null)))
+                    }
+                  />
+                ) : null}
+                {mode !== "off" && w.hoursFrom !== null && w.hoursTo !== null ? (
+                  <HoursRow
+                    from={w.hoursFrom}
+                    to={w.hoursTo}
+                    onChange={(from, to) => run(() => api.waterHours(from, to))}
+                  />
+                ) : null}
+              </div>
+              <p className="water-next" role="status">
+                <span key={mode}>
+                  {nextReminderText(w, now)}
+                  {mode !== "off" && mode !== "breaks" && relative?.startsWith("Next reminder in")
+                    ? ` · ${relative.replace("Next reminder ", "")}`
+                    : ""}
+                  .
+                </span>
+              </p>
+              <p className="hint">
+                A drink restarts the countdown. A missed reminder is dropped, never queued.
+              </p>
             </div>
-            <p className="water-next" role="status">
-              {nextReminderText(w, now)}
-              {mode !== "off" && mode !== "breaks" && relative?.startsWith("Next reminder in")
-                ? ` · ${relative.replace("Next reminder ", "")}`
-                : ""}
-              .
-            </p>
-            <p className="hint">
-              A drink restarts the countdown. A missed reminder is dropped, never queued.
-            </p>
           </div>
 
           <Disclosure

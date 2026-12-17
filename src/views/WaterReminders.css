@@ -1,0 +1,58 @@
+:root .water-view .water-reminders .modes [data-slot="segmented-control-item"] {
+  transition: none;
+}
+
+.water-details {
+  --settings-height: calc(3 * 40px + 2 * 2px);
+  display: grid;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+
+.water-reminders[data-hours] .water-details {
+  --settings-height: calc(4 * 40px + 3 * 2px);
+}
+
+.water-details .water-settings {
+  grid-auto-rows: minmax(40px, auto);
+  min-height: var(--settings-height);
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+
+.water-details:is([data-mode="breaks"], [data-mode="clock"]) .setting:first-child {
+  grid-row: span 2;
+}
+
+.water-details[data-mode="off"] .water-settings {
+  display: none;
+}
+
+.water-details[data-mode="off"] {
+  padding-block: calc(8px + var(--settings-height) / 2) calc(var(--settings-height) / 2);
+}
+
+.water-details .water-next {
+  display: grid;
+  align-items: center;
+  min-height: 2lh;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-pointer] .water-view .water-reminders .modes [data-slot="segmented-control-item"] {
+    transition:
+      background-color 150ms var(--ease),
+      box-shadow 150ms var(--ease);
+  }
+
+  :root[data-pointer] .water-details :is(.water-settings, .water-next span) {
+    transition: opacity 150ms var(--ease);
+  }
+
+  @starting-style {
+    :root[data-pointer] .water-details :is(.water-settings, .water-next span) {
+      opacity: 0.45;
+    }
+  }
+}
