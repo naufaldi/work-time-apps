@@ -1,10 +1,11 @@
 .drink-slot {
   display: grid;
+  overflow: hidden;
   grid-template-rows: 1fr;
   opacity: 1;
   transition:
     grid-template-rows 240ms cubic-bezier(0.65, 0, 0.35, 1),
-    opacity 180ms ease-out 60ms;
+    opacity 240ms cubic-bezier(0.78, 0, 0.64, 1);
 }
 .drink-slot[data-state="out"] {
   grid-template-rows: 0fr;
@@ -15,7 +16,6 @@
 }
 .water-log-clip {
   min-height: 0;
-  overflow: hidden;
 }
 .water-log-line {
   transition: border-bottom-color 180ms ease-out;
