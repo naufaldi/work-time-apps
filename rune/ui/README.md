@@ -27,7 +27,7 @@ Components are generic over the app's state; handlers are `impl Fn(&mut S)`.
 | Module | What |
 | --- | --- |
 | `tokens` | Ledger palette, Scene skies (idle, focus, break), radii, spacing, focus ring, shadows, motion springs |
-| `typography` | Bricolage Grotesque (headlines, rows), Fredoka with tabular numerals (every clock and CTA), Figtree (UI) |
+| `typography` | Bricolage Grotesque (headlines, rows), Fredoka (every clock and CTA; clocks through `display::clock` fixed digit cells), Figtree (UI) |
 | `button` | `TactileButton` (Scene 64, Go 40, Play 46, sinks into its lip), `Button` (solid, quiet, danger, ghost), `icon_button`, `kbd` |
 | `toggle` | `DoneCheckbox`, `Switch`, `ViewSwitch` (sliding indicator, live clock, full width under 720) |
 | `field`, `select` | `TextField` (quick-add slip, submit, announced error), `add_button`, `PickList` (effort select) |
@@ -36,7 +36,7 @@ Components are generic over the app's state; handlers are `impl Fn(&mut S)`.
 | `responsive` | `Breakpoint` from the stylesheet's 1100/1000/720/360 queries; 44pt targets when the pointer can't hover |
 | `icons` | The app's icons, path for path |
 
-Rules from the design that the components enforce or assume: marker yellow only for the current subject; every clock in Fredoka with tabular numerals; only the Scene paints a sky; icon-only controls take a required name.
+Rules from the design that the components enforce or assume: marker yellow only for the current subject; every clock in Fredoka through `display::clock`, so its digits never shift; only the Scene paints a sky; icon-only controls take a required name.
 
 ## Gallery and checks
 

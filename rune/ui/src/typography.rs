@@ -1,8 +1,9 @@
 //! The three Scene & Ledger typefaces and the type scale.
 //!
-//! Bricolage Grotesque sets headlines and row titles, Fredoka sets every clock and call to action
-//! (always with tabular numerals), and Figtree sets UI text. All three are the Latin subsets of the
-//! variable fonts the current app ships, under the SIL Open Font License 1.1.
+//! Bricolage Grotesque sets headlines and row titles, Fredoka sets every clock and call to action,
+//! and Figtree sets UI text. All three are the Latin subsets of the variable fonts the current app
+//! ships, under the SIL Open Font License 1.1. Fredoka has no tabular figures, so set clocks with
+//! [`crate::display::clock`], which gives each digit a fixed cell.
 
 use rune::{Family, TextStyle};
 
@@ -12,6 +13,11 @@ pub const FONTS: &[&[u8]] = &[
     include_bytes!("../assets/fonts/bricolage-grotesque.woff2"),
     include_bytes!("../assets/fonts/fredoka.woff2"),
 ];
+
+/// The fonts' copyright notices and the full OFL 1.1 text. The licence requires it to travel with
+/// every copy of the fonts, so an app embedding [`FONTS`] shows or ships it (an About or
+/// licences screen, or a file in the bundle).
+pub const FONT_LICENSE: &str = include_str!("../assets/fonts/OFL.txt");
 
 /// `AppSpec::families`: Figtree is the sans slot every unstyled text falls back to.
 pub const FAMILIES: (&str, &str) = (UI_FAMILY, "ui-monospace");
@@ -25,7 +31,6 @@ pub const CLOCK_FAMILY: &str = "Fredoka Light";
 const UI: Family = Family::Named(UI_FAMILY);
 const HEADLINE: Family = Family::Named(HEADLINE_FAMILY);
 const CLOCK: Family = Family::Named(CLOCK_FAMILY);
-const TABULAR: &str = "'tnum' 1";
 
 const fn ui(size: f32, weight: f32) -> TextStyle {
     TextStyle::new(size, weight).family(UI)
@@ -34,7 +39,7 @@ const fn headline(size: f32, weight: f32) -> TextStyle {
     TextStyle::new(size, weight).family(HEADLINE)
 }
 const fn clock(size: f32, weight: f32) -> TextStyle {
-    TextStyle::new(size, weight).family(CLOCK).features(TABULAR)
+    TextStyle::new(size, weight).family(CLOCK)
 }
 
 /// Today's sentence headline (`.sent`: 42px/1.14, -0.028em).

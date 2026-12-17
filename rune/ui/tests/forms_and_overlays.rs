@@ -235,9 +235,7 @@ fn the_view_switch_fills_a_narrow_window_with_touch_sized_segments() {
         "44pt segments for fingers ({nh}pt)"
     );
     let shows_clock = |rt: &rune::Runtime<App>| {
-        rt.elements()
-            .iter()
-            .any(|e| e.text.as_deref() == Some("15:59") && e.rect[2] > 0.0)
+        a11y_node(rt, "15:59").is_some_and(|n| n["bounds"][2].as_f64().unwrap_or(0.0) > 0.0)
     };
     assert!(
         shows_clock(&wide),

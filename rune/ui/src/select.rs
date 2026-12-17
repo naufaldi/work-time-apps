@@ -127,45 +127,44 @@ impl<S: 'static> PickList<S> {
             .transition(
                 rune::Transition::scale(motion::ENTER_SCALE).combined(rune::Transition::opacity()),
             )
-            .render_option(move |o| {
-                let mut r = row()
-                    .w_full()
-                    .h(ui_target_option())
-                    .px(10.0)
-                    .gap(12.0)
-                    .center_y()
-                    .justify_between()
-                    .radius(radius::OPTION)
-                    .child(
-                        text(o.label.to_owned())
-                            .font(if o.selected {
-                                ty::OPTION_SELECTED
-                            } else {
-                                ty::OPTION
-                            })
-                            .color(c.ink)
-                            .a11y_hidden(),
-                    );
-                if o.highlighted {
-                    r = r.fill(c.marker_tint);
+            .render_option({
+                let option_h = ui.target(36.0);
+                move |o| {
+                    let mut r = row()
+                        .w_full()
+                        .h(option_h)
+                        .px(10.0)
+                        .gap(12.0)
+                        .center_y()
+                        .justify_between()
+                        .radius(radius::OPTION)
+                        .child(
+                            text(o.label.to_owned())
+                                .font(if o.selected {
+                                    ty::OPTION_SELECTED
+                                } else {
+                                    ty::OPTION
+                                })
+                                .color(c.ink)
+                                .a11y_hidden(),
+                        );
+                    if o.highlighted {
+                        r = r.fill(c.marker_tint);
+                    }
+                    if o.selected {
+                        r = r.child(
+                            rune::el()
+                                .size(8.0, 8.0)
+                                .radius(4.0)
+                                .fill(c.pip)
+                                .a11y_hidden(),
+                        );
+                    }
+                    r
                 }
-                if o.selected {
-                    r = r.child(
-                        rune::el()
-                            .size(8.0, 8.0)
-                            .radius(4.0)
-                            .fill(c.pip)
-                            .a11y_hidden(),
-                    );
-                }
-                r
             })
             .open_state(state, move |s: &mut S| lens(s))
             .on_choose(on_choose)
             .build(layer)
     }
-}
-
-fn ui_target_option() -> f32 {
-    36.0
 }

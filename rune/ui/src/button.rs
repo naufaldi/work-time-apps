@@ -132,7 +132,8 @@ impl TactileButton {
 
     pub fn build(self, ui: &Ui) -> El {
         let c = &ui.c;
-        let m = self.size.metrics();
+        let mut m = self.size.metrics();
+        m.height = ui.target(m.height);
         let round = self.size == Tactile::Play;
         let dot = row()
             .key("dot")

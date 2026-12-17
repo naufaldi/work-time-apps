@@ -24,7 +24,7 @@ pub mod typography;
 mod ui;
 
 pub use button::{Button, Tactile, TactileButton, Variant, icon_button, kbd};
-pub use display::{ChipDot, chip, effort_chip, marker, pips, section_label};
+pub use display::{ChipDot, chip, clock, effort_chip, marker, pips, section_label};
 pub use field::{TextField, add_button};
 pub use overlay::{Confirm, ConfirmDialog, Toast, panel, toasts, with_layer};
 pub use responsive::Breakpoint;

@@ -152,7 +152,7 @@ fn view(s: &Gallery, cx: &mut Cx<Gallery>) -> El {
         text("Two focus rounds left before lunch. Add anything that comes up; the timer keeps going.").font(ty::LEAD).color(c.soft).wrap(),
         text("Draft the quarterly letter").font(ty::ROW_TITLE).color(c.ink),
         row().gap(18.0).center_y().flex_wrap()
-            .child(text("25:00").font(ty::CLOCK_SMALL).color(c.ink))
+            .child(wt_ui::display::clock("25:00", ty::CLOCK_SMALL, c.ink))
             .child(text("Figtree 14 · controls").font(ty::CONTROL).color(c.ink))
             .child(text("Figtree 13 · meta").font(ty::SMALL).color(c.soft))
             .child(text("faint caption").font(ty::SMALL).color(c.faint)),
@@ -338,9 +338,7 @@ fn view(s: &Gallery, cx: &mut Cx<Gallery>) -> El {
                 .border(1.5, c.marker.alpha(0.6))
                 .shadow(10.0, 24.0, rgb(0x785A14).alpha(0.12))
                 .child(
-                    text("15:59")
-                        .font(ty::CLOCK_ROW)
-                        .color(Sky::of(Mood::Focus).hill_a)
+                    wt_ui::display::clock("15:59", ty::CLOCK_ROW, Sky::of(Mood::Focus).hill_a)
                         .hidden(narrow),
                 )
                 .child(TactileButton::new(format!("go-{i}"), Tactile::Go, "Scene").build(&ui))
@@ -475,7 +473,11 @@ fn view(s: &Gallery, cx: &mut Cx<Gallery>) -> El {
             .font(ty::SECTION)
             .color(sky.ink),
         )
-        .child(text("15:59").font(ty::scene_timer(400.0)).color(sky.ink))
+        .child(wt_ui::display::clock(
+            "15:59",
+            ty::scene_timer(400.0),
+            sky.ink,
+        ))
         .child(
             TactileButton::new(
                 "scene-pill",
@@ -528,14 +530,14 @@ fn view(s: &Gallery, cx: &mut Cx<Gallery>) -> El {
     );
 
     ConfirmDialog::new(
-        "discard",
-        "Discard this focus?",
-        "The 9 minutes you’ve done so far won’t count toward today.",
-        "Discard",
+        "delete-history",
+        "Delete this week’s history?",
+        "Its 12 focus sessions and 5 hours won’t come back.",
+        "Delete history",
     )
     .destructive()
     .cancel_label("Keep it")
-    .return_focus_to("open-dialog")
+    .return_focus_to("danger")
     .build(
         &ui,
         s.dialog,
@@ -543,8 +545,7 @@ fn view(s: &Gallery, cx: &mut Cx<Gallery>) -> El {
         |s: &mut Gallery| s.dialog = false,
         |s: &mut Gallery| {
             s.dialog = false;
-            s.running = false;
-            toast(s, "Focus discarded");
+            toast(s, "History deleted");
         },
     );
 
@@ -556,7 +557,7 @@ fn view(s: &Gallery, cx: &mut Cx<Gallery>) -> El {
         .map(|((_, m), k)| Toast {
             key: k,
             message: m,
-            action: Some("Undo"),
+            action: Some("Dismiss"),
         })
         .collect();
     layer.push(toasts(

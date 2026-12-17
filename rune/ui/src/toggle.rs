@@ -322,12 +322,7 @@ impl ViewSwitch {
                     );
                 }
                 if let Some(Some(clock)) = clocks.get(st.index) {
-                    item = item.child(
-                        text(clock.clone())
-                            .font(ty::CLOCK_BAR)
-                            .color(pip)
-                            .min_w(44.0),
-                    );
+                    item = item.child(crate::display::clock(clock, ty::CLOCK_BAR, pip).min_w(44.0));
                 }
                 item
             })
