@@ -216,7 +216,7 @@ impl TimerService {
     /// `open_profile` claimed: they are delivered first, exactly once, then the first snapshot
     /// is published.
     pub fn start(timer: Timer, launch_alerts: Vec<Alert>) -> (TimerService, TimerHandle) {
-        Self::spawn(move || Some((timer, launch_alerts)))
+        Self::spawn(move || Ok((timer, launch_alerts)))
     }
 
     /// Starts the thread and opens the profile on it, so opening, migrating and the launch
@@ -229,28 +229,28 @@ impl TimerService {
         publish: Publish,
         desktop: Arc<dyn Desktop>,
     ) -> (TimerService, TimerHandle) {
+        let fallback = desktop.clone();
         Self::spawn(move || match open() {
-            Ok((engine, launch)) => {
-                Some((Timer::new(engine, clock, sink, publish, desktop), launch))
-            }
+            Ok((engine, launch)) => Ok((Timer::new(engine, clock, sink, publish, desktop), launch)),
             Err(e) => {
                 publish(Published::Failed(format!(
                     "Work Time couldn't open its data: {e}"
                 )));
-                None
+                Err(fallback)
             }
         })
     }
 
     fn spawn(
-        open: impl FnOnce() -> Option<(Timer, Vec<Alert>)> + Send + 'static,
+        open: impl FnOnce() -> Result<(Timer, Vec<Alert>), Arc<dyn Desktop>> + Send + 'static,
     ) -> (TimerService, TimerHandle) {
         let (tx, rx) = mpsc::channel();
         let thread = std::thread::Builder::new()
             .name("work-time-timer".into())
             .spawn(move || {
-                let Some((mut timer, launch_alerts)) = open() else {
-                    return;
+                let (mut timer, launch_alerts) = match open() {
+                    Ok(opened) => opened,
+                    Err(desktop) => return without_engine(desktop.as_ref(), rx),
                 };
                 timer.deliver(&launch_alerts);
                 if let Err(e) = timer.apply(|_, _| Ok(Vec::new())) {
@@ -271,6 +271,24 @@ impl TimerService {
     pub fn join(mut self) {
         if let Some(t) = self.thread.take() {
             let _ = t.join();
+        }
+    }
+}
+
+/// After the profile failed to open: no engine, so nothing to ask about. Quit requests (also
+/// ones sent while it was opening) quit, waiting callers get an error, and the rest is dropped.
+fn without_engine(desktop: &dyn Desktop, rx: Receiver<Cmd>) {
+    while let Ok(cmd) = rx.recv() {
+        match cmd {
+            Cmd::QuitRequest => desktop.quit_now(),
+            Cmd::Quit(reply) => {
+                let _ = reply.send(());
+                return;
+            }
+            Cmd::Apply(_, Some(reply)) => {
+                let _ = reply.send(Err(stopped()));
+            }
+            _ => {}
         }
     }
 }
@@ -366,8 +384,9 @@ impl TimerHandle {
     }
 
     /// Decide a quit request on the timer thread ([`Timer::quit_request`]); never waits.
-    pub fn request_quit(&self) {
-        let _ = self.tx.send(Cmd::QuitRequest);
+    /// False when the timer thread is gone, so the caller quits on its own.
+    pub fn request_quit(&self) -> bool {
+        self.tx.send(Cmd::QuitRequest).is_ok()
     }
 
     /// Runs the quit step (`confirm_quit`) and stops the timer. Waits a few seconds at most.

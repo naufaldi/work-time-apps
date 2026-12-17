@@ -219,20 +219,33 @@ fn alerts_claimed_at_launch_reach_the_notification_adapter_exactly_once() {
 }
 
 #[test]
-fn data_that_cannot_open_is_told_to_the_person_and_the_window_still_comes_up() {
+fn data_that_cannot_open_is_told_to_the_person_and_quit_still_quits() {
     let dir = temp_dir("broken");
     let profile_dir = profile::local_profile(&dir);
     std::fs::create_dir_all(profile_dir.parent().unwrap()).unwrap();
     std::fs::write(&profile_dir, b"not a folder").unwrap();
     let (tx, inbox) = std::sync::mpsc::channel();
+    let windows = std::sync::Arc::new(support::Windows::default());
     let (service, handle) = wt_shell::timer::TimerService::open(
-        move || profile::open_profile(&profile_dir, T0),
+        move || {
+            // Still opening when the person quits.
+            std::thread::sleep(Duration::from_millis(200));
+            profile::open_profile(&profile_dir, T0)
+        },
         support::FakeClock::at(T0).clock(),
         Box::new(support::Alerts::default()),
         Box::new(move |p| {
             let _ = tx.send(p);
         }),
-        std::sync::Arc::new(support::Windows::default()),
+        windows.clone(),
+    );
+    let mut app = App::default();
+    let prefs = std::sync::Arc::new(work_time_core::mini::MiniPrefs::load(&dir));
+    app.shell.attach(handle.clone(), windows.clone(), prefs);
+    let mut tx = Tx::at(0.0);
+    assert_eq!(
+        lifecycle::on_quit_request(&mut app, QuitReason::User, &mut tx),
+        QuitResponse::Defer
     );
     match inbox.recv_timeout(Duration::from_secs(5)).unwrap() {
         wt_shell::Published::Failed(msg) => {
@@ -240,7 +253,16 @@ fn data_that_cannot_open_is_told_to_the_person_and_the_window_still_comes_up() {
         }
         other => panic!("expected a failure, got {other:?}"),
     }
-    handle.quit();
+    assert_eq!(
+        windows.quit_now_at_least(1),
+        1,
+        "the quit asked while opening still quits"
+    );
+    lifecycle::on_quit_request(&mut app, QuitReason::User, &mut tx);
+    assert_eq!(windows.quit_now_at_least(2), 2, "and so does a later one");
+    assert_eq!(windows.asked_quit.load(Ordering::SeqCst), 0);
+    lifecycle::on_quit(&mut app, &mut tx);
+    drop(app);
     drop(handle);
     service.join();
 }

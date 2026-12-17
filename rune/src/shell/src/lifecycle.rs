@@ -182,11 +182,8 @@ pub fn on_quit_request<S: Host>(s: &mut S, reason: QuitReason, _: &mut Tx) -> Qu
         return QuitResponse::Quit;
     }
     match s.shell().timer() {
-        Some(timer) => {
-            timer.request_quit();
-            QuitResponse::Defer
-        }
-        None => QuitResponse::Quit,
+        Some(timer) if timer.request_quit() => QuitResponse::Defer,
+        _ => QuitResponse::Quit,
     }
 }
 
