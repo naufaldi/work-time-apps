@@ -3,6 +3,7 @@ import { api } from "../lib/api";
 import type { DrinkInput, Serving, Snapshot, WaterKind, WaterView } from "../lib/types";
 import {
   clockToMinutes,
+  drinkLabel,
   drinkTime,
   formatMl,
   INTERVAL_CHOICES,
@@ -36,6 +37,7 @@ import {
 } from "../ui";
 import "./Water.css";
 import "./WaterReminders.css";
+import { WaterLog } from "./WaterLog";
 import { WaterSummary } from "./WaterSummary";
 
 type Run = (command: () => Promise<Snapshot>) => Promise<boolean>;
@@ -53,11 +55,6 @@ async function runFor(run: Run, command: () => Promise<Snapshot>): Promise<Snaps
     return out.snapshot;
   });
   return ok ? out.snapshot : null;
-}
-
-function drinkLabel(name: string | null, ml: number | null): string {
-  if (name) return name;
-  return ml === null ? "Drink" : formatMl(ml);
 }
 
 /** Logs a drink and offers Undo on the drink it logged; shared by the header and the tab. */
@@ -424,37 +421,12 @@ export function WaterTab({ snapshot, run, hidden }: TabProps) {
             </p>
           </div>
 
-          <div className="wcard">
-            <h2>Today</h2>
-            {w.drinks.length === 0 ? (
-              <p className="water-empty">
-                Nothing logged yet today. One click on the drop in the header logs your{" "}
-                {usual ? `${usual.name.toLowerCase()} (${formatMl(usual.ml)})` : "usual drink"}.
-              </p>
-            ) : (
-              <ul className="water-drinks" aria-label="Drinks today">
-                {w.drinks.map((d) => (
-                  <li key={d.id}>
-                    <span className="t">{drinkTime(d.at)}</span>
-                    <span className="n" title={drinkLabel(d.name, d.ml)}>
-                      {drinkLabel(d.name, d.ml)}
-                    </span>
-                    <span className={d.ml === null ? "a none" : "a"}>
-                      {d.ml === null ? "No amount" : formatMl(d.ml)}
-                    </span>
-                    <button
-                      type="button"
-                      className="x"
-                      aria-label={`Remove ${drinkLabel(d.name, d.ml)} at ${drinkTime(d.at)}`}
-                      onClick={() => remove(d.id)}
-                    >
-                      <CrossIcon />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
+          <WaterLog
+            drinks={w.drinks}
+            usual={usual ? `${usual.name.toLowerCase()} (${formatMl(usual.ml)})` : "usual drink"}
+            animate={!hidden}
+            remove={remove}
+          />
         </div>
 
         <div className="water-col">
