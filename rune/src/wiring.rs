@@ -103,6 +103,8 @@ pub struct AppState {
     inbox: Inbox,
     /// The snapshot clock when Calendar last checked for a meeting starting or ending.
     calendar_checked: i64,
+    /// Window clock (seconds) until which Scene's scenery crossfade is still running.
+    scenery_fading_until: f64,
 }
 
 impl std::fmt::Debug for AppState {
@@ -131,6 +133,7 @@ impl AppState {
             accounts: services.accounts,
             inbox: Inbox::default(),
             calendar_checked: 0,
+            scenery_fading_until: 0.0,
         }
     }
 
@@ -292,7 +295,12 @@ impl wt_shell::Host for AppState {
         let scenery = prev.as_ref().is_some_and(|p| p.scenery != next.scenery);
         let draws = prev.as_ref().is_none_or(|p| redraws(p, next));
         let follows = self.follow(prev.as_ref());
+        // A tick landing mid-crossfade must not snap the scenery, so it stays animated until
+        // the fade is over; otherwise a snapshot lands at once.
         if scenery {
+            self.scenery_fading_until = tx.clock() + SCENERY_FADE_S;
+        }
+        if tx.clock() < self.scenery_fading_until {
             tx.animated();
         } else {
             tx.instant();
@@ -513,6 +521,9 @@ pub fn dispatch(state: &mut AppState, event: Event) -> bool {
     state.leave(from);
     true
 }
+
+/// A little longer than Scene's 0.28 s scenery crossfade.
+const SCENERY_FADE_S: f64 = 0.35;
 
 pub const NOT_CONNECTED: &str = "The timer isn't connected in this build yet.";
 

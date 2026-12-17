@@ -695,3 +695,28 @@ fn scene_and_water_fill_the_window_under_the_bar_as_on_main() {
         "Today sits below the bar"
     );
 }
+
+#[test]
+fn a_tick_landing_during_the_scenery_crossfade_does_not_snap_it() {
+    let mut rig = launch();
+    click(&mut rig, "radio", "Scene");
+    dispatch(
+        &mut rig.rt.state,
+        Event::Engine(Command::SetScenery(work_time_core::commands::SceneryArgs {
+            scenery: "coast".into(),
+        })),
+    );
+    rig.timer().reconcile();
+    let _ = rig.timer().read_wait(|_, _| ());
+    for _ in 0..6 {
+        rig.rt.frame(1.0 / 60.0);
+    }
+    let coast = rig
+        .rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("scene/coast"))
+        .unwrap()
+        .opacity;
+    assert!(coast > 0.0 && coast < 1.0, "still crossfading: {coast}");
+}
