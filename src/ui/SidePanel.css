@@ -1,0 +1,111 @@
+/* SidePanel: a UI SDK Drawer styled as a right-hand ledger panel, or a bottom sheet on narrow
+   windows. The drawer owns translate and the backdrop's opacity. */
+
+.side-panel-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(40, 28, 12, 0.32);
+}
+
+.side-panel {
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow:
+    0 0 0 1.5px var(--line2),
+    0 24px 60px rgba(40, 20, 0, 0.22);
+  outline: none;
+}
+
+.side-panel[data-side="right"] {
+  width: min(400px, calc(100vw - 48px));
+  height: 100dvh;
+  border-radius: 22px 0 0 22px;
+}
+
+.side-panel[data-side="bottom"] {
+  width: 100vw;
+  max-height: calc(100dvh - 48px);
+  border-radius: 22px 22px 0 0;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.side-panel-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+  padding: 22px 18px 14px 24px;
+  border-bottom: 1px solid var(--line);
+}
+
+.side-panel-grip {
+  display: none;
+}
+
+.side-panel[data-side="bottom"] .side-panel-head {
+  padding-top: 10px;
+}
+
+.side-panel[data-side="bottom"] .side-panel-grip {
+  display: block;
+  grid-column: 1 / -1;
+  justify-self: center;
+  width: 36px;
+  height: 4px;
+  margin-bottom: 12px;
+  border-radius: 999px;
+  background: var(--line2);
+}
+
+.side-panel-head h2 {
+  margin: 0;
+  font-family: "BG", system-ui, sans-serif;
+  font-size: 24px;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+
+.side-panel-head p {
+  grid-column: 1 / -1;
+  margin: 4px 0 0;
+  color: var(--soft);
+  font-size: 14px;
+  line-height: 1.4;
+  text-wrap: pretty;
+}
+
+.side-panel-close {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--soft);
+  cursor: pointer;
+}
+
+.side-panel-close::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .side-panel-close:hover {
+    background: rgba(120, 100, 60, 0.08);
+    color: var(--ink);
+  }
+}
+
+.side-panel-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px 0 20px;
+}

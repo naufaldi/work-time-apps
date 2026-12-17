@@ -1,5 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { freshNote, freshOffer, inPlay, keptEffort, titleLength, todoCount } from "./tasks";
+import {
+  archiveGroups,
+  freshNote,
+  freshOffer,
+  inPlay,
+  keptEffort,
+  titleLength,
+  todoCount,
+} from "./tasks";
 import type { Snapshot, TaskView } from "./types";
 
 const snap = (phase: Snapshot["phase"], taskId: string | null) =>
@@ -47,10 +55,10 @@ describe("Start fresh offer", () => {
     expect(todoCount(1)).toBe("1 to-do");
     expect(todoCount(4)).toBe("4 to-dos");
     expect(freshNote(1)).toBe(
-      "Start fresh archives it. Its focus time stays in History, and you can restore it below.",
+      "Start fresh archives it. Its focus time stays in History, and you can restore it from Archive.",
     );
     expect(freshNote(4)).toBe(
-      "Start fresh archives them. Their focus time stays in History, and you can restore them below.",
+      "Start fresh archives them. Their focus time stays in History, and you can restore them from Archive.",
     );
   });
 });
@@ -58,4 +66,39 @@ describe("Start fresh offer", () => {
 test("a title is measured in characters, like the engine", () => {
   expect(titleLength(`${"a".repeat(119)}🍅`)).toBe(120);
   expect(titleLength("Tulis laporan")).toBe(13);
+});
+
+describe("Archive panel", () => {
+  const local = (d: number, h: number, m = 0) => new Date(2026, 11, d, h, m).getTime();
+  const archivedTask = (id: string, archivedAt: number) => ({ id, archivedAt }) as TaskView;
+  const view = (now: number, tasks: TaskView[]) =>
+    archiveGroups(tasks, now).map((g) => [g.label, g.tasks.map((t) => t.id)]);
+
+  test("groups archived to-dos by the local day they were archived, newest day first", () => {
+    const now = local(17, 9, 30);
+    expect(
+      view(now, [
+        archivedTask("this-morning", local(17, 8, 15)),
+        archivedTask("just-after-midnight", local(17, 0, 5)),
+        archivedTask("late-last-night", local(16, 23, 55)),
+        archivedTask("monday-a", local(14, 9, 0)),
+        archivedTask("monday-b", local(14, 9, 0)),
+      ]),
+    ).toEqual([
+      ["Today", ["this-morning", "just-after-midnight"]],
+      ["Yesterday", ["late-last-night"]],
+      ["Monday, 14 Dec", ["monday-a", "monday-b"]],
+    ]);
+  });
+
+  test("names a day from another year with its year", () => {
+    const now = new Date(2027, 0, 4, 9).getTime();
+    expect(view(now, [archivedTask("old", local(28, 18))])).toEqual([
+      ["Monday, 28 Dec 2026", ["old"]],
+    ]);
+  });
+
+  test("an empty archive has no groups", () => {
+    expect(archiveGroups([], local(17, 9))).toEqual([]);
+  });
 });
