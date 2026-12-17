@@ -39,6 +39,13 @@ pub struct TaskDeleteArgs {
     pub task_id: String,
 }
 
+/// The to-dos Start fresh offered, or the archived ones to restore (NAU-353).
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TaskIdsArgs {
+    pub task_ids: Vec<String>,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ExtraFocusArgs {
@@ -255,6 +262,22 @@ pub fn task_delete(app: AppHandle, args: TaskDeleteArgs) -> CmdResult<Snapshot> 
     })
 }
 
+#[tauri::command]
+pub fn tasks_archive(app: AppHandle, args: TaskIdsArgs) -> CmdResult<Snapshot> {
+    apply(&app, |e, now| {
+        e.tasks_archive(now, &args.task_ids)?;
+        Ok(Vec::new())
+    })
+}
+
+#[tauri::command]
+pub fn tasks_restore(app: AppHandle, args: TaskIdsArgs) -> CmdResult<Snapshot> {
+    apply(&app, |e, _| {
+        e.tasks_restore(&args.task_ids)?;
+        Ok(Vec::new())
+    })
+}
+
 /// Reads the active profile's history under the engine lock, so a profile switch can't mix data.
 #[tauri::command]
 pub fn history_query(app: AppHandle, args: HistoryArgs) -> CmdResult<HistoryWeek> {
@@ -446,6 +469,8 @@ pub fn register(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wr
         task_set_done,
         task_rename,
         task_delete,
+        tasks_archive,
+        tasks_restore,
         history_query,
         water_log,
         water_settings,
@@ -490,6 +515,8 @@ pub fn register(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wr
         task_set_done,
         task_rename,
         task_delete,
+        tasks_archive,
+        tasks_restore,
         history_query,
         water_log,
         water_settings,

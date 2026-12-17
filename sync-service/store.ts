@@ -23,7 +23,7 @@ export interface StoredRecord {
 }
 
 const KINDS: Record<string, readonly string[]> = {
-  task: ["title", "estimate", "done_at", "deleted", "created_at"],
+  task: ["title", "estimate", "done_at", "deleted", "created_at", "archived_at"],
   session: ["core", "extra_min", "link", "category"],
   break: ["core"],
   water: ["core", "deleted"],

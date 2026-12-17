@@ -36,6 +36,25 @@ BEGIN
 END;
 "#;
 
+/// Migration 7. Start fresh (NAU-353): an archived to-do leaves Today but keeps its row, effort
+/// and History. `archived_at` syncs as one last-writer-wins field (NULL means restored). A new
+/// to-do queues it only when it arrives archived, so ordinary new to-dos upload as before.
+/// The column is added by `migrate` first, only when missing, so a replay is harmless.
+pub const TASK_ARCHIVE_SCHEMA: &str = r#"
+DROP TRIGGER IF EXISTS sync_task_archived_insert;
+CREATE TRIGGER sync_task_archived_insert AFTER INSERT ON tasks
+WHEN new.archived_at IS NOT NULL AND (SELECT applying FROM sync_state WHERE id = 1) = 0
+BEGIN
+  INSERT OR REPLACE INTO sync_dirty VALUES ('task', new.id, 'archived_at', CAST(unixepoch('subsec') * 1000 AS INTEGER));
+END;
+DROP TRIGGER IF EXISTS sync_task_archived;
+CREATE TRIGGER sync_task_archived AFTER UPDATE OF archived_at ON tasks
+WHEN old.archived_at IS NOT new.archived_at AND (SELECT applying FROM sync_state WHERE id = 1) = 0
+BEGIN
+  INSERT OR REPLACE INTO sync_dirty VALUES ('task', new.id, 'archived_at', CAST(unixepoch('subsec') * 1000 AS INTEGER));
+END;
+"#;
+
 const MIGRATIONS: &[&str] = &[
     r#"
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -111,13 +130,25 @@ CREATE INDEX water_kind_at ON water(kind, at);
     crate::sync::store::WATER_SCHEMA,
     crate::sync::store::EDIT_SCHEMA,
     WATER_TIMED_SCHEMA,
+    TASK_ARCHIVE_SCHEMA,
 ];
+
+fn has_column(conn: &Connection, table: &str, column: &str) -> rusqlite::Result<bool> {
+    let mut stmt = conn.prepare(&format!("PRAGMA table_info({table})"))?;
+    let names = stmt
+        .query_map([], |r| r.get::<_, String>(1))?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(names.iter().any(|n| n == column))
+}
 
 pub fn migrate(conn: &mut Connection) -> rusqlite::Result<()> {
     conn.pragma_update(None, "foreign_keys", "ON")?;
     let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
     for (i, sql) in MIGRATIONS.iter().enumerate().skip(version as usize) {
         let tx = conn.transaction()?;
+        if *sql == TASK_ARCHIVE_SCHEMA && !has_column(&tx, "tasks", "archived_at")? {
+            tx.execute_batch("ALTER TABLE tasks ADD COLUMN archived_at INTEGER;")?;
+        }
         tx.execute_batch(sql)?;
         tx.pragma_update(None, "user_version", (i + 1) as i64)?;
         tx.commit()?;

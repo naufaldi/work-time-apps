@@ -14,6 +14,30 @@ export function keptEffort(t: Pick<TaskView, "pomodoros" | "focusMs">): string {
   return `Its ${p} and ${minutes(t.focusMs)} stay in History as untitled.`;
 }
 
+/** Start fresh's offer (NAU-353): how many to-dos from before today it would archive, split
+ * into open and done, or null when nothing older is listed. */
+export function freshOffer(
+  s: Pick<Snapshot, "tasks" | "olderTaskIds">,
+): { ids: string[]; open: number; done: number } | null {
+  const older = new Set(s.olderTaskIds);
+  const listed = s.tasks.filter((t) => older.has(t.id));
+  if (listed.length === 0) return null;
+  const done = listed.filter((t) => t.doneAt !== null).length;
+  return { ids: listed.map((t) => t.id), open: listed.length - done, done };
+}
+
+/** "1 to-do", "3 to-dos". */
+export function todoCount(n: number): string {
+  return `${n} ${n === 1 ? "to-do" : "to-dos"}`;
+}
+
+/** What Start fresh does, in words that match the count. */
+export function freshNote(n: number): string {
+  return n === 1
+    ? "Start fresh archives it. Its focus time stays in History, and you can restore it below."
+    : "Start fresh archives them. Their focus time stays in History, and you can restore them below.";
+}
+
 /** Title length the way the engine counts it: Unicode characters, not UTF-16 units. */
 export function titleLength(title: string): number {
   return [...title].length;

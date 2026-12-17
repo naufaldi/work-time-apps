@@ -92,6 +92,8 @@ export const api = {
   renameTask: (taskId: string, title: string) =>
     call<Snapshot>("task_rename", { args: { taskId, title } }),
   deleteTask: (taskId: string) => call<Snapshot>("task_delete", { args: { taskId } }),
+  archiveTasks: (taskIds: string[]) => call<Snapshot>("tasks_archive", { args: { taskIds } }),
+  restoreTasks: (taskIds: string[]) => call<Snapshot>("tasks_restore", { args: { taskIds } }),
   history: (day: string) => call<HistoryWeek>("history_query", { args: { day } }),
   logDrink: () => call<Snapshot>("water_log", { args: { kind: "drank", nudgeId: null } }),
   undoDrink: (drinkId: string) => call<Snapshot>("water_undo", { args: { drinkId } }),

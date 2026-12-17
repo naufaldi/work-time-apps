@@ -1,0 +1,129 @@
+/* Start fresh (NAU-353): the quiet offer card and the Archived fold at the end of Today. */
+
+.today .fresh-card {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.today .fresh-card p {
+  flex: 1 1 420px;
+  min-width: 0;
+}
+
+.today .fresh-card b {
+  font-variant-numeric: tabular-nums;
+}
+
+.today .fresh-note {
+  display: block;
+  margin-top: 2px;
+  font-size: 13.5px;
+  color: var(--faint);
+  text-wrap: pretty;
+}
+
+.today .fresh-card .acts {
+  margin-left: auto;
+}
+
+.today .archived {
+  display: block;
+  margin-top: 28px;
+}
+
+.today .archived-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--faint);
+  font-size: 12px;
+  font-weight: 750;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 150ms ease-out;
+}
+
+.today .archived-head:hover {
+  background: rgba(60, 40, 10, 0.035);
+}
+
+.today .archived-count {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(60, 40, 10, 0.07);
+  color: var(--soft);
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.today .archived-chevron {
+  width: 7px;
+  height: 7px;
+  margin-left: 2px;
+  border-right: 1.7px solid currentColor;
+  border-bottom: 1.7px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+  transition: transform 180ms var(--ease);
+}
+
+.today .archived-head[data-open] .archived-chevron {
+  transform: translateY(1px) rotate(-135deg);
+}
+
+.today .archived [data-slot="collapsible-panel"] {
+  height: var(--collapsible-panel-height);
+  overflow: hidden;
+  transition: height 180ms var(--ease);
+}
+
+.today .archived [data-slot="collapsible-panel"]:is([data-starting-style], [data-ending-style]) {
+  height: 0;
+}
+
+.today .archived-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.today .archived-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.today .archived-row-title {
+  display: block;
+  overflow: hidden;
+  font-family: "BG", system-ui, sans-serif;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--soft);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.today .archived-row-meta {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--faint);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .today .archived-chevron,
+  .today .archived [data-slot="collapsible-panel"] {
+    transition: none;
+  }
+}

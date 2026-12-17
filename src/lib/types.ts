@@ -71,7 +71,12 @@ export interface Snapshot {
   /** Category of the session the timer is on; null when nothing is running. */
   sessionCategory: string | null;
   today: DayStats;
+  /** Today's to-dos; archived ones are left out. */
   tasks: TaskView[];
+  /** To-dos from before today that Start fresh would archive now (NAU-353). */
+  olderTaskIds: string[];
+  /** Archived to-dos, most recently archived first, with their kept effort. */
+  archived: TaskView[];
   water: WaterView;
 }
 

@@ -107,6 +107,29 @@ describe("sync service", () => {
     expect(page.records[0].fields.deleted.v).toBe(true);
   });
 
+  test("a to-do's archive and later restore sync as one last-writer-wins field", async () => {
+    const { call } = service();
+    await call("POST", "/v1/push", "at-ana", { ops: [taskOp("op-1", "t1", "Old plan", 1_000)] });
+    const archive = {
+      opId: "op-2",
+      kind: "task",
+      id: "t1",
+      fields: { archived_at: { v: 5_000, hlc: hlc(5_000) } },
+    };
+    expect((await call("POST", "/v1/push", "at-ana", { ops: [archive] })).status).toBe(200);
+    const restore = {
+      opId: "op-3",
+      kind: "task",
+      id: "t1",
+      fields: { archived_at: { v: null, hlc: hlc(6_000, "dev2") } },
+    };
+    expect((await call("POST", "/v1/push", "at-ana", { ops: [restore] })).status).toBe(200);
+    const page = await (await call("GET", "/v1/changes?after=0", "at-ana")).json();
+    expect(page.records).toHaveLength(1);
+    expect(page.records[0].fields.archived_at).toEqual({ v: null, hlc: hlc(6_000, "dev2") });
+    expect(page.records[0].fields.title.v).toBe("Old plan");
+  });
+
   test("pages follow the cursor without gaps or repeats", async () => {
     const { call } = service();
     const ops = Array.from({ length: 5 }, (_, i) =>

@@ -16,6 +16,8 @@ permissions = [
   "allow-task-set-done",
   "allow-task-rename",
   "allow-task-delete",
+  "allow-tasks-archive",
+  "allow-tasks-restore",
   "allow-history-query",
   "allow-water-log",
   "allow-water-settings",

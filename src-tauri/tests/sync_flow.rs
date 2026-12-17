@@ -1248,3 +1248,87 @@ fn a_running_focus_keeps_its_category_and_link_until_it_finishes() {
     assert_eq!(win.count("SELECT COUNT(*) FROM sessions"), 1);
     assert_eq!(task_of(&win, &spec).pomodoros, 1);
 }
+
+// --- Start fresh: archive and restore sync as one field (NAU-353) ---
+
+#[test]
+fn archiving_on_one_computer_hides_the_to_do_on_the_other_and_a_later_restore_wins() {
+    let f = fixture();
+    let (mut mac, mut win) = pair(&f, "user_ana");
+    let yesterday = T0 - 24 * HOUR;
+    let old = mac
+        .engine
+        .task_create(yesterday, "Old plan", Some(2))
+        .unwrap();
+    let kept = mac.engine.task_create(T0, "Today plan", None).unwrap();
+    mac.pomodoro(yesterday + MIN, Some(old.clone()));
+    both(&mac, &win);
+    let effort = task_of(&win, &old);
+
+    let moved = mac
+        .engine
+        .tasks_archive(T0 + MIN, std::slice::from_ref(&old))
+        .unwrap();
+    assert_eq!(moved, vec![old.clone()]);
+    both(&mac, &win);
+    let on_win = win.engine.snapshot(T0 + 2 * MIN).unwrap();
+    assert_eq!(
+        on_win
+            .tasks
+            .iter()
+            .map(|t| t.id.clone())
+            .collect::<Vec<_>>(),
+        vec![kept.clone()]
+    );
+    assert_eq!(
+        on_win.archived,
+        vec![effort.clone()],
+        "kept effort on the other computer"
+    );
+
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    win.engine
+        .tasks_restore(std::slice::from_ref(&old))
+        .unwrap();
+    both(&mac, &win);
+    assert_eq!(task_of(&mac, &old), effort, "restored with the same effort");
+    assert!(mac.engine.archived_tasks().unwrap().is_empty());
+    assert_eq!(mac.count("SELECT COUNT(*) FROM tasks WHERE deleted = 1"), 0);
+}
+
+#[test]
+fn an_archived_signed_out_to_do_stays_archived_after_moving_into_the_account() {
+    let base = std::env::temp_dir().join(format!("wt-merge-archive-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).unwrap();
+    let local = base.join("local.db");
+    let account = base.join("account.db");
+    let mut l = Engine::open(&local, T0).unwrap();
+    let t = l
+        .task_create(T0 - 24 * HOUR, "Archived locally", None)
+        .unwrap();
+    l.tasks_archive(T0, std::slice::from_ref(&t)).unwrap();
+    drop(l);
+    let a = Engine::open(&account, T0).unwrap();
+    let mut c = store::open(&account).unwrap();
+    store::move_local_into(&mut c, &local).unwrap();
+    assert!(a.tasks().unwrap().is_empty());
+    assert_eq!(
+        a.archived_tasks()
+            .unwrap()
+            .iter()
+            .map(|x| x.id.clone())
+            .collect::<Vec<_>>(),
+        vec![t.clone()]
+    );
+    assert_eq!(
+        c.query_row(
+            "SELECT COUNT(*) FROM sync_dirty WHERE record_id = ?1 AND field = 'archived_at'",
+            [&t],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        1,
+        "the archive uploads with the moved to-do"
+    );
+}
