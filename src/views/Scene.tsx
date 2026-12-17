@@ -336,7 +336,7 @@ export function Scene({
           </div>
         </form>
       </Sheet>
-      <SceneNotebook snapshot={s} run={run} onTaskAdded={onTaskAdded} />
+      <SceneNotebook snapshot={s} run={run} onTaskAdded={onTaskAdded} nextCategory={nextCategory} />
     </section>
   );
 }
