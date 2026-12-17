@@ -6,6 +6,7 @@ import { completionLine, dial, hhmm, type Live } from "../lib/format";
 import type { Meeting, Snapshot } from "../lib/types";
 import { PauseIcon, PlayIcon, Sheet, SheetClose } from "../ui";
 import "./Completion.css";
+import "./Scene.css";
 import { SceneNotebook } from "./SceneNotebook";
 
 interface SceneProps {
@@ -240,8 +241,16 @@ export function Scene({
           )}
         </div>
         <div className="time" role="timer" aria-label={`${kind(s)} ${time}`}>
-          {time}
-          {s.badge ? <span className="badge">break waiting</span> : null}
+          <span className="dial">
+            <span className="digits" aria-hidden="true">
+              <span>{time[0]}</span>
+              <span>{time[1]}</span>
+              <span>:</span>
+              <span>{time[3]}</span>
+              <span>{time[4]}</span>
+            </span>
+            {s.badge ? <span className="badge">break waiting</span> : null}
+          </span>
         </div>
         <p className="ssub">{subtitle(s)}</p>
         {meeting ? (
@@ -262,8 +271,11 @@ export function Scene({
             aria-keyshortcuts="Space"
           >
             <span className="dot">{p.pause ? <PauseIcon /> : <PlayIcon />}</span>
-            <span>{p.text}</span>{" "}
-            <span aria-hidden="true">
+            <span className="primary-label">
+              {s.phase === "focus" ? <span aria-hidden="true">Resume</span> : null}
+              <span>{p.text}</span>
+            </span>
+            <span className="shortcut" aria-hidden="true">
               <kbd>Space</kbd>
             </span>
           </button>
