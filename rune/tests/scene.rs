@@ -1,0 +1,488 @@
+use std::sync::atomic::Ordering;
+
+use engine::Command;
+use rune::{App, Env, Runtime};
+use scene::Host;
+use work_time_core::commands::{SceneryArgs, StartFocusArgs};
+use work_time_rune::{
+    engine,
+    wiring::{self, AppState, Event, Surface, dispatch},
+};
+#[path = "../src/scene/mod.rs"]
+mod scene;
+
+#[path = "../src/harness.rs"]
+#[allow(dead_code)]
+mod harness;
+use harness::{Fixture, MIN, T0, temp_dir};
+
+#[derive(Default)]
+struct Window {
+    root: AppState,
+    scene: scene::Scene,
+}
+
+impl Host for Window {
+    fn scene(&self) -> &scene::Scene {
+        &self.scene
+    }
+    fn scene_mut(&mut self) -> &mut scene::Scene {
+        &mut self.scene
+    }
+    fn snapshot(&self) -> Option<&work_time_core::model::Snapshot> {
+        self.root.snapshot()
+    }
+    fn dispatch(&mut self, event: Event) {
+        dispatch(&mut self.root, event);
+        if self.root.surface != Surface::Scene {
+            self.scene.leave();
+        }
+    }
+    fn local_time(ms: i64) -> String {
+        let m = ms / 60_000;
+        format!("{:02}:{:02}", (m / 60) % 24, m % 60)
+    }
+}
+
+fn sync(rt: &mut Runtime<Window>, f: &Fixture) {
+    f.flush();
+    for _ in 0..32 {
+        rt.frame(1.0 / 60.0);
+    }
+}
+
+fn advance(f: &Fixture, ms: i64) {
+    let mut left = ms;
+    while left > 0 {
+        let delta = left.min(30_000);
+        f.clock.fetch_add(delta, Ordering::SeqCst);
+        f.tick();
+        f.flush();
+        left -= delta;
+    }
+}
+
+fn start(size: (f32, f32)) -> (Runtime<Window>, Fixture) {
+    let mut spec = rune::AppSpec::new("Scene", size, Window::default, |s, cx| {
+        let ui = wt_ui::Ui::install(cx);
+        rune::el()
+            .key("app")
+            .w_full()
+            .h_full()
+            .child(scene::view(s, &ui))
+    });
+    spec.fonts = wt_ui::typography::FONTS;
+    spec.families = wt_ui::typography::FAMILIES;
+    spec.poll = Some(|h, _, tx| {
+        let old = h.root.snapshot().map(|s| s.scenery);
+        let prior = h.root.notice.clone();
+        let mut changed = wiring::poll(&mut h.root);
+        if let Some(s) = h.root.snapshot() {
+            changed |= h
+                .scene
+                .observe(s, h.root.notice != prior && h.root.notice.is_some());
+            if changed {
+                if old == Some(s.scenery) {
+                    tx.instant();
+                } else {
+                    tx.animated();
+                }
+            }
+        }
+        changed
+    });
+    spec.on_key = Some(|h, k, _| {
+        if k.key == rune::Key::Text(" ".into())
+            && let Some(event) = h.snapshot().and_then(|s| h.scene.primary(s))
+        {
+            h.dispatch(event);
+            return true;
+        }
+        false
+    });
+    let mut rt = App::new(spec).headless_runtime(size, Env::new(false, 1.0));
+    let f = Fixture::new(T0);
+    rt.state.root.attach(f.connect(temp_dir()));
+    rt.state.dispatch(Event::Navigate(Surface::Scene));
+    sync(&mut rt, &f);
+    (rt, f)
+}
+
+fn capture(rt: &mut Runtime<Window>, name: &str) {
+    if let Some(dir) = std::env::var_os("SCENE_RENDERS") {
+        let (w, h, rgba) = rt.capture_subtree_pixels("app").unwrap().to_rgba().unwrap();
+        rune::render::write_png(
+            &std::path::PathBuf::from(dir).join(format!("{name}.png")),
+            w,
+            h,
+            &rgba,
+        )
+        .unwrap();
+    }
+}
+
+#[test]
+fn every_landscape_shows_the_same_live_countdown() {
+    let (mut rt, f) = start((1200., 700.));
+    rt.state
+        .dispatch(Event::Engine(Command::StartFocus(StartFocusArgs {
+            task_id: None,
+            category: None,
+        })));
+    sync(&mut rt, &f);
+    advance(&f, 6 * MIN + 1000);
+    let mut seen = 0;
+    for name in ["hills", "coast", "pines"] {
+        rt.state
+            .dispatch(Event::Engine(Command::SetScenery(SceneryArgs {
+                scenery: name.into(),
+            })));
+        sync(&mut rt, &f);
+        capture(&mut rt, name);
+        if rt.find_by_role("label", "18:59").is_ok() {
+            seen += 1;
+        }
+    }
+    assert_eq!(seen, 3);
+}
+
+#[test]
+fn quick_add_does_not_retime_focus_and_pause_holds_until_resume() {
+    let (mut rt, f) = start((720., 460.));
+    capture(&mut rt, "compact");
+    rt.click_by_role("button", "Start focus");
+    sync(&mut rt, &f);
+    assert_eq!(rt.state.snapshot().unwrap().phase, "focus");
+    let deadline = rt.state.snapshot().unwrap().deadline_ms;
+    rt.click_by_role("textbox", "Quick add");
+    for ch in "Read notes".chars() {
+        rt.key(rune::KeyEvent {
+            key: rune::Key::Text(ch.to_string()),
+            mods: Default::default(),
+        });
+    }
+    rt.click_by_role("button", "Add to Today");
+    sync(&mut rt, &f);
+    let s = rt.state.snapshot().unwrap();
+    assert_eq!(s.tasks.len(), 1);
+    assert_eq!(s.tasks[0].title, "Read notes");
+    assert_eq!(s.deadline_ms, deadline);
+    assert_eq!(s.task_id, None);
+    rt.click_by_role("button", "Pause");
+    sync(&mut rt, &f);
+    capture(&mut rt, "paused");
+    f.clock.store(T0 + MIN, Ordering::SeqCst);
+    f.tick();
+    sync(&mut rt, &f);
+    assert!(rt.state.snapshot().unwrap().paused);
+    rt.click_by_role("button", "Resume");
+    sync(&mut rt, &f);
+    assert_eq!(
+        rt.state.snapshot().unwrap().deadline_ms,
+        deadline.map(|d| d + MIN)
+    );
+    rt.click_by_role("button", "← Today");
+    assert_eq!(rt.state.root.surface, Surface::Today);
+}
+
+#[test]
+fn notebook_play_uses_the_next_category_then_waits_for_a_manual_break() {
+    let (mut rt, f) = start((1100., 660.));
+    capture(&mut rt, "ready");
+    rt.click_by_role("button", "General");
+    sync(&mut rt, &f);
+    capture(&mut rt, "category");
+    rt.click_by_role("textbox", "Category");
+    rt.key(rune::KeyEvent {
+        key: rune::Key::Text("a".into()),
+        mods: rune::Mods {
+            ctrl: true,
+            ..Default::default()
+        },
+    });
+    rt.key(rune::KeyEvent {
+        key: rune::Key::Text("Writing".into()),
+        mods: Default::default(),
+    });
+    rt.click_by_role("button", "Save category");
+    sync(&mut rt, &f);
+    rt.state.dispatch(Event::Engine(Command::TaskCreate(
+        work_time_core::commands::TaskCreateArgs {
+            title: "Draft outline".into(),
+            estimate: None,
+        },
+    )));
+    sync(&mut rt, &f);
+    rt.click_by_role("button", "Show list");
+    sync(&mut rt, &f);
+    rt.click_by_role("button", "Play Draft outline");
+    sync(&mut rt, &f);
+    let s = rt.state.snapshot().unwrap();
+    assert_eq!(s.session_category.as_deref(), Some("Writing"));
+    assert_eq!(s.task_title.as_deref(), Some("Draft outline"));
+    capture(&mut rt, "playing");
+    advance(&f, 25 * MIN);
+    sync(&mut rt, &f);
+    assert_eq!(rt.state.snapshot().unwrap().phase, "focusOver");
+    rt.find_by_role("label", "25:00").unwrap();
+    capture(&mut rt, "done");
+    rt.click_by_role("button", "Start 5-minute break");
+    sync(&mut rt, &f);
+    assert_eq!(rt.state.snapshot().unwrap().phase, "break");
+    rt.find_by_role("label", "05:00").unwrap();
+    capture(&mut rt, "break");
+    assert!(
+        rt.find_by_role("button", "Play Draft outline")
+            .unwrap()
+            .disabled
+    );
+    assert!(rt.find_by_role("button", "On break").unwrap().disabled);
+}
+
+fn key(rt: &mut Runtime<Window>, key: rune::Key) {
+    rt.key(rune::KeyEvent {
+        key,
+        mods: Default::default(),
+    });
+    rt.frame(1. / 60.);
+}
+
+fn opacity(rt: &Runtime<Window>, key: &str) -> f32 {
+    rt.elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some(key))
+        .unwrap()
+        .opacity
+}
+
+#[test]
+fn switching_mid_focus_is_interruptible_and_does_not_replace_a_draft_or_move_controls() {
+    let (mut rt, f) = start((720., 464.));
+    assert!(!rt.animating());
+    rt.state.dispatch(Event::Engine(Command::TaskCreate(
+        work_time_core::commands::TaskCreateArgs {
+            title: "Line edits".into(),
+            estimate: None,
+        },
+    )));
+    sync(&mut rt, &f);
+    rt.click_by_role("button", "Show list");
+    sync(&mut rt, &f);
+    rt.click_by_role("button", "Play Line edits");
+    sync(&mut rt, &f);
+    let s = rt.state.snapshot().unwrap();
+    let before = (s.session_id.clone(), s.task_id.clone(), s.deadline_ms);
+    let pause = rt.find_by_role("button", "Pause").unwrap().rect;
+    rt.click_by_role("textbox", "Quick add");
+    key(&mut rt, rune::Key::Text("Next draft".into()));
+    rt.click("scene/scenery-trigger");
+    sync(&mut rt, &f);
+    capture(&mut rt, "picker");
+    key(&mut rt, rune::Key::Down);
+    key(&mut rt, rune::Key::Enter);
+    f.flush();
+    for _ in 0..6 {
+        rt.frame(1. / 60.);
+    }
+    assert_eq!(rt.state.snapshot().unwrap().scenery, "coast");
+    let middle = opacity(&rt, "scene/coast");
+    assert!(middle > 0. && middle < 1., "{middle}");
+    capture(&mut rt, "fading");
+    rt.state
+        .dispatch(Event::Engine(Command::SetScenery(SceneryArgs {
+            scenery: "pines".into(),
+        })));
+    f.flush();
+    rt.frame(1. / 60.);
+    assert!((opacity(&rt, "scene/coast") - middle).abs() < 0.2);
+    sync(&mut rt, &f);
+    assert_eq!(opacity(&rt, "scene/pines"), 1.);
+    let s = rt.state.snapshot().unwrap();
+    assert_eq!(
+        before,
+        (s.session_id.clone(), s.task_id.clone(), s.deadline_ms)
+    );
+    assert_eq!(pause, rt.find_by_role("button", "Pause").unwrap().rect);
+    capture(&mut rt, "switched");
+    rt.click_by_role("button", "Add to Today");
+    sync(&mut rt, &f);
+    assert!(
+        rt.state
+            .snapshot()
+            .unwrap()
+            .tasks
+            .iter()
+            .any(|t| t.title == "Next draft")
+    );
+}
+
+#[test]
+fn reduced_motion_switches_at_once_and_the_sun_tracks_only_the_session_clock() {
+    let (mut rt, f) = start((1200., 700.));
+    rt.set_system_reduced_motion(true);
+    key(&mut rt, rune::Key::Text(" ".into()));
+    sync(&mut rt, &f);
+    let sunrise = rt.find("scene/sun").unwrap();
+    rt.click("scene/scenery-trigger");
+    sync(&mut rt, &f);
+    rt.click("scene/scenery-option-coast");
+    f.flush();
+    rt.frame(1. / 60.);
+    assert_eq!(opacity(&rt, "scene/coast"), 1.);
+    assert_eq!(opacity(&rt, "scene/hills"), 0.);
+    advance(&f, 12 * MIN + 30_000);
+    sync(&mut rt, &f);
+    let noon = rt.find("scene/sun").unwrap();
+    assert!(noon.0 > sunrise.0 && noon.1 < sunrise.1);
+    rt.click_by_role("button", "Pause");
+    sync(&mut rt, &f);
+    advance(&f, MIN);
+    sync(&mut rt, &f);
+    assert_eq!(rt.find("scene/sun"), Some(noon));
+    rt.find_by_role("label", "12:30").unwrap();
+    assert!(!rt.animating());
+}
+
+fn rect(rt: &Runtime<Window>, key: &str) -> [f32; 4] {
+    rt.elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some(key))
+        .unwrap()
+        .rect
+}
+
+#[test]
+fn resizing_with_a_full_notebook_leaves_the_clock_and_buttons_clear() {
+    let (mut rt, f) = start((1200., 700.));
+    for n in 0..5 {
+        rt.state.dispatch(Event::Engine(Command::TaskCreate(
+            work_time_core::commands::TaskCreateArgs {
+                title: format!("{n} {}", "W".repeat(115)),
+                estimate: Some(3),
+            },
+        )));
+    }
+    sync(&mut rt, &f);
+    rt.click_by_role("button", "Show list");
+    sync(&mut rt, &f);
+    rt.click_by_role("button", "Start focus");
+    sync(&mut rt, &f);
+    for (w, h) in [
+        (720., 464.),
+        (800., 550.),
+        (900., 620.),
+        (1200., 700.),
+        (720., 900.),
+    ] {
+        rt.set_viewport((w, h), 1.);
+        sync(&mut rt, &f);
+        let [_, y, _, height] = rect(&rt, "scene/primary");
+        let [_, book, _, _] = rect(&rt, "scene/notebook");
+        capture(&mut rt, &format!("resize-{h}"));
+        assert!(
+            y + height + 6. <= book,
+            "{w} x {h}: controls {} vs notebook {book}",
+            y + height
+        );
+        let [x, _, width, _] = rect(&rt, "scene/dial");
+        assert!(
+            x > 166. && x + width < w,
+            "room for scenery menu {w} x {h}: {x} {width}"
+        );
+        let [x, y, width, height] = rect(&rt, "scene/add");
+        assert!(x + width <= w && y + height <= h);
+    }
+}
+
+#[test]
+fn changing_a_running_category_and_reassigning_play_preserve_the_deadline_and_session() {
+    let (mut rt, f) = start((900., 620.));
+    rt.click_by_role("button", "Start focus");
+    sync(&mut rt, &f);
+    let s = rt.state.snapshot().unwrap();
+    let before = (s.session_id.clone(), s.deadline_ms);
+    rt.click_by_role("button", "General");
+    sync(&mut rt, &f);
+    key(&mut rt, rune::Key::Escape);
+    sync(&mut rt, &f);
+    assert!(rt.find("scene/editor").is_none());
+    rt.click_by_role("button", "General");
+    sync(&mut rt, &f);
+    rt.key(rune::KeyEvent {
+        key: rune::Key::Text("a".into()),
+        mods: rune::Mods {
+            ctrl: true,
+            ..Default::default()
+        },
+    });
+    key(&mut rt, rune::Key::Text("Editing".into()));
+    key(&mut rt, rune::Key::Enter);
+    sync(&mut rt, &f);
+    assert_eq!(
+        rt.state.snapshot().unwrap().session_category.as_deref(),
+        Some("Editing")
+    );
+    rt.click_by_role("textbox", "Quick add");
+    key(&mut rt, rune::Key::Text("Read aloud".into()));
+    key(&mut rt, rune::Key::Enter);
+    key(&mut rt, rune::Key::Enter);
+    sync(&mut rt, &f);
+    assert_eq!(rt.state.snapshot().unwrap().tasks.len(), 1);
+    rt.click_by_role("button", "Show list");
+    sync(&mut rt, &f);
+    rt.click_by_role("button", "Play Read aloud");
+    sync(&mut rt, &f);
+    let s = rt.state.snapshot().unwrap();
+    assert_eq!(s.task_title.as_deref(), Some("Read aloud"));
+    assert_eq!(s.session_category.as_deref(), Some("Editing"));
+    assert_eq!(before, (s.session_id.clone(), s.deadline_ms));
+}
+
+#[test]
+fn invalid_jots_never_create_a_task_and_an_away_gap_disables_the_timer() {
+    let (mut rt, f) = start((720., 464.));
+    rt.click_by_role("textbox", "Quick add");
+    key(&mut rt, rune::Key::Text("x".repeat(121)));
+    key(&mut rt, rune::Key::Enter);
+    sync(&mut rt, &f);
+    assert!(rt.state.snapshot().unwrap().tasks.is_empty());
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|e| e.text.as_deref() == Some("Keep the title under 120 characters."))
+    );
+    rt.click_by_role("button", "Start focus");
+    sync(&mut rt, &f);
+    f.clock.store(T0 + 3 * MIN, Ordering::SeqCst);
+    f.tick();
+    sync(&mut rt, &f);
+    assert_eq!(rt.state.snapshot().unwrap().phase, "gapPending");
+    assert!(rt.find_by_role("button", "Answer first").unwrap().disabled);
+    assert!(
+        rt.state
+            .scene
+            .primary(rt.state.snapshot().unwrap())
+            .is_none()
+    );
+}
+
+#[test]
+fn completion_offers_an_alternative_to_break_and_a_finished_break_does_not_restart() {
+    let (mut rt, f) = start((720., 464.));
+    rt.click_by_role("button", "Start focus");
+    sync(&mut rt, &f);
+    advance(&f, 25 * MIN);
+    sync(&mut rt, &f);
+    rt.click_by_role("button", "Start next focus");
+    sync(&mut rt, &f);
+    assert_eq!(rt.state.snapshot().unwrap().phase, "focus");
+    advance(&f, 25 * MIN);
+    sync(&mut rt, &f);
+    rt.click_by_role("button", "Start 5-minute break");
+    sync(&mut rt, &f);
+    advance(&f, 5 * MIN);
+    sync(&mut rt, &f);
+    assert_eq!(rt.state.snapshot().unwrap().phase, "breakOver");
+    rt.find_by_role("label", "25:00").unwrap();
+    rt.find_by_role("button", "Start focus").unwrap();
+}

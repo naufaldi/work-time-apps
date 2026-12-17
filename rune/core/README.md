@@ -11,16 +11,16 @@ plus the typed boundary in `commands.rs`.
 
 ## Modules
 
-| Module | What it owns |
-| --- | --- |
-| `engine` | The single owner of the timer phase: reconcile, credit, gap keep/discard, tasks, effort, archive, categories, scenery. |
-| `water` | Drink logging, servings, targets, work hours, Undo, and the two reminder kinds (break card and timed). |
-| `history`, `export` | The read models over finished work: the week strip and day timeline, and CSV/JSON exports. |
-| `db`, `sync_schema` | The eight migrations and the sync tables and change-capture triggers they install. |
-| `profile` | Where each account's database lives, profile switching, and sign-out cleanup with an unfinished-cleanup marker. |
-| `notify` | Alert words (`alert_message`, `test_message`), the delivery boundary (`Notifier`, `dispatch`), the per-computer switch (`NotifyPrefs`), permission view types. |
-| `mini`, `tray` | The mini window's one primary action (`primary_action`, `run_primary`, `MiniPrefs`) and the tray text (`tray_text`, `tray_icon_kind`). |
-| `commands` | The typed boundary every surface calls: argument structs (camelCase, unknown fields refused) and one function per command. |
+| Module              | What it owns                                                                                                                                                   |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `engine`            | The single owner of the timer phase: reconcile, credit, gap keep/discard, tasks, effort, archive, categories, scenery.                                         |
+| `water`             | Drink logging, servings, targets, work hours, Undo, and the two reminder kinds (break card and timed).                                                         |
+| `history`, `export` | The read models over finished work: the week strip and day timeline, and CSV/JSON exports.                                                                     |
+| `db`, `sync_schema` | The eight migrations and the sync tables and change-capture triggers they install.                                                                             |
+| `profile`           | Where each account's database lives, profile switching, and sign-out cleanup with an unfinished-cleanup marker.                                                |
+| `notify`            | Alert words (`alert_message`, `test_message`), the delivery boundary (`Notifier`, `dispatch`), the per-computer switch (`NotifyPrefs`), permission view types. |
+| `mini`, `tray`      | The mini window's one primary action (`primary_action`, `run_primary`, `MiniPrefs`) and the tray text (`tray_text`, `tray_icon_kind`).                         |
+| `commands`          | The typed boundary every surface calls: argument structs (camelCase, unknown fields refused) and one function per command.                                     |
 
 ## What the shell must do
 
