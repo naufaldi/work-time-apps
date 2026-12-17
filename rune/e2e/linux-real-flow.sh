@@ -1,0 +1,227 @@
+#!/usr/bin/env bash
+# Linux real flow for the joined app (NAU-431): the real work-time binary in real windows under
+# Xvfb + openbox, its tray on a private session bus, a real notification server (dunst) and the
+# real profile on disk. Every run uses fresh data folders made inside <work dir>.
+#
+#   cargo build --locked --release --features e2e-clock
+#   bash e2e/linux-real-flow.sh target/release/work-time <work dir> <screens dir>
+#
+# The e2e-clock feature is test only: <data dir>/clock-offset-ms moves the app's clock. Never
+# enable it in a build you ship.
+#
+# Needs: Xvfb, openbox, dbus-daemon, dbus-monitor, gdbus, busctl, dunst, wmctrl, xdotool,
+# ImageMagick import, sqlite3, python3.
+set -u
+BIN=$(realpath "$1"); mkdir -p "$2" "$3"; WORK=$(realpath "$2"); SHOTS=$(realpath "$3")
+pass=0; fail=0
+check() { if eval "$2"; then echo "PASS $1"; pass=$((pass+1)); else echo "FAIL $1"; fail=$((fail+1)); fi; }
+wait_for() { for _ in $(seq 1 "${2:-50}"); do eval "$1" && return 0; sleep 0.2; done; return 1; }
+stop() { for p in "$@"; do [[ "$p" =~ ^[0-9]+$ ]] && [ "$p" -gt 1 ] && kill "$p" 2>/dev/null; done; return 0; }
+
+export DISPLAY=:${E2E_DISPLAY:-95}
+export XDG_RUNTIME_DIR=$(mktemp -d); chmod 700 "$XDG_RUNTIME_DIR"
+Xvfb "$DISPLAY" -screen 0 1280x800x24 >/dev/null 2>&1 & XVFB=$!
+sleep 1
+openbox >/dev/null 2>&1 & WM=$!
+PIDS=()
+APP=""
+DUNSTRC="$XDG_RUNTIME_DIR/dunstrc"
+printf '[global]\n    origin = bottom-left\n    offset = (10, 10)\n' >"$DUNSTRC"
+cleanup() { stop "$APP" "${PIDS[@]}" "$WM" "$XVFB"; }
+trap cleanup EXIT
+
+# bus <name> <extra policy>: a private session bus with no service activation.
+bus() {
+  local conf="$XDG_RUNTIME_DIR/$1.conf" sock="$XDG_RUNTIME_DIR/$1.sock"
+  cat >"$conf" <<EOF
+<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+  <type>session</type>
+  <listen>unix:path=$sock</listen>
+  <auth>EXTERNAL</auth>
+  <policy context="default">
+    <allow send_destination="*" eavesdrop="true"/>
+    <allow eavesdrop="true"/>
+    <allow own="*"/>
+    $2
+  </policy>
+</busconfig>
+EOF
+  dbus-daemon --config-file="$conf" --fork --print-pid=1 >"$XDG_RUNTIME_DIR/$1.pid"
+  echo "unix:path=$sock"
+}
+
+win() { wmctrl -l | awk -v t="$1" '{ $1=$1; id=$1; $1=$2=$3=""; sub(/^ +/,""); if ($0==t) print id }'; }
+count() { win "$1" | wc -l; }
+tray_conn() { for u in $(busctl --address="$BUS" list 2>/dev/null | awk -v p="$APP" '$2==p && $1 ~ /^:/ {print $1}'); do
+  busctl --address="$BUS" tree "$u" 2>/dev/null | grep -q /StatusNotifierItem && { echo "$u"; return; }; done; }
+menu() { DBUS_SESSION_BUS_ADDRESS=$BUS gdbus call --session -d "$TRAY" -o /MenuBar -m com.canonical.dbusmenu.GetLayout -- 0 -1 '["label","enabled"]'; }
+label_of() { menu | grep -o "($1, {[^}]*}" | grep -o "'label': <'[^']*'>" | sed "s/'label': <'//; s/'>//"; }
+tray() { DBUS_SESSION_BUS_ADDRESS=$BUS gdbus call --session -d "$TRAY" -o /MenuBar -m com.canonical.dbusmenu.Event -- "$1" clicked '<int32 0>' 0 >/dev/null; sleep 1; }
+shot() { sleep 0.8; import -window "$(win "Work Time" | head -1)" "$SHOTS/$1.png"; }
+at() { local w; w=$(win "Work Time" | head -1); xdotool mousemove --window "$w" "$1" "$2"; sleep 0.3; xdotool mousedown 1; sleep 0.1; xdotool mouseup 1; sleep 1.2; }
+key() { local w; w=$(win "Work Time" | head -1); xdotool windowactivate --sync "$w" >/dev/null 2>&1; xdotool key --window "$w" "$1"; sleep 1; }
+
+launch() { # <bus> <data dir>
+  BUS=$1; DATA=$2; mkdir -p "$DATA"
+  DBUS_SESSION_BUS_ADDRESS=$BUS WORK_TIME_DATA_DIR=$DATA "$BIN" >>"$DATA/app.log" 2>&1 & APP=$!
+  wait_for '[ "$(count "Work Time")" = 1 ]' 100 || { echo "FAIL the window never opened"; tail -3 "$DATA/app.log"; exit 1; }
+  wait_for '[ -n "$(tray_conn)" ]' 50; TRAY=$(tray_conn)
+  [ -n "$TRAY" ] || { echo "FAIL no tray on the bus"; exit 1; }
+  sleep 1
+}
+gone() { ! kill -0 "$APP" 2>/dev/null; }
+quit_app() { tray 6; wait_for 'gone' 50; wait "$APP" 2>/dev/null; }
+
+# The clock moves forward to <ms> in 30 s steps, each seen by the 1 Hz tick, as an awake
+# computer's would (one jump past a minute reads as a sleep, which asks keep or discard).
+NOW_OFFSET=0
+offset() { while [ "$NOW_OFFSET" -lt "$1" ]; do
+    NOW_OFFSET=$(( NOW_OFFSET + 30000 < $1 ? NOW_OFFSET + 30000 : $1 ))
+    echo "$NOW_OFFSET" >"$DATA/clock-offset-ms"; sleep 1.1; done; sleep 1.5; }
+jump() { NOW_OFFSET=$1; echo "$NOW_OFFSET" >"$DATA/clock-offset-ms"; }
+
+# The summary of each Notify call seen on the bus, one per line.
+notifies() {
+  python3 - "$MON" <<'PY'
+import re, sys
+out, cur = [], None
+for line in open(sys.argv[1], errors="replace"):
+    if "member=Notify" in line:
+        cur = []
+        out.append(cur)
+        continue
+    m = re.match(r'\s+string "(.*)"$', line)
+    if cur is not None and m:
+        cur.append(m.group(1))
+for s in out:
+    print(s[2] if len(s) > 2 else "?")
+PY
+}
+notify_count() { notifies | grep -c "^$1$"; }
+sql() { sqlite3 "$DATA/profiles/local/work-time.db" "$1"; }
+sessions() { sql "SELECT count(*) FROM sessions WHERE outcome = '$1'"; }
+drinks() { sql "SELECT count(*) FROM water WHERE kind = 'drank'"; }
+MIN=60000
+# Points in the 1100x720 window (the bar is 56 high), from the headless layout.
+WATER_LOG="901 28"; BELL="815 28"; QUIT_CONFIRM="713 419"
+
+# ---------------------------------------------------------------- 1. a normal day, then a relaunch
+OK=$(bus ok ""); PIDS+=("$(cat "$XDG_RUNTIME_DIR/ok.pid")")
+DBUS_SESSION_BUS_ADDRESS=$OK dunst -config "$DUNSTRC" >/dev/null 2>&1 & PIDS+=($!)
+MON=$WORK/notify-ok.log
+dbus-monitor --address "$OK" "interface='org.freedesktop.Notifications',member='Notify'" >"$MON" 2>&1 & PIDS+=($!)
+sleep 1
+D1=$(mktemp -d "$WORK/wt-day.XXXXXX")
+launch "$OK" "$D1"
+check "one main window opens on the real profile" '[ "$(count "Work Time")" = 1 ] && [ -f "$DATA/profiles/local/work-time.db" ]'
+check "the tray offers Start focus" '[ "$(label_of 1)" = "Start focus" ]'
+check "nothing is announced at a fresh launch" '[ "$(notifies | wc -l)" = 0 ]'
+shot 01-today-fresh
+
+tray 1
+wait_for '[ "$(notify_count "Focus started")" = 1 ]' 25
+check "tray Start focus runs the one timer (the tray offers Pause)" '[ "$(label_of 1)" = "Pause" ]'
+check "focus start reaches the notification server once" '[ "$(notify_count "Focus started")" = 1 ]'
+check "the running focus is on disk" '[ "$(sessions running)" = 1 ]'
+shot 02-focus-running
+
+offset $((25 * MIN + 2000))
+wait_for '[ "$(notify_count "Focus done")" = 1 ]' 25
+check "focus done reaches the server once" '[ "$(notify_count "Focus done")" = 1 ]'
+check "the completed Pomodoro is saved" '[ "$(sessions completed)" = 1 ]'
+shot 03-focus-done
+
+at $WATER_LOG
+wait_for '[ "$(drinks)" = 1 ]' 25
+check "the header drop logs one drink through the timer" '[ "$(drinks)" = 1 ]'
+shot 04-water-logged
+
+sleep 3
+BEFORE=$(notifies | wc -l)
+quit_app
+check "tray Quit outside a focus ends the process" 'gone'
+launch "$OK" "$D1"
+sleep 4
+check "relaunch keeps the Pomodoro and the drink" '[ "$(sessions completed)" = 1 ] && [ "$(drinks)" = 1 ]'
+check "relaunch announces nothing already announced" '[ "$(notifies | wc -l)" = "$BEFORE" ]'
+shot 05-relaunch
+
+# ------------------------------------- 2. a crash moments before 0:00; the end passes while closed
+# Closed for under a minute, so it isn't an away gap: the focus ended while the app was gone and
+# its alert is delivered at the next launch, once.
+tray 1
+wait_for '[ "$(notify_count "Focus started")" = 2 ]' 25
+# Brings the app's clock to under 40 s before the deadline, then crashes it and reopens it
+# 5 s past the deadline: closed for well under the one-minute gap threshold.
+DEADLINE=$(( $(sql "SELECT json_extract(phase_json, '$.startedAt') FROM runtime") + 25 * MIN ))
+left() { echo $(( DEADLINE - $(date +%s%3N) - NOW_OFFSET )); }
+while [ "$(left)" -gt 40000 ]; do
+  L=$(left); NOW_OFFSET=$(( NOW_OFFSET + (L - 35000 < 30000 ? L - 35000 : 30000) ))
+  echo "$NOW_OFFSET" >"$DATA/clock-offset-ms"; sleep 1.1
+done
+sleep 1.2
+check "the focus is still running just before 0:00" '[ "$(sessions running)" = 1 ] && [ "$(notify_count "Focus done")" = 1 ]'
+kill -9 "$APP"; wait "$APP" 2>/dev/null
+check "the running focus survived the crash on disk" '[ "$(sessions running)" = 1 ]'
+jump $(( DEADLINE - $(date +%s%3N) + 5000 ))
+launch "$OK" "$D1"
+wait_for '[ "$(notify_count "Focus done")" = 2 ]' 25
+sleep 3
+check "the focus that ended while closed alerts once at launch" '[ "$(notify_count "Focus done")" = 2 ]'
+check "and counts as the second Pomodoro" '[ "$(sessions completed)" = 2 ]'
+shot 06-launch-alert
+AFTER=$(notifies | wc -l)
+quit_app
+launch "$OK" "$D1"
+sleep 4
+check "a second relaunch never repeats the launch alert" '[ "$(notifies | wc -l)" = "$AFTER" ]'
+quit_app
+
+# ------------------------------------------- 2b. closed past the gap threshold: keep or discard
+D2=$(mktemp -d "$WORK/wt-away.XXXXXX"); NOW_OFFSET=0
+launch "$OK" "$D2"
+tray 1
+offset $((2 * MIN))
+kill -9 "$APP"; wait "$APP" 2>/dev/null
+jump $((NOW_OFFSET + 30 * MIN))
+launch "$OK" "$D2"
+check "a focus closed for 30 min asks keep or discard instead of finishing" '[ "$(label_of 1)" = "Keep or discard…" ]'
+shot 06b-away-question
+stop "$APP"; wait "$APP" 2>/dev/null
+
+# ---------------------------------------------------------------- 3. quit during a focus asks first
+D3=$(mktemp -d "$WORK/wt-quit.XXXXXX"); NOW_OFFSET=0
+launch "$OK" "$D3"
+tray 1
+offset $((NOW_OFFSET + 3 * MIN))
+tray 6
+check "Quit during a focus keeps the app and asks" '! gone && [ "$(count "Work Time")" = 1 ]'
+shot 07-quit-prompt
+key Escape
+check "Esc keeps focusing" '! gone && [ "$(label_of 1)" = "Pause" ]'
+tray 6
+at $QUIT_CONFIRM
+wait_for 'gone' 50
+check "Quit in the question ends the process" 'gone'
+check "the focus so far is saved as partial" '[ "$(sessions partial)" = 1 ]'
+
+# ---------------------------------------- 4. the bus refuses the notification server: failed, not sent
+DENY=$(bus deny '<deny send_destination="org.freedesktop.Notifications"/>'); PIDS+=("$(cat "$XDG_RUNTIME_DIR/deny.pid")")
+DBUS_SESSION_BUS_ADDRESS=$DENY dunst -config "$DUNSTRC" >/dev/null 2>&1 & PIDS+=($!)
+MON=$WORK/notify-deny.log
+dbus-monitor --address "$DENY" "interface='org.freedesktop.Notifications',member='Notify'" >"$MON" 2>&1 & PIDS+=($!)
+sleep 1
+NOW_OFFSET=0
+launch "$DENY" "$(mktemp -d "$WORK/wt-deny.XXXXXX")"
+tray 1
+sleep 2
+check "a refused focus start never reaches the server" '[ "$(notifies | wc -l)" = 0 ]'
+check "it is recorded failed, and the timer still runs" '[ "$(sql "SELECT result FROM notifications")" = failed ] && [ "$(label_of 1)" = "Pause" ]'
+at $BELL
+shot 08-bell-denied
+stop "$APP"; wait "$APP" 2>/dev/null
+
+echo "real flow: $pass passed, $fail failed"
+[ "$fail" = 0 ]

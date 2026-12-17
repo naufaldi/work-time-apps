@@ -661,3 +661,37 @@ fn the_water_card_at_a_break_shows_on_today_and_drank_logs_without_touching_the_
     assert_eq!(s.phase, "break", "the timer is untouched");
     assert!(!says(&rig.rt, "Water?"), "the card leaves once answered");
 }
+
+#[test]
+fn scene_and_water_fill_the_window_under_the_bar_as_on_main() {
+    let mut rig = launch();
+    let top = |rt: &Runtime<AppState>, key: &str| {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some(key) && !e.exiting)
+            .unwrap_or_else(|| panic!("no {key}"))
+            .rect[1]
+    };
+    click(&mut rig, "radio", "Water");
+    assert_eq!(
+        top(&rig.rt, "water"),
+        0.0,
+        "Water starts at the window's top"
+    );
+    assert_eq!(
+        top(&rig.rt, "water/col-left"),
+        80.0,
+        "its cards start 80 below the window's top, under the bar"
+    );
+    click(&mut rig, "radio", "Scene");
+    assert_eq!(
+        top(&rig.rt, "scene/root"),
+        0.0,
+        "the sky starts at the window's top"
+    );
+    click(&mut rig, "radio", "Today");
+    assert!(
+        top(&rig.rt, "today") >= crate::app::BAR_HEIGHT,
+        "Today sits below the bar"
+    );
+}

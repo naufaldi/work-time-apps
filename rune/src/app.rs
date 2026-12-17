@@ -32,12 +32,15 @@ pub const SCREENS: [(Surface, ScreenView); 4] = [
     (Surface::Water, water::view),
 ];
 
-/// Scene under the bar: it lays out for the body's height, and the bar above it takes the
-/// sky's top colour so the sky reads as one surface (main draws the bar over the scene).
 fn scene_body(s: &AppState, cx: &mut Cx<AppState>) -> El {
-    let mut ui = Ui::install(cx);
-    ui.height = (ui.height - BAR_HEIGHT).max(0.0);
+    let ui = Ui::install(cx);
     scene::view(s, &ui)
+}
+
+/// Scene and Water fill the whole window and the bar floats over them, as on main; Today and
+/// History sit below it.
+fn under_bar(s: &AppState) -> bool {
+    s.snapshot().is_some() && matches!(s.surface, Surface::Scene | Surface::Water)
 }
 
 fn mood(s: Option<&Snapshot>) -> Mood {
@@ -52,6 +55,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     let ui = Ui::install(cx);
     let mut layer = Vec::new();
     let on_scene = s.surface == Surface::Scene && s.snapshot().is_some();
+    let full = under_bar(s);
     let bar = header(s, cx, &ui, on_scene, &mut layer);
     let body = body(s, cx);
     let mut app = col()
@@ -62,13 +66,19 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         .on_window_focus(|s: &mut AppState, focused, _| {
             calendar::on_window_focus(s, focused);
             notifications::on_window_focus(s, focused);
-        })
-        .child(bar);
-    if !on_scene && let Some(notice) = &s.notice {
-        app = app.child(notice_bar(notice, &ui));
+        });
+    if full {
+        app = app
+            .child(body.absolute(0.0, 0.0).w_full().h_full())
+            .child(bar);
+    } else {
+        app = app.child(bar);
+        if let Some(notice) = &s.notice {
+            app = app.child(notice_bar(notice, &ui));
+        }
+        app = app.child(body);
     }
-    app = app.child(body);
-    if on_scene && let Some(notice) = &s.notice {
+    if full && let Some(notice) = &s.notice {
         layer.push(
             col()
                 .key("notice-layer")
@@ -151,9 +161,6 @@ fn header(s: &AppState, cx: &mut Cx<AppState>, ui: &Ui, on_scene: bool, layer: &
         .px(if wide { 18.0 } else { 12.0 })
         .gap(14.0)
         .items_center();
-    if on_scene {
-        bar = bar.fill(sky.top);
-    }
     if wide {
         bar = bar.child(
             row()

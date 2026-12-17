@@ -28,6 +28,17 @@ Every surface renders to PNG without a display:
 
 Scenes: `today`, `scene`, `history`, `water`.
 
+### Linux real flow
+
+The real binary in real windows (Xvfb, openbox, a private session bus with dunst), on fresh data folders:
+
+```sh
+cargo build --locked --release --features e2e-clock   # test-only clock; never ship it
+bash e2e/linux-real-flow.sh target/release/work-time <work dir> <screens dir>
+```
+
+It checks the tray-driven timer, notifications sent once (a launch alert included, after a crash), the saved Pomodoro and drink across relaunches, quit during a focus, and a refused notification server.
+
 ### Platform notes
 
 - **Windows:** the MSVC toolchain needs only the Visual Studio C++ build tools. For the GNU toolchain see Rune's README (MinGW binutils on `PATH`).
@@ -40,10 +51,11 @@ Scenes: `today`, `scene`, `history`, `water`.
 
 ## Layout
 
-| Path    | Crate                    | What                                                                          |
-| ------- | ------------------------ | ----------------------------------------------------------------------------- |
-| `src/`  | `work-time-rune`         | The window, surface switch, shared `AppState`/`Event` and the engine contract |
-| `core/` | `work-time-core`         | Timer, to-do ledger and data engine, no shell                                 |
-| `ui/`   | `work-time-ui` (`wt_ui`) | Scene & Ledger components and the bundled fonts                               |
+| Path         | Crate                          | What                                                                                                                    |
+| ------------ | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| `src/`       | `work-time-rune`               | The joined app: window, surfaces (Today, Scene, History, Water), Calendar, notifications, accounts, and the root wiring |
+| `src/shell/` | `work-time-shell` (`wt_shell`) | The one timer service, tray, mini window, quit and single instance                                                      |
+| `core/`      | `work-time-core`               | Timer, to-do ledger and data engine, no shell                                                                           |
+| `ui/`        | `work-time-ui` (`wt_ui`)       | Scene & Ledger components and the bundled fonts                                                                         |
 
 One workspace, one `Cargo.lock`. See [CONTRACTS.md](CONTRACTS.md) for ownership and the wiring contract the feature crates plug into.

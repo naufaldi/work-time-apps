@@ -89,7 +89,7 @@ fn choose<S: Host>(host: &S, s: &Snapshot, ui: &Ui, layers: &mut Vec<El>) -> El 
             scenery: id.into(),
         })));
     })
-    .absolute(16., 14.)
+    .absolute(16., crate::app::BAR_HEIGHT + 12.)
 }
 
 fn close<S: Host>(h: &mut S, tx: &mut Tx) {
