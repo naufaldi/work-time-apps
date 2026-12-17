@@ -16,6 +16,7 @@ export {
   TimeField,
 } from "./Fields";
 export {
+  BellIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   CrossIcon,

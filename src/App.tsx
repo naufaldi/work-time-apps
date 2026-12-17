@@ -9,6 +9,7 @@ import { MiniIcon, type Surface, showToast, Toasts, useShortcut, ViewSwitch } fr
 import { Account } from "./views/Account";
 import { UpNext } from "./views/Calendar";
 import { History } from "./views/History";
+import { Notifications } from "./views/Notifications";
 import { ExtraFocusSheet, GapPrompt, QuitConfirm } from "./views/Overlays";
 import { Scene } from "./views/Scene";
 import { Today } from "./views/Today";
@@ -171,6 +172,7 @@ export function App() {
             <span className="mini-open-label">Mini window</span>
           </button>
         )}
+        <Notifications />
         <WaterSplit
           snapshot={snapshot}
           run={run}

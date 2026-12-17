@@ -79,14 +79,31 @@ pub enum Alert {
     BreakOver {
         key: String,
     },
+    /// A new focus run began (never on resume, a to-do switch or a category change).
+    FocusStarted {
+        key: String,
+    },
+    /// A break was started by hand. `water` is true when that break also raised a water card,
+    /// so both go out as one alert.
+    BreakStarted {
+        key: String,
+        water: bool,
+    },
+    /// A timed water reminder came due.
+    WaterDue {
+        key: String,
+    },
 }
 
 impl Alert {
     pub fn key(&self) -> &str {
         match self {
-            Alert::FocusDone { key, .. } | Alert::Reminder { key } | Alert::BreakOver { key } => {
-                key
-            }
+            Alert::FocusDone { key, .. }
+            | Alert::Reminder { key }
+            | Alert::BreakOver { key }
+            | Alert::FocusStarted { key }
+            | Alert::BreakStarted { key, .. }
+            | Alert::WaterDue { key } => key,
         }
     }
 }

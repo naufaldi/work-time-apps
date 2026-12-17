@@ -1114,6 +1114,7 @@ button.rt {
   background: var(--pip);
 }
 [data-slot="popover-content"].panel {
+  white-space: normal;
   width: min(340px, calc(100vw - 24px));
   max-height: calc(100vh - 72px);
   overflow-y: auto;
@@ -2091,6 +2092,44 @@ button.rt {
 .is-scene .mini-open {
   background: rgba(255, 255, 255, 0.55);
   box-shadow: none;
+}
+
+/* header: desktop notifications (NAU-395) */
+.mini-open.notify-open {
+  position: relative;
+  width: 34px;
+  padding: 0;
+  justify-content: center;
+  flex: none;
+}
+.notify-dot {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--pip);
+  box-shadow: 0 0 0 2px var(--surface);
+}
+.notify-settings {
+  border-top: 0;
+  padding-top: 0;
+  margin-bottom: 8px;
+}
+.panel .notify-acts {
+  flex-wrap: wrap;
+  margin: 0 0 14px;
+}
+.notify-list {
+  margin: 0;
+  padding: 12px 0 0 18px;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 4px;
+  font-size: 13.5px;
+  line-height: 1.4;
+  color: var(--soft);
 }
 
 /* the mini window (US-122): paper, one clock, one action */

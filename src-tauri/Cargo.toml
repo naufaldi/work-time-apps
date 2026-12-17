@@ -35,9 +35,14 @@ tiny_http = { version = "0.12", optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 mac-notification-sys = "0.6"
+objc2 = "0.6"
+block2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSBundle", "NSError", "NSString"] }
+objc2-user-notifications = { version = "0.3", default-features = false, features = ["std", "block2", "UNUserNotificationCenter", "UNNotificationSettings"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 tauri-winrt-notification = "0.8"
+windows = { version = "0.62", features = ["UI_Notifications"] }
 
 [features]
 # Test-only clock control for real-flow E2E runs. Never enabled in release builds.

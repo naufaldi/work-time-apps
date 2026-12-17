@@ -264,9 +264,18 @@ impl Engine {
 
     /// The scheduler's 1 Hz input. Records liveness, runs reconcile and the timed water check.
     pub fn tick(&mut self, now: i64) -> CmdResult<Vec<Alert>> {
-        let alerts = self.reconcile(now, false)?;
+        let mut alerts = self.reconcile(now, false)?;
         let phase = self.phase()?;
-        crate::water::tick_timed(&mut self.conn, Self::current_break(&phase), now)?;
+        if let Some(nudge_id) =
+            crate::water::tick_timed(&mut self.conn, Self::current_break(&phase), now)?
+        {
+            let key = format!("water:{nudge_id}");
+            let tx = self.conn.transaction()?;
+            if Self::claim_alert(&tx, &key, now, "pending")? {
+                alerts.push(Alert::WaterDue { key });
+            }
+            tx.commit()?;
+        }
         self.mark_alive(now)?;
         Ok(alerts)
     }
@@ -474,9 +483,11 @@ impl Engine {
         if let Some(t) = &task_id {
             self.ensure_startable(t)?;
         }
-        let alerts = self.reconcile(now, false)?;
+        let mut alerts = self.reconcile(now, false)?;
         match self.phase()? {
-            Phase::Idle | Phase::BreakOver { .. } => self.begin_session(now, task_id, category)?,
+            Phase::Idle | Phase::BreakOver { .. } => {
+                alerts.extend(self.begin_session(now, task_id, category)?)
+            }
             Phase::FocusOver { gap_id, .. } => {
                 let tx = self.conn.transaction()?;
                 tx.execute(
@@ -484,7 +495,7 @@ impl Engine {
                     params![gap_id, now],
                 )?;
                 tx.commit()?;
-                self.begin_session(now, task_id, category)?;
+                alerts.extend(self.begin_session(now, task_id, category)?);
             }
             Phase::Focus {
                 session_id,
@@ -514,12 +525,13 @@ impl Engine {
         Ok(alerts)
     }
 
+    /// Opens a new focus run and claims its one "Focus started" alert in the same transaction.
     fn begin_session(
         &mut self,
         now: i64,
         task_id: Option<String>,
         category: Option<String>,
-    ) -> CmdResult<()> {
+    ) -> CmdResult<Option<Alert>> {
         let session_id = new_id();
         let tx = self.conn.transaction()?;
         tx.execute(
@@ -527,6 +539,9 @@ impl Engine {
              VALUES (?1, ?2, COALESCE(?3, ?4), ?5, 'running')",
             params![session_id, self.device_id, category, DEFAULT_CATEGORY, now],
         )?;
+        let key = format!("focus-start:{session_id}");
+        let alert =
+            Self::claim_alert(&tx, &key, now, "pending")?.then_some(Alert::FocusStarted { key });
         Self::write_phase(
             &tx,
             &Phase::Focus {
@@ -541,7 +556,7 @@ impl Engine {
         )?;
         tx.commit()?;
         self.last_alive = Some(now);
-        Ok(())
+        Ok(alert)
     }
 
     /// Untitled run: every segment so far moves to the task. Linked run: split at now.
@@ -705,7 +720,10 @@ impl Engine {
                     "INSERT INTO breaks (id, device_id, after_session_id, started_at, deadline) VALUES (?1, ?2, ?3, ?4, ?5)",
                     params![break_id, self.device_id, session_id, now, now + BREAK_MS],
                 )?;
-                crate::water::maybe_nudge(&tx, &break_id, now)?;
+                let water = crate::water::maybe_nudge(&tx, &break_id, now)?;
+                let key = format!("break-start:{break_id}");
+                let started = Self::claim_alert(&tx, &key, now, "pending")?
+                    .then_some(Alert::BreakStarted { key, water });
                 Self::write_phase(
                     &tx,
                     &Phase::Break {
@@ -717,7 +735,7 @@ impl Engine {
                     now,
                 )?;
                 tx.commit()?;
-                Ok(alerts)
+                Ok(alerts.into_iter().chain(started).collect())
             }
             Phase::Break { .. } => Ok(alerts),
             _ => Err(CommandError::NotAllowed(

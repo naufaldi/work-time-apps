@@ -152,8 +152,8 @@ fn missed_break_then_start_next_focus_keeps_one_credit_and_records_once() {
     // Start next focus: closes the gap at the click and opens one fresh untitled run.
     let next_alerts = e.start_focus(click_at, None).unwrap();
     assert!(
-        next_alerts.is_empty(),
-        "starting next focus repeats nothing"
+        matches!(next_alerts.as_slice(), [Alert::FocusStarted { .. }]),
+        "starting next focus repeats no old alert, only the new run's start (NAU-395): {next_alerts:?}"
     );
     let next = e.snapshot(click_at).unwrap();
     assert_eq!(next.phase, "focus");
@@ -228,7 +228,10 @@ fn missed_break_then_start_5_minute_break_is_full_and_credits_no_overtime() {
 
     // Start 5-minute break: full 5:00 from the click, gap closed at the click, no overtime.
     let break_alerts = e.start_break(click_at).unwrap();
-    assert!(break_alerts.is_empty());
+    assert!(
+        matches!(break_alerts.as_slice(), [Alert::BreakStarted { .. }]),
+        "only the new break's start alert (NAU-395): {break_alerts:?}"
+    );
     let brk = e.snapshot(click_at).unwrap();
     assert_eq!(brk.phase, "break");
     assert_eq!(brk.break_deadline_ms, Some(click_at + 5 * MIN));

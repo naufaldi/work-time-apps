@@ -33,8 +33,8 @@ fn focus_then_break(e: &mut Engine, at: i64, late: i64) -> i64 {
     let click = at + 25 * MIN + late;
     let alerts = e.start_break(click).unwrap();
     assert!(
-        alerts.is_empty(),
-        "start_break sends no OS alert: {alerts:?}"
+        matches!(alerts.as_slice(), [Alert::BreakStarted { .. }]),
+        "start_break sends one Break started alert (NAU-395): {alerts:?}"
     );
     click
 }
@@ -696,7 +696,10 @@ fn timed_reminders_are_off_by_default_and_fire_mid_focus_without_touching_the_ti
     let before = e.snapshot(focus_at + SEC).unwrap();
     assert_eq!(before.phase, "focus");
     let alerts = run(&mut e, focus_at, T0 + 30 * MIN + 20 * SEC);
-    assert!(alerts.is_empty(), "no OS alert for a water reminder");
+    assert!(
+        matches!(alerts.as_slice(), [Alert::WaterDue { .. }]),
+        "one Time for water alert for the timed card (NAU-395): {alerts:?}"
+    );
     let mid = e.snapshot(T0 + 30 * MIN + SEC).unwrap();
     let nudge = mid.water.nudge.expect("a timed card mid-focus");
     assert!(nudge.timed, "the card names its timed source");
