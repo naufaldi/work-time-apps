@@ -1,13 +1,15 @@
 /* Scene notebook: the taped Today quick add, open count and on-demand open-task list. */
-.scene-notebook {
+.scene {
   --nb-bottom: 34px;
   --nb-head-h: 44px;
   --nb-form-h: 50px;
-  --nb-gap: 10px;
   --nb-row-min: 38px;
-  --nb-list-floor: 38px;
-  --nb-list-cap: 115px;
-  --nb-meeting: 0px;
+  --nb-list-cap: clamp(58px, 100dvh - 590px, 115px);
+}
+.scene .center {
+  bottom: calc(var(--nb-bottom) + var(--nb-head-h) + var(--nb-form-h) + var(--nb-list-cap));
+}
+.scene-notebook {
   position: absolute;
   left: 50%;
   bottom: var(--nb-bottom);
@@ -35,10 +37,6 @@
   background: rgba(255, 200, 61, 0.75);
   transform: rotate(2deg);
   pointer-events: none;
-}
-/* A meeting hint adds a line to the centered stack, so keep the expanded list clear of it. */
-.scene:has(.meeting) .scene-notebook {
-  --nb-meeting: 20px;
 }
 
 .scene-notebook-fold {
@@ -121,19 +119,7 @@
   list-style: none;
   margin: 0;
   padding: 0;
-  max-height: clamp(
-    var(--nb-list-floor),
-    calc(
-      38.75dvh -
-      var(--nb-bottom) -
-      var(--nb-gap) -
-      29.2px -
-      var(--nb-head-h) -
-      var(--nb-form-h) -
-      var(--nb-meeting)
-    ),
-    var(--nb-list-cap)
-  );
+  max-height: var(--nb-list-cap);
   overflow-y: auto;
   overscroll-behavior: contain;
   border-bottom: 1px solid rgba(60, 40, 10, 0.09);
@@ -287,14 +273,11 @@
 }
 
 @media (max-height: 640px) {
-  .scene-notebook {
+  .scene {
     --nb-bottom: 14px;
     --nb-head-h: 40px;
     --nb-form-h: 44px;
-    --nb-gap: 6px;
     --nb-row-min: 36px;
-    --nb-list-floor: 36px;
-    --nb-list-cap: 73px;
   }
   .scene-notebook-head {
     padding: 0 10px 0 12px;
@@ -310,5 +293,23 @@
     height: 32px;
     padding: 0 11px;
     font-size: 12.5px;
+  }
+}
+
+@media (pointer: coarse) {
+  .scene {
+    --nb-head-h: 44px;
+    --nb-form-h: 60px;
+    --nb-row-min: 52px;
+  }
+  .scene-notebook-row:has(.scene-notebook-play) {
+    padding-block: 3px;
+  }
+  .scene-notebook .scene-notebook-play {
+    width: 44px;
+    height: 44px;
+  }
+  .scene .scene-notebook .slip button {
+    height: 44px;
   }
 }

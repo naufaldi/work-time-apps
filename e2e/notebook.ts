@@ -55,6 +55,7 @@ interface Metrics {
   } | null;
   inputValue: string | null;
   timeText: string | null;
+  colonX: number;
   sunTransform: string | null;
   sceneVisible: boolean;
   todayVisible: boolean;
@@ -176,6 +177,15 @@ const metrics = () =>
       const head = document.querySelector(".scene-notebook-head");
       const list = document.querySelector(".scene-notebook-list");
       const sun = document.querySelector(".scene .sun");
+      const nodes = document.createTreeWalker(document.querySelector(".scene .time"), NodeFilter.SHOW_TEXT);
+      const colon = document.createRange();
+      while (nodes.nextNode()) {
+        const i = nodes.currentNode.data.indexOf(":");
+        if (i < 0) continue;
+        colon.setStart(nodes.currentNode, i);
+        colon.setEnd(nodes.currentNode, i + 1);
+        break;
+      }
       return {
         label: rect(".scene .label"),
         time: rect(".scene .time"),
@@ -201,6 +211,7 @@ const metrics = () =>
           : null,
         inputValue: document.querySelector(".scene-notebook .slip input")?.value ?? null,
         timeText: document.querySelector(".scene .time")?.textContent?.trim() ?? null,
+        colonX: colon.getBoundingClientRect().x,
         sunTransform: sun ? getComputedStyle(sun).transform : null,
         sceneVisible: !!document.querySelector(".scene:not([data-hidden])"),
         todayVisible: !!document.querySelector(".today:not([data-hidden])"),
@@ -424,6 +435,42 @@ try {
     addedScrolled.rows.join(" | "),
   );
   await shot("04-scene-notebook-added");
+
+  const running = await metrics();
+  await wd.click(s, ".scene .pill");
+  await waitFor("Resume", async () => (await wd.text(s, ".scene .pill")).includes("Resume"));
+  await sleep(200);
+  const paused = await metrics();
+  check(
+    "Pause and Resume keep both action targets in place above the open notebook",
+    !!running.pill &&
+      !!paused.pill &&
+      !!running.round &&
+      !!paused.round &&
+      Math.abs(running.pill.x - paused.pill.x) < 1 &&
+      Math.abs(running.pill.w - paused.pill.w) < 1 &&
+      Math.abs(running.round.x - paused.round.x) < 1 &&
+      Math.abs(running.round.y - paused.round.y) < 1,
+  );
+  await wd.click(s, ".scene .pill");
+  await waitFor("Pause", async () => (await wd.text(s, ".scene .pill")).includes("Pause"));
+  const resumed = await snap();
+  if (resumed.deadlineMs === null) throw new Error("Expected a running focus");
+  await advance(resumed.deadlineMs - resumed.nowMs - 194_000);
+  const positions: number[] = [];
+  for (const time of ["03:12", "03:11", "03:10"]) {
+    await waitFor(time, async () => {
+      const dial = await metrics();
+      if (dial.timeText !== time) return false;
+      positions.push(dial.colonX);
+      return true;
+    });
+  }
+  check(
+    "the colon stays still as the last digit changes",
+    Math.min(...positions) > 0 && Math.max(...positions) - Math.min(...positions) < 1,
+    positions,
+  );
 
   await wd.click(s, ".scene-notebook-head");
   await waitFor("list collapsed", async () => !(await visible(".scene-notebook-list")));
