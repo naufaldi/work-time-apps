@@ -4,11 +4,11 @@ Short and binding for every crate under `rune/`. Change this file only through t
 
 ## Crates and owners
 
-| Path | Crate | Owner | Depends on |
-| --- | --- | --- | --- |
-| `rune/` | `work-time-rune` (lib `work_time_rune`, bin `work-time`) | NAU-420 / NAU-434 | `rune`, `work-time-ui`, `work-time-core` |
-| `rune/ui/` | `work-time-ui` (lib `wt_ui`) | NAU-421 | `rune` only |
-| `rune/core/` | `work-time-core` | NAU-422 | no `rune`, no UI |
+| Path         | Crate                                                    | Owner             | Depends on                               |
+| ------------ | -------------------------------------------------------- | ----------------- | ---------------------------------------- |
+| `rune/`      | `work-time-rune` (lib `work_time_rune`, bin `work-time`) | NAU-420 / NAU-434 | `rune`, `work-time-ui`, `work-time-core` |
+| `rune/ui/`   | `work-time-ui` (lib `wt_ui`)                             | NAU-421           | `rune` only                              |
+| `rune/core/` | `work-time-core`                                         | NAU-422           | no `rune`, no UI                         |
 
 The root owns `rune/Cargo.toml`, `rune/Cargo.lock`, `rune/rust-toolchain.toml`, `rune/.gitignore`, `rune/src/lib.rs`, `rune/src/main.rs`, `rune/src/app.rs`, `rune/src/wiring.rs`, `rune/src/engine.rs`, `rune/src/harness.rs`, `rune/src/tests.rs`, `rune/README.md` and this file. Feature crates never edit them; they ask the root owner.
 
@@ -44,12 +44,12 @@ The root owns `rune/Cargo.toml`, `rune/Cargo.lock`, `rune/rust-toolchain.toml`, 
 
 ## Keys (from main's App.tsx)
 
-| Key | Where | Does |
-| --- | --- | --- |
-| `t` | Scene | Back to Today |
-| `Esc` | Scene, History, Water | Back to Today |
-| Left/Up, Right/Down, Home/End | switch focused | Previous / next / first / last surface, wrapping (Rune roving focus group; the switch is one Tab stop on the selected surface) |
-| `Space` | Scene | Scene's primary action (start, pause or resume). Routed by the root when the Scene screen (NAU-428) lands, as `Event::Engine` |
+| Key                           | Where                 | Does                                                                                                                           |
+| ----------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `t`                           | Scene                 | Back to Today                                                                                                                  |
+| `Esc`                         | Scene, History, Water | Back to Today                                                                                                                  |
+| Left/Up, Right/Down, Home/End | switch focused        | Previous / next / first / last surface, wrapping (Rune roving focus group; the switch is one Tab stop on the selected surface) |
+| `Space`                       | Scene                 | Scene's primary action (start, pause or resume). Routed by the root when the Scene screen (NAU-428) lands, as `Event::Engine`  |
 
 Keys with Cmd/Ctrl/Alt held are left to the platform. A focused text field consumes typed letters before the window sees them.
 

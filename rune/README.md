@@ -40,10 +40,10 @@ Scenes: `today`, `scene`, `history`, `water`.
 
 ## Layout
 
-| Path | Crate | What |
-| --- | --- | --- |
-| `src/` | `work-time-rune` | The window, surface switch, shared `AppState`/`Event` and the engine contract |
-| `core/` | `work-time-core` | Timer, to-do ledger and data engine, no shell |
-| `ui/` | `work-time-ui` (`wt_ui`) | Scene & Ledger components and the bundled fonts |
+| Path    | Crate                    | What                                                                          |
+| ------- | ------------------------ | ----------------------------------------------------------------------------- |
+| `src/`  | `work-time-rune`         | The window, surface switch, shared `AppState`/`Event` and the engine contract |
+| `core/` | `work-time-core`         | Timer, to-do ledger and data engine, no shell                                 |
+| `ui/`   | `work-time-ui` (`wt_ui`) | Scene & Ledger components and the bundled fonts                               |
 
 One workspace, one `Cargo.lock`. See [CONTRACTS.md](CONTRACTS.md) for ownership and the wiring contract the feature crates plug into.
