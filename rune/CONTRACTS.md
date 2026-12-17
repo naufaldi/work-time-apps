@@ -14,7 +14,7 @@ The root owns `rune/Cargo.toml`, `rune/Cargo.lock`, `rune/rust-toolchain.toml`, 
 
 ## Building alone, then together
 
-- The root manifest is the workspace root with `members = ["."]` and `exclude = ["ui", "core"]`, so the root builds on its own and `rune/ui` and `rune/core` each build standalone with their own `Cargo.lock` until they land.
+- The root manifest is the workspace root with `exclude = ["ui", "core"]` (and no `members` list), so the root builds on its own and `rune/ui` and `rune/core` each resolve as their own workspace with their own `Cargo.lock` until they land; an empty `[workspace]` table in a sibling manifest is optional.
 - After a feature crate lands on `rewrite/rune`, the root owner opens one follow-up PR that moves it into `members`, adds the `path` dependency, deletes its sub-lock and any `[workspace]` table, and wires it into `app.rs`.
 - Rune line, identical everywhere:
   `rune = { git = "https://github.com/anomalyco/rune", rev = "ee8292efbc2fae95cba793cdda7db67c8221f25f" }`
@@ -34,7 +34,7 @@ The root owns `rune/Cargo.toml`, `rune/Cargo.lock`, `rune/rust-toolchain.toml`, 
 | --- | --- | --- |
 | `t` | Scene | Back to Today |
 | `Esc` | Scene, History, Water | Back to Today |
-| Left/Up, Right/Down | switch focused | Previous / next surface, wrapping |
+| Left/Up, Right/Down, Home/End | switch focused | Previous / next / first / last surface, wrapping (Rune roving focus group; the switch is one Tab stop on the selected surface) |
 | `Space` | Scene | Start, pause or resume (reserved for the core wiring follow-up) |
 
 Keys with Cmd/Ctrl/Alt held are left to the platform. A focused text field consumes typed letters before the window sees them.

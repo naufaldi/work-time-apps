@@ -14,7 +14,6 @@ path = "src/main.rs"
 rune = { git = "https://github.com/anomalyco/rune", rev = "ee8292efbc2fae95cba793cdda7db67c8221f25f" }
 
 [workspace]
-members = ["."]
 exclude = ["ui", "core"]
 
 [profile.release]

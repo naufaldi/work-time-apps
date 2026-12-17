@@ -133,3 +133,49 @@ fn every_surface_names_the_issue_that_delivers_it_instead_of_pretending_to_work(
         assert!(note.contains(issue), "{}: {note}", surface.label());
     }
 }
+
+fn focused_radio(rt: &Runtime<AppState>) -> Option<String> {
+    rt.elements()
+        .into_iter()
+        .find(|e| e.focused && e.role == "radio")
+        .and_then(|e| e.label)
+}
+
+#[test]
+fn the_switch_is_one_tab_stop_on_the_selected_surface() {
+    // The switch is the only focusable control until feature screens land, so Tab cycles back
+    // to it; it must never walk through the other radios.
+    let mut rt = window();
+    press(&mut rt, Key::Tab, Mods::NONE);
+    assert_eq!(focused_radio(&rt).as_deref(), Some("Today"));
+    press(&mut rt, Key::Tab, Mods::NONE);
+    assert_eq!(
+        focused_radio(&rt).as_deref(),
+        Some("Today"),
+        "Tab skips unselected radios"
+    );
+    assert_eq!(heading(&rt), "Today");
+
+    press(&mut rt, Key::Right, Mods::NONE);
+    press(&mut rt, Key::Right, Mods::NONE);
+    press(&mut rt, Key::Tab, Mods::SHIFT);
+    assert_eq!(
+        focused_radio(&rt).as_deref(),
+        Some("History"),
+        "Tab stays on the selection"
+    );
+    assert_eq!(heading(&rt), "History");
+}
+
+#[test]
+fn arrows_after_tab_move_focus_and_selection_together() {
+    let mut rt = window();
+    press(&mut rt, Key::Tab, Mods::NONE);
+    assert_eq!(focused_radio(&rt).as_deref(), Some("Today"));
+    press(&mut rt, Key::Right, Mods::NONE);
+    assert_eq!(heading(&rt), "Scene");
+    assert_eq!(focused_radio(&rt).as_deref(), Some("Scene"));
+    press(&mut rt, Key::Right, Mods::NONE);
+    assert_eq!(heading(&rt), "History");
+    assert_eq!(focused_radio(&rt).as_deref(), Some("History"));
+}

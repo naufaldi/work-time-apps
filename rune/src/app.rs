@@ -95,6 +95,7 @@ fn switch(s: &AppState, p: &Palette) -> El {
         .key("nav")
         .role("radiogroup")
         .label("Surface")
+        .focus_group()
         .gap(2.0)
         .padding(3.0)
         .radius(999.0)
@@ -108,6 +109,7 @@ fn switch(s: &AppState, p: &Palette) -> El {
             .label(surface.label())
             .checked(on)
             .focusable(true)
+            .focus_selected(on)
             .px(16.0)
             .h(32.0)
             .gap(8.0)
@@ -178,15 +180,11 @@ fn pending(_: &AppState, _: &mut Cx<AppState>, surface: Surface, issue: &str) ->
         )
 }
 
-fn on_key(s: &mut AppState, key: &KeyEvent, tx: &mut Tx) -> bool {
-    let Some(event) = key_event(s, key, tx.focused()) else {
+fn on_key(s: &mut AppState, key: &KeyEvent, _: &mut Tx) -> bool {
+    let Some(event) = key_event(s, key) else {
         return false;
     };
-    let from_switch = tx.focused().and_then(Surface::from_nav_key).is_some();
     dispatch(s, event);
-    if from_switch {
-        tx.focus(s.surface.nav_key(), true);
-    }
     true
 }
 
