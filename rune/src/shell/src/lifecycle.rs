@@ -13,7 +13,7 @@ use work_time_core::profile;
 use crate::Host;
 use crate::desktop::{Desktop, RuneDesktop};
 use crate::identity::APP_ID;
-use crate::timer::{AlertSink, Clock, Published, Timer, TimerHandle, TimerService, system_clock};
+use crate::timer::{AlertSink, Clock, Published, TimerHandle, TimerService, system_clock};
 use crate::tray::{self, NativeTray};
 
 /// Where the shell keeps its data, and where claimed alerts go.
@@ -93,7 +93,6 @@ pub fn install<S: Host>(app: App<S>, config: ShellConfig) -> CmdResult<(App<S>, 
         ))
     })?;
     let prefs = Arc::new(MiniPrefs::load(&data_dir));
-    let (engine, launch_alerts) = profile::open_profile(&profile_dir, clock())?;
 
     let handle = app.handle();
     let desktop: Arc<dyn Desktop> = Arc::new(RuneDesktop::new(handle.clone(), prefs.clone()));
@@ -108,8 +107,11 @@ pub fn install<S: Host>(app: App<S>, config: ShellConfig) -> CmdResult<(App<S>, 
             handle.update(move |s: &mut S, _| s.shell_mut().receive(p));
         })
     };
-    let timer = Timer::new(engine, clock, alerts, publish, desktop.clone());
-    let (service, timer) = TimerService::start(timer, launch_alerts);
+    let open = {
+        let clock = clock.clone();
+        move || profile::open_profile(&profile_dir, clock())
+    };
+    let (service, timer) = TimerService::open(open, clock, alerts, publish, desktop.clone());
     {
         let (timer, desktop, prefs) = (timer.clone(), desktop.clone(), prefs.clone());
         handle.update(move |s: &mut S, _| s.shell_mut().attach(timer, desktop, prefs));
@@ -171,19 +173,20 @@ pub fn on_clock_change<S: Host>(s: &mut S, _: ClockChangeKind, _: &mut Tx) {
     }
 }
 
-/// Quit asks first during a focus (P7); every other phase, and the OS ending the session,
-/// quits right away.
+/// Quit asks first during a focus (P7); every other phase quits right away. The timer decides
+/// on its own thread ([`crate::timer::Timer::quit_request`]), so this never waits on it: the
+/// request is deferred, and the timer then opens the question or quits. The OS ending the
+/// session quits at once.
 pub fn on_quit_request<S: Host>(s: &mut S, reason: QuitReason, _: &mut Tx) -> QuitResponse {
     if reason == QuitReason::SessionEnd {
         return QuitResponse::Quit;
     }
-    let in_focus = s.shell().timer().is_some_and(TimerHandle::in_focus);
-    if in_focus {
-        s.shell_mut().quit_prompt = true;
-        s.shell().show_main();
-        QuitResponse::Defer
-    } else {
-        QuitResponse::Quit
+    match s.shell().timer() {
+        Some(timer) => {
+            timer.request_quit();
+            QuitResponse::Defer
+        }
+        None => QuitResponse::Quit,
     }
 }
 

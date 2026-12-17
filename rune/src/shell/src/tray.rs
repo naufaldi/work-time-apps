@@ -59,8 +59,15 @@ pub trait TrayPort: Send + Sync {
 /// thread). Updates only what changed since the last snapshot.
 #[derive(Default)]
 pub struct NativeTray {
-    tray: Mutex<Option<Tray>>,
-    shown: Mutex<Option<(TrayView, TrayIconKind)>>,
+    /// The icon and the view it shows, under one lock: a snapshot published while the icon is
+    /// being created waits for it and then updates it, so the icon never misses one.
+    live: Mutex<Live>,
+}
+
+#[derive(Default)]
+struct Live {
+    tray: Option<Tray>,
+    shown: Option<(TrayView, TrayIconKind)>,
 }
 
 impl NativeTray {
@@ -72,10 +79,9 @@ impl NativeTray {
         timer: TimerHandle,
         desktop: Arc<dyn Desktop>,
     ) -> Result<(), String> {
-        let view = self
+        let mut live = self.live.lock().unwrap_or_else(|e| e.into_inner());
+        let view = live
             .shown
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
             .clone()
             .unwrap_or_else(|| (ready_view(), TrayIconKind::Base));
         let spec = TraySpec::new(id, crate::identity::TITLE, icon(view.1))
@@ -91,13 +97,20 @@ impl NativeTray {
         })
         .map_err(|e| e.to_string())?;
         tray.set_title(view.0.title.clone());
-        *self.tray.lock().unwrap_or_else(|e| e.into_inner()) = Some(tray);
+        live.shown = Some(view);
+        live.tray = Some(tray);
         Ok(())
     }
 
     /// Takes the icon down (before the process ends).
     pub fn remove(&self) {
-        drop(self.tray.lock().unwrap_or_else(|e| e.into_inner()).take());
+        drop(
+            self.live
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .tray
+                .take(),
+        );
     }
 }
 
@@ -112,10 +125,9 @@ fn ready_view() -> TrayView {
 
 impl TrayPort for NativeTray {
     fn show(&self, view: &TrayView, kind: TrayIconKind) {
-        let mut shown = self.shown.lock().unwrap_or_else(|e| e.into_inner());
-        let before = shown.replace((view.clone(), kind));
-        let guard = self.tray.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(tray) = guard.as_ref() else {
+        let mut live = self.live.lock().unwrap_or_else(|e| e.into_inner());
+        let before = live.shown.replace((view.clone(), kind));
+        let Some(tray) = live.tray.as_ref() else {
             return;
         };
         let old = before.as_ref();

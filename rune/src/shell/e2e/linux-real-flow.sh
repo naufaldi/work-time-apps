@@ -2,13 +2,15 @@
 # Linux real flow for the shell (NAU-423): real Rune windows under Xvfb + openbox, the tray over
 # the session bus (StatusNotifierItem + com.canonical.dbusmenu), and real processes.
 #
-#   bash e2e/linux-real-flow.sh <harness binary> <data dir> <screens dir>
+#   bash e2e/linux-real-flow.sh <harness binary> <work dir> <screens dir>
+#
+# The app's data goes in a fresh folder made inside <work dir>; nothing else there is touched.
 #
 # Needs: Xvfb, openbox, dbus-daemon, gdbus, wmctrl, xdotool, xprop, ImageMagick import.
 # Takes about 2 minutes: the sleep check freezes the app for 65 s.
 set -u
-BIN=$(realpath "$1"); DATA=$2; SHOTS=$3
-rm -rf "$DATA"; mkdir -p "$DATA" "$SHOTS"
+BIN=$(realpath "$1"); mkdir -p "$2" "$3"; SHOTS=$3
+DATA=$(mktemp -d "$2/wt-e2e.XXXXXX")
 export WORK_TIME_DATA_DIR=$DATA
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS $1"; pass=$((pass+1)); else echo "FAIL $1"; fail=$((fail+1)); fi; }
@@ -18,11 +20,13 @@ export XDG_RUNTIME_DIR=$(mktemp -d); chmod 700 "$XDG_RUNTIME_DIR"
 Xvfb "$DISPLAY" -screen 0 1280x800x24 >/dev/null 2>&1 & XVFB=$!
 sleep 1
 openbox >/dev/null 2>&1 & WM=$!
-eval "$(dbus-launch --sh-syntax 2>/dev/null)" || {
-  ADDR=$(dbus-daemon --session --fork --print-address=1 --print-pid=3 3>"$XDG_RUNTIME_DIR/bus.pid" | head -1)
-  export DBUS_SESSION_BUS_ADDRESS=$ADDR; DBUS_SESSION_BUS_PID=$(cat "$XDG_RUNTIME_DIR/bus.pid")
-}
-cleanup() { kill -9 "${APP:-0}" 2>/dev/null; kill "$WM" "$XVFB" "${DBUS_SESSION_BUS_PID:-0}" 2>/dev/null; }
+ADDR=$(dbus-daemon --session --fork --print-address=1 --print-pid=3 3>"$XDG_RUNTIME_DIR/bus.pid" | head -1)
+export DBUS_SESSION_BUS_ADDRESS=$ADDR
+BUS=$(cat "$XDG_RUNTIME_DIR/bus.pid" 2>/dev/null)
+[ -n "$ADDR" ] || { echo "no session bus"; kill "$WM" "$XVFB"; exit 1; }
+# Signals only processes this script started, by a positive PID.
+stop() { for p in "$@"; do [[ "$p" =~ ^[0-9]+$ ]] && [ "$p" -gt 1 ] && kill "$p" 2>/dev/null; done; }
+cleanup() { stop "${APP:-}" "$WM" "$XVFB" "${BUS:-}"; }
 trap cleanup EXIT
 
 wait_for() { for _ in $(seq 1 ${2:-50}); do eval "$1" && return 0; sleep 0.2; done; return 1; }

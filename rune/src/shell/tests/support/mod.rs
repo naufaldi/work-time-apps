@@ -96,6 +96,8 @@ pub struct Windows {
     pub open_mini: AtomicUsize,
     pub on_top: Mutex<Vec<bool>>,
     pub quit: AtomicUsize,
+    pub asked_quit: AtomicUsize,
+    pub quit_now: AtomicUsize,
 }
 
 impl Desktop for Windows {
@@ -111,6 +113,12 @@ impl Desktop for Windows {
     fn request_quit(&self) {
         self.quit.fetch_add(1, Ordering::SeqCst);
     }
+    fn ask_quit(&self) {
+        self.asked_quit.fetch_add(1, Ordering::SeqCst);
+    }
+    fn quit_now(&self) {
+        self.quit_now.fetch_add(1, Ordering::SeqCst);
+    }
 }
 
 impl Windows {
@@ -120,14 +128,28 @@ impl Windows {
 
     /// Waits (up to 5 s) for the main window to have been asked to show `n` times.
     pub fn shown_at_least(&self, n: usize) -> usize {
-        for _ in 0..500 {
-            if self.shown() >= n {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        self.shown()
+        settle_count(&self.show_main, n)
     }
+
+    /// Waits (up to 5 s) for the quit question to have been opened `n` times.
+    pub fn asked_quit_at_least(&self, n: usize) -> usize {
+        settle_count(&self.asked_quit, n)
+    }
+
+    /// Waits (up to 5 s) for the app to have been told to quit `n` times.
+    pub fn quit_now_at_least(&self, n: usize) -> usize {
+        settle_count(&self.quit_now, n)
+    }
+}
+
+fn settle_count(counter: &AtomicUsize, n: usize) -> usize {
+    for _ in 0..500 {
+        if counter.load(Ordering::SeqCst) >= n {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    counter.load(Ordering::SeqCst)
 }
 
 /// The tray as the person sees it.

@@ -19,6 +19,10 @@ pub trait Desktop: Send + Sync {
     fn set_mini_on_top(&self, on: bool);
     /// Ask to quit, through the same consent a Cmd-Q or a window-manager quit goes through.
     fn request_quit(&self);
+    /// Show the main window with the quit-during-focus question open.
+    fn ask_quit(&self);
+    /// Quit now (the quit step still runs in `on_quit`).
+    fn quit_now(&self);
 }
 
 pub const MINI_KEY: &str = work_time_core::mini::LABEL;
@@ -80,5 +84,15 @@ impl<S: Host> Desktop for RuneDesktop<S> {
 
     fn request_quit(&self) {
         self.app.request_quit();
+    }
+
+    fn ask_quit(&self) {
+        self.app
+            .update(|s: &mut S, _| s.shell_mut().quit_prompt = true);
+        self.app.open();
+    }
+
+    fn quit_now(&self) {
+        self.app.quit();
     }
 }

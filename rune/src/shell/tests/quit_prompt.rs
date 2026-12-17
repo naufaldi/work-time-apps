@@ -38,9 +38,16 @@ fn settle(rt: &mut Runtime<App>) {
     }
 }
 
-fn ask_to_quit(rt: &mut Runtime<App>) {
+fn ask_to_quit(rt: &mut Runtime<App>, rig: &Rig) {
     let answer = lifecycle::on_quit_request(&mut rt.state, QuitReason::User, &mut Tx::at(0.0));
     assert_eq!(answer, rune::QuitResponse::Defer);
+    assert_eq!(
+        rig.windows.asked_quit_at_least(1),
+        1,
+        "the timer asks first during a focus"
+    );
+    // What `RuneDesktop::ask_quit` does through the app handle.
+    rt.state.shell.quit_prompt = true;
     rt.invalidate();
     settle(rt);
 }
@@ -51,7 +58,7 @@ fn quitting_during_a_focus_shows_the_question_with_keep_focusing_ready_for_retur
     rig.timer.tray(TrayAction::Primary);
     rig.until(|s| s.phase == "focus");
     let mut rt = window(&rig);
-    ask_to_quit(&mut rt);
+    ask_to_quit(&mut rt, &rig);
     let dialog = rt
         .find_by_role("alertdialog", "Quit and end this focus?")
         .expect("asks first");
@@ -79,7 +86,7 @@ fn escape_keeps_focusing() {
     rig.timer.tray(TrayAction::Primary);
     rig.until(|s| s.phase == "focus");
     let mut rt = window(&rig);
-    ask_to_quit(&mut rt);
+    ask_to_quit(&mut rt, &rig);
     rt.key(KeyEvent {
         key: Key::Escape,
         mods: Mods::default(),

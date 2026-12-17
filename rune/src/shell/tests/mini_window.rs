@@ -138,6 +138,34 @@ fn a_double_click_is_one_action_so_pause_is_not_undone() {
 }
 
 #[test]
+fn a_click_on_pause_after_the_tray_paused_does_not_resume() {
+    let rig = Rig::start("mini-stale", T0);
+    rig.timer.tray(TrayAction::Primary);
+    let mut rt = mini(&rig);
+    update(&mut rt, &rig, |s| s.phase == "focus");
+    assert!(rt.find_by_role("button", "Pause").is_ok());
+    // The tray pauses; the snapshot reaches the state before the window repaints.
+    rig.timer.tray(TrayAction::Primary);
+    let paused = rig.until(|s| s.paused);
+    rt.state
+        .shell
+        .receive(Published::Snapshot(Box::new(paused)));
+    // Clicked where the window still draws Pause, with no frame in between.
+    let (x, y) = rt.find("mini/primary").unwrap();
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(1.0 / 60.0);
+    rig.timer.reconcile();
+    let s = rig.next();
+    assert!(
+        s.paused,
+        "the click asked to pause what is already paused, so nothing changes"
+    );
+    rig.stop();
+}
+
+#[test]
 fn the_keyboard_reaches_every_control_and_space_or_return_presses_it() {
     let rig = Rig::start("mini-keys", T0);
     let mut rt = mini(&rig);

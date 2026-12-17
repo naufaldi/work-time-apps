@@ -16,8 +16,11 @@ root crate. The root plugs it in through the small `Host` trait.
   each change it hands the claimed alerts to the notification adapter (`AlertSink`) and records the
   results the adapter returns. It then publishes the snapshot to the windows
   (`AppHandle::update` → `Shell::receive`) and to the tray. SQLite never runs on the UI thread.
-- **Launch alerts.** `profile::open_profile` returns the alerts the first reconcile claimed. The
-  timer delivers them to the `AlertSink` first, exactly once, before its first tick.
+- **Launch alerts.** The timer thread opens the profile itself (`TimerService::open`), so the open,
+  the migrations and the launch reconcile never run on the UI thread. `profile::open_profile`
+  returns the alerts that reconcile claimed, and the timer delivers them to the `AlertSink` first,
+  exactly once, before its first tick. If the data can't be opened, the windows still come up and
+  show the failure.
 - **Identity and one instance.** `identity::claim()` sets the app id `dev.naufaldi.worktime` (the
   Tauri identifier) and calls `rune::single_instance`. A second launch returns false and exits. The
   running copy gets `on_reopen` and shows its main window, never the mini window alone.
@@ -28,15 +31,17 @@ root crate. The root plugs it in through the small `Host` trait.
   are the running clock. On Windows the icon carries the break-waiting badge. Picks run on the
   tray's thread and act on the phase the timer is in when the pick arrives.
 - **Mini window.** One shared Rune window, key `mini`, 320×188, fixed size. Repeated opens reuse it.
-  Its button sends the action it showed, and the timer applies it only while it is still the phase's
-  action (`work_time_core::mini::run_primary`). Two presses within 0.5 s count as one gesture.
+  Its button sends the action it drew (bound when the view is built, not recomputed at click time),
+  and the timer applies it only while it is still the phase's action
+  (`work_time_core::mini::run_primary`). Two presses within 0.5 s count as one gesture.
   Always on top is saved per computer in `<data>/mini-window.json` before it is applied, and a new
   mini window opens with it.
 - **Sleep and wake.** `on_power` (wake, unlock, session active) and `on_clock_change` reconcile at
   once. A focus that slept past the one-minute gap threshold becomes the keep/discard question in
   every surface. The 1 Hz tick catches it anyway if the OS sends no event.
-- **Quit.** `on_quit_request_with_reason` asks first during a focus (P7, main's words). Logging out
-  quits without asking. `on_quit` runs `confirm_quit`, which closes an Outside-cycle gap and leaves
+- **Quit.** `on_quit_request_with_reason` defers the request to the timer thread and never waits on
+  it. The timer then shows the question (P7, main's words) during a focus, or if it can't read the
+  phase, and otherwise quits. Logging out quits without asking. `on_quit` runs `confirm_quit`, which closes an Outside-cycle gap and leaves
   a pending keep/discard question for the next launch.
 
 ## Root wiring (integration owner)
@@ -86,7 +91,7 @@ bash e2e/linux-real-flow.sh ../../target/debug/examples/harness /tmp/wt-e2e /tmp
 The real flow runs real windows under Xvfb and openbox, and reads and clicks the tray over the
 session bus. It needs `Xvfb`, `openbox`, `dbus-daemon`, `gdbus`, `busctl`, `wmctrl`, `xdotool`,
 `xprop` and ImageMagick `import`, and it takes about 80 s (it freezes the app for 65 s to stand in
-for a sleep).
+for a sleep). The app's data goes in a fresh folder made inside the work dir.
 
 ## Not verified here
 

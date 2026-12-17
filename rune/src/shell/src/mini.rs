@@ -83,13 +83,12 @@ pub fn detail(s: &Snapshot) -> Option<String> {
     })
 }
 
-/// Press of the primary button at `at` seconds (the window clock). One gesture is one action:
-/// a second press within [`DOUBLE_PRESS_S`] does nothing.
-pub fn press<S: Host>(s: &mut S, at: f64) {
+/// Press of the primary button showing `shown`, at `at` seconds (the window clock). The timer
+/// applies it only while it is still the phase's action, so a click on a label the window drew
+/// before a change elsewhere (the tray paused it) does nothing. One gesture is one action: a
+/// second press within [`DOUBLE_PRESS_S`] does nothing.
+pub fn press<S: Host>(s: &mut S, at: f64, shown: PrimaryAction) {
     let shell = s.shell_mut();
-    let Some(action) = shell.snapshot.as_ref().and_then(|snap| primary(snap).1) else {
-        return;
-    };
     if shell
         .last_mini_press
         .is_some_and(|last| at - last < DOUBLE_PRESS_S)
@@ -98,7 +97,7 @@ pub fn press<S: Host>(s: &mut S, at: f64) {
     }
     shell.last_mini_press = Some(at);
     if let Some(link) = &shell.link {
-        link.timer.mini_primary(action);
+        link.timer.mini_primary(shown);
     }
 }
 
@@ -229,7 +228,11 @@ pub fn view<S: Host>(s: &S, cx: &mut Cx<S>) -> El {
         .shadow(3.0, 0.0, rune::Color::BLACK)
         .opacity(if action.is_some() { 1.0 } else { 0.6 })
         .min_w(if snap.phase == "focus" { 128.0 } else { 0.0 })
-        .on_press(|s: &mut S, tx: &mut Tx| press(s, tx.clock()))
+        .on_press(move |s: &mut S, tx: &mut Tx| {
+            if let Some(shown) = action {
+                press(s, tx.clock(), shown);
+            }
+        })
         .child(
             row()
                 .size(32.0, 32.0)

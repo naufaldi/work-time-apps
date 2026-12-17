@@ -170,6 +170,20 @@ impl Timer {
         Ok(Some(snap))
     }
 
+    /// A quit someone asked for (tray, menu, Cmd-Q), decided on the phase the timer is in now:
+    /// during a focus, or if the phase can't be read, the main window asks first (P7);
+    /// otherwise the app quits.
+    pub fn quit_request(&mut self) {
+        let now = self.now();
+        if let Ok(alerts) = self.engine.tick(now) {
+            self.deliver(&alerts);
+        }
+        match self.engine.phase() {
+            Ok(Phase::Focus { .. }) | Err(_) => self.desktop.ask_quit(),
+            Ok(_) => self.desktop.quit_now(),
+        }
+    }
+
     /// The last step before the process ends: closes an Outside-cycle gap (P7).
     pub fn confirm_quit(&mut self) -> CmdResult<Snapshot> {
         self.apply(|e, now| e.confirm_quit(now))
@@ -185,7 +199,7 @@ enum Cmd {
     Mini(PrimaryAction),
     Tray(TrayAction),
     Reconcile,
-    InFocus(Sender<bool>),
+    QuitRequest,
     Quit(Sender<()>),
 }
 
@@ -198,13 +212,46 @@ pub const TICK: Duration = Duration::from_secs(1);
 const ANSWER_WAIT: Duration = Duration::from_secs(3);
 
 impl TimerService {
-    /// Starts the thread. `launch_alerts` are the alerts `open_profile` claimed: they are
-    /// delivered first, exactly once, then the first snapshot is published.
-    pub fn start(mut timer: Timer, launch_alerts: Vec<Alert>) -> (TimerService, TimerHandle) {
+    /// Starts the thread over an engine already open. `launch_alerts` are the alerts
+    /// `open_profile` claimed: they are delivered first, exactly once, then the first snapshot
+    /// is published.
+    pub fn start(timer: Timer, launch_alerts: Vec<Alert>) -> (TimerService, TimerHandle) {
+        Self::spawn(move || Some((timer, launch_alerts)))
+    }
+
+    /// Starts the thread and opens the profile on it, so opening, migrating and the launch
+    /// reconcile never run on the UI thread. If it can't open, the failure is published and
+    /// the timer stops; every command then does nothing.
+    pub fn open(
+        open: impl FnOnce() -> CmdResult<(Engine, Vec<Alert>)> + Send + 'static,
+        clock: Clock,
+        sink: Box<dyn AlertSink>,
+        publish: Publish,
+        desktop: Arc<dyn Desktop>,
+    ) -> (TimerService, TimerHandle) {
+        Self::spawn(move || match open() {
+            Ok((engine, launch)) => {
+                Some((Timer::new(engine, clock, sink, publish, desktop), launch))
+            }
+            Err(e) => {
+                publish(Published::Failed(format!(
+                    "Work Time couldn't open its data: {e}"
+                )));
+                None
+            }
+        })
+    }
+
+    fn spawn(
+        open: impl FnOnce() -> Option<(Timer, Vec<Alert>)> + Send + 'static,
+    ) -> (TimerService, TimerHandle) {
         let (tx, rx) = mpsc::channel();
         let thread = std::thread::Builder::new()
             .name("work-time-timer".into())
             .spawn(move || {
+                let Some((mut timer, launch_alerts)) = open() else {
+                    return;
+                };
                 timer.deliver(&launch_alerts);
                 if let Err(e) = timer.apply(|_, _| Ok(Vec::new())) {
                     timer.fail(&e);
@@ -256,10 +303,7 @@ fn run(mut timer: Timer, rx: Receiver<Cmd>) {
                 let _ = timer.tick();
                 due = Instant::now() + TICK;
             }
-            Ok(Cmd::InFocus(reply)) => {
-                let in_focus = matches!(timer.phase(), Ok(Phase::Focus { .. }));
-                let _ = reply.send(in_focus);
-            }
+            Ok(Cmd::QuitRequest) => timer.quit_request(),
             Ok(Cmd::Quit(reply)) => {
                 let _ = timer.confirm_quit();
                 let _ = reply.send(());
@@ -321,13 +365,9 @@ impl TimerHandle {
         let _ = self.tx.send(Cmd::Reconcile);
     }
 
-    /// Whether a focus is running or paused, asked of the timer itself. False if it can't answer.
-    pub fn in_focus(&self) -> bool {
-        let (reply, answer) = mpsc::channel();
-        if self.tx.send(Cmd::InFocus(reply)).is_err() {
-            return false;
-        }
-        answer.recv_timeout(ANSWER_WAIT).unwrap_or(false)
+    /// Decide a quit request on the timer thread ([`Timer::quit_request`]); never waits.
+    pub fn request_quit(&self) {
+        let _ = self.tx.send(Cmd::QuitRequest);
     }
 
     /// Runs the quit step (`confirm_quit`) and stops the timer. Waits a few seconds at most.

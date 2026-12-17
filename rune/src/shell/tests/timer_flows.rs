@@ -3,6 +3,9 @@
 
 mod support;
 
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
+
 use rune::{PowerEvent, QuitReason, QuitResponse, Tx};
 use support::{App, MIN, Rig, T0, temp_dir};
 use work_time_core::mini::PrimaryAction;
@@ -130,21 +133,21 @@ fn quit_during_a_focus_asks_first_and_every_other_phase_quits_at_once() {
     let mut tx = Tx::at(0.0);
     assert_eq!(
         lifecycle::on_quit_request(&mut app, QuitReason::User, &mut tx),
-        QuitResponse::Quit
+        QuitResponse::Defer,
+        "the timer decides"
     );
+    assert_eq!(rig.windows.quit_now_at_least(1), 1, "idle: quits at once");
+    assert_eq!(rig.windows.asked_quit.load(Ordering::SeqCst), 0);
 
     rig.timer.tray(TrayAction::Primary);
     rig.until(|s| s.phase == "focus");
-    assert_eq!(
-        lifecycle::on_quit_request(&mut app, QuitReason::User, &mut tx),
-        QuitResponse::Defer
-    );
-    assert!(app.shell.quit_prompt);
-    assert_eq!(rig.windows.shown(), 1);
+    lifecycle::on_quit_request(&mut app, QuitReason::User, &mut tx);
+    assert_eq!(rig.windows.asked_quit_at_least(1), 1, "focus: asks first");
+    assert_eq!(rig.windows.quit_now.load(Ordering::SeqCst), 1);
     assert_eq!(
         lifecycle::on_quit_request(&mut app, QuitReason::SessionEnd, &mut tx),
         QuitResponse::Quit,
-        "logging out never waits on the prompt"
+        "logging out never waits on the question"
     );
 
     rig.awake_for(3 * MIN);
@@ -152,6 +155,38 @@ fn quit_during_a_focus_asks_first_and_every_other_phase_quits_at_once() {
     let s = rig.until(|s| s.phase != "focus");
     assert_eq!(s.phase, "idle", "quit ends the focus as partial");
     assert_eq!(s.today.pomodoros, 0);
+    rig.stop();
+}
+
+#[test]
+fn a_quit_while_the_timer_is_busy_still_asks_during_a_focus_and_never_blocks_the_window() {
+    let rig = Rig::start("quit-busy", T0);
+    let mut app = App::default();
+    rig.attach(&mut app);
+    rig.timer.tray(TrayAction::Primary);
+    rig.until(|s| s.phase == "focus");
+    // A slow command holds the timer for 3.3 s (a slow disk, a long export).
+    rig.timer.apply(|_, _| {
+        std::thread::sleep(Duration::from_millis(3_300));
+        Ok(Vec::new())
+    });
+    let asked_at = Instant::now();
+    let answer = lifecycle::on_quit_request(&mut app, QuitReason::User, &mut Tx::at(0.0));
+    assert!(
+        asked_at.elapsed() < Duration::from_millis(200),
+        "the window never waits"
+    );
+    assert_eq!(answer, QuitResponse::Defer);
+    assert_eq!(
+        rig.windows.asked_quit_at_least(1),
+        1,
+        "still in focus: asks first"
+    );
+    assert_eq!(
+        rig.windows.quit_now.load(Ordering::SeqCst),
+        0,
+        "never quit mid-focus"
+    );
     rig.stop();
 }
 
@@ -181,4 +216,31 @@ fn alerts_claimed_at_launch_reach_the_notification_adapter_exactly_once() {
         assert!(!again.alerts.keys().contains(key), "{key} delivered twice");
     }
     again.stop();
+}
+
+#[test]
+fn data_that_cannot_open_is_told_to_the_person_and_the_window_still_comes_up() {
+    let dir = temp_dir("broken");
+    let profile_dir = profile::local_profile(&dir);
+    std::fs::create_dir_all(profile_dir.parent().unwrap()).unwrap();
+    std::fs::write(&profile_dir, b"not a folder").unwrap();
+    let (tx, inbox) = std::sync::mpsc::channel();
+    let (service, handle) = wt_shell::timer::TimerService::open(
+        move || profile::open_profile(&profile_dir, T0),
+        support::FakeClock::at(T0).clock(),
+        Box::new(support::Alerts::default()),
+        Box::new(move |p| {
+            let _ = tx.send(p);
+        }),
+        std::sync::Arc::new(support::Windows::default()),
+    );
+    match inbox.recv_timeout(Duration::from_secs(5)).unwrap() {
+        wt_shell::Published::Failed(msg) => {
+            assert!(msg.starts_with("Work Time couldn't open its data"), "{msg}")
+        }
+        other => panic!("expected a failure, got {other:?}"),
+    }
+    handle.quit();
+    drop(handle);
+    service.join();
 }
