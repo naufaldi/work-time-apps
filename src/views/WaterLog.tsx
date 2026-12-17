@@ -9,25 +9,16 @@ const EXIT_MS = 300;
 const REDUCED = "(prefers-reduced-motion: reduce)";
 
 function useLogMotion(visible: boolean): boolean {
-  const [keyboard, setKeyboard] = useState(false);
   const [reduced, setReduced] = useState(() => window.matchMedia(REDUCED).matches);
   useEffect(() => {
     if (!visible) return;
     const query = window.matchMedia(REDUCED);
     const change = () => setReduced(query.matches);
-    const onKey = () => setKeyboard(true);
-    const onPointer = () => setKeyboard(false);
     change();
     query.addEventListener("change", change);
-    document.addEventListener("keydown", onKey, true);
-    document.addEventListener("pointerdown", onPointer, true);
-    return () => {
-      query.removeEventListener("change", change);
-      document.removeEventListener("keydown", onKey, true);
-      document.removeEventListener("pointerdown", onPointer, true);
-    };
+    return () => query.removeEventListener("change", change);
   }, [visible]);
-  return visible && !keyboard && !reduced;
+  return visible && !reduced;
 }
 
 function useOpening<T extends HTMLElement>(appear: boolean) {

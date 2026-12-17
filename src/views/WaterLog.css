@@ -20,7 +20,7 @@
 .water-log-line {
   transition: border-bottom-color 180ms ease-out;
 }
-.water-log[data-instant] .drink-slot,
-.water-log[data-instant] .water-log-line {
+:root:not([data-pointer]) :is(.drink-slot, .water-log-line),
+.water-log[data-instant] :is(.drink-slot, .water-log-line) {
   transition: none;
 }
