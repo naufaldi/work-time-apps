@@ -232,7 +232,13 @@ pub struct Snapshot {
     /// Archived to-dos, most recently archived first, with their kept effort.
     pub archived: Vec<TaskView>,
     pub water: crate::water::WaterView,
+    /// The illustrated landscape Scene draws behind the timer (NAU-386). A view preference of
+    /// this profile only: choosing one never touches the timer, to-dos or sessions.
+    pub scenery: &'static str,
 }
+
+/// Landscapes Scene can draw, the first one being the default.
+pub const SCENERIES: [&str; 3] = ["hills", "coast", "pines"];
 
 #[derive(Debug, thiserror::Error, Serialize, PartialEq, Eq)]
 #[serde(tag = "code", content = "message", rename_all = "camelCase")]

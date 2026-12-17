@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type CSSProperties, type FormEvent, useEffect, useRef, useState } from "react";
 import { api, errorMessage } from "../lib/api";
 import { categoryError, extraMinutesError, taskChoices, UNTITLED } from "../lib/edits";
 import {
@@ -48,6 +48,66 @@ function Sentence({ d, isToday }: { d: DayHistory; isToday: boolean }) {
       <span className="soft">You focused</span> <span className="mark">{duration(d.focusMs)}</span>{" "}
       <span className="soft">{when}.</span>
     </>
+  );
+}
+
+/** How long a load runs before the indicator shows, so quick loads never flash. */
+const LOADING_DELAY_MS = 200;
+const LOADING_LOOP_MS = 1600;
+
+/** When the pending load became slow enough to show, or null while it is quick or done. */
+function useSlowSince(pending: boolean): number | null {
+  const [since, setSince] = useState<number | null>(null);
+  useEffect(() => {
+    if (!pending) {
+      setSince(null);
+      return;
+    }
+    const t = setTimeout(() => setSince(performance.now()), LOADING_DELAY_MS);
+    return () => clearTimeout(t);
+  }, [pending]);
+  return pending ? since : null;
+}
+
+/** A few ledger rows inking in. Each day has its own panel, so this remounts on every day
+ * switch: the loop's phase comes from the page clock and only the first showing fades in. */
+function LoadingArt({ slowSince }: { slowSince: number }) {
+  const [phase] = useState(() => `${-(performance.now() % LOADING_LOOP_MS)}ms`);
+  const [enter] = useState(() => performance.now() - slowSince < 100);
+  return (
+    <svg
+      className="hist-loading-art"
+      data-enter={enter || undefined}
+      style={{ "--phase": phase } as CSSProperties}
+      viewBox="0 0 96 56"
+      width="96"
+      height="56"
+      aria-hidden="true"
+    >
+      <rect className="hl-mark" x="16" y="4" width="62" height="12" rx="4" />
+      {[10, 28, 46].map((y, i) => (
+        <g key={y} className="hl-row" data-row={i}>
+          <circle cx="6" cy={y} r="3.5" />
+          <line className="hl-rule" x1="16" x2="94" y1={y + 6} y2={y + 6} />
+          <line className="hl-ink" x1="18" x2={[74, 60, 82][i]} y1={y} y2={y} />
+        </g>
+      ))}
+    </svg>
+  );
+}
+
+/** The day's results are on their way. The slot holds its space at once; the art and the
+ * announcement wait until the load is slow. */
+function Loading({ slowSince }: { slowSince: number | null }) {
+  return (
+    <div className="hist-loading" role="status">
+      {slowSince === null ? null : (
+        <>
+          <LoadingArt slowSince={slowSince} />
+          <span className="sr-only">Loading this day…</span>
+        </>
+      )}
+    </div>
   );
 }
 
@@ -400,6 +460,7 @@ export function History({
 
   const week = shownWeek(loaded, profile);
   const showing = week && week.selected.day === selected ? week : null;
+  const slowSince = useSlowSince(!hidden && !showing && !error);
   const thisWeek = weekStartOf(today);
   const weekStart = weekStartOf(selected);
 
@@ -500,9 +561,7 @@ export function History({
               </div>
             </>
           ) : error ? null : (
-            <p className="tl-empty" aria-busy="true">
-              Loading…
-            </p>
+            <Loading slowSince={slowSince} />
           )}
         </DayStrip>
       </div>

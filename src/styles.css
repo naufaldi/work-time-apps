@@ -856,7 +856,7 @@ button.rt {
   height: 100%;
 }
 .scene .sky stop,
-.scene .sky path.hill {
+.scene .sky .land {
   transition:
     stop-color 600ms ease,
     fill 600ms ease;

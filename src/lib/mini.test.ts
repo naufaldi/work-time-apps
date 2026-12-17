@@ -24,6 +24,7 @@ function snap(over: Partial<Snapshot>): Snapshot {
     today: { pomodoros: 0, focusMs: 0, partialMs: 0 },
     tasks: [],
     olderTaskIds: [],
+    scenery: "hills",
     archived: [],
     categories: [],
     sessionCategory: null,

@@ -1,13 +1,14 @@
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useState, useSyncExternalStore } from "react";
 import { api } from "../lib/api";
 import { meetingHint } from "../lib/calendar";
 import { categoryError } from "../lib/edits";
 import { completionLine, dial, hhmm, type Live } from "../lib/format";
-import type { Meeting, Snapshot } from "../lib/types";
-import { PauseIcon, PlayIcon, Sheet, SheetClose } from "../ui";
+import type { Meeting, Scenery, Snapshot } from "../lib/types";
+import { PauseIcon, PlayIcon, PopoverPick, Sheet, SheetClose } from "../ui";
 import "./Completion.css";
 import "./Scene.css";
 import { SceneNotebook } from "./SceneNotebook";
+import { Landscapes, SCENERIES, SCENERY_NAMES, SceneryIcon, SceneryThumb } from "./Scenery";
 
 interface SceneProps {
   snapshot: Snapshot;
@@ -32,6 +33,14 @@ const SKY = {
   focus: { top: "#FF6E47", bot: "#FFC38A", a: "#E2502F", b: "#B83A22" },
   break: { top: "#7FD3C4", bot: "#E3F6EF", a: "#3FAE9B", b: "#23806F" },
 };
+
+const NARROW = "(max-width: 720px)";
+const narrowNow = () => window.matchMedia(NARROW).matches;
+function onNarrowChange(notify: () => void) {
+  const query = window.matchMedia(NARROW);
+  query.addEventListener("change", notify);
+  return () => query.removeEventListener("change", notify);
+}
 
 export function primaryLabel(s: Snapshot): { text: string; pause: boolean; disabled: boolean } {
   switch (s.phase) {
@@ -105,7 +114,14 @@ export function Scene({
   const [catOpen, setCatOpen] = useState(false);
   const [catDraft, setCatDraft] = useState("");
   const [catError, setCatError] = useState<string | null>(null);
+  const [pickOpen, setPickOpen] = useState(false);
+  /** The landscape just picked, shown at once while Rust saves it; cleared once it answers. */
+  const [picked, setPicked] = useState<Scenery | null>(null);
   const s = snapshot;
+  const scenery = picked ?? s.scenery;
+  // Phones have room beside the button, above the task label; wider windows below it, left of
+  // the timer. Either way the open choices never cover the countdown.
+  const narrow = useSyncExternalStore(onNarrowChange, narrowNow);
   const palette =
     s.phase === "focus" || s.phase === "gapPending"
       ? SKY.focus
@@ -134,8 +150,17 @@ export function Scene({
   const catSuggestions = Array.from(new Set([catShown, ...s.categories]));
 
   useEffect(() => {
-    if (hidden) setCatOpen(false);
+    if (hidden) {
+      setCatOpen(false);
+      setPickOpen(false);
+    }
   }, [hidden]);
+
+  const pickScenery = async (next: Scenery) => {
+    setPicked(next);
+    await run(() => api.setScenery(next));
+    setPicked((current) => (current === next ? null : current));
+  };
 
   const openCategory = () => {
     setCatDraft(catShown);
@@ -201,23 +226,23 @@ export function Scene({
           <circle r="64" fill="#FFF6D6" />
           <circle r="64" fill="none" stroke="#fff" strokeOpacity=".6" strokeWidth="3" />
         </g>
-        <path
-          className="hill"
-          d="M0 520 C 180 440 360 470 520 520 S 860 600 1200 470 L1200 700 L0 700Z"
-          fill={palette.a}
-          opacity=".55"
-        />
-        <path
-          className="hill"
-          d="M0 590 C 220 520 420 560 640 600 S 980 640 1200 560 L1200 700 L0 700Z"
-          fill={palette.a}
-        />
-        <path
-          className="hill"
-          d="M0 650 C 260 610 520 640 760 660 S 1060 670 1200 640 L1200 700 L0 700Z"
-          fill={palette.b}
-        />
+        <Landscapes shown={scenery} palette={palette} sunX={sunX} />
       </svg>
+      <PopoverPick
+        title="Scenery"
+        className="scenery-pick"
+        value={scenery}
+        open={pickOpen}
+        onOpenChange={setPickOpen}
+        onValueChange={pickScenery}
+        trigger={<SceneryIcon />}
+        side={narrow ? "right" : "bottom"}
+        options={SCENERIES.map((id) => ({
+          value: id,
+          label: SCENERY_NAMES[id],
+          preview: <SceneryThumb scenery={id} palette={palette} />,
+        }))}
+      />
       <div className="center">
         <div className="label">
           <b>{kind(s)}</b>

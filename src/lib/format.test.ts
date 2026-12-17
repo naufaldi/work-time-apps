@@ -67,6 +67,7 @@ const base: Snapshot = {
   today: { pomodoros: 0, focusMs: 0, partialMs: 0 },
   tasks: [],
   olderTaskIds: [],
+  scenery: "hills",
   archived: [],
   water: {
     enabled: true,

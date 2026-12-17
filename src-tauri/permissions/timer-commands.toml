@@ -27,6 +27,7 @@ permissions = [
   "allow-water-servings",
   "allow-water-target",
   "allow-water-hours",
+  "allow-set-scenery",
   "allow-request-quit",
   "allow-confirm-quit",
   "allow-hide-window",
