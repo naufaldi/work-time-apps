@@ -18,7 +18,7 @@
   display: block;
   margin-top: 2px;
   font-size: 13.5px;
-  color: var(--faint);
+  color: var(--soft);
   text-wrap: pretty;
 }
 
@@ -40,7 +40,7 @@
   border: 0;
   border-radius: 12px;
   background: transparent;
-  color: var(--faint);
+  color: var(--soft);
   font-size: 12px;
   font-weight: 750;
   letter-spacing: 0.08em;
@@ -55,7 +55,7 @@
 @media (hover: hover) and (pointer: fine) {
   .today .archive-link:hover {
     background: rgba(60, 40, 10, 0.035);
-    color: var(--soft);
+    color: var(--ink);
   }
 }
 
@@ -75,7 +75,7 @@
   margin: 0;
   padding: 14px 24px 6px;
   background: var(--surface);
-  color: var(--faint);
+  color: var(--soft);
   font-size: 12px;
   font-weight: 750;
   letter-spacing: 0.08em;
@@ -117,7 +117,7 @@
   display: block;
   margin-top: 2px;
   font-size: 13px;
-  color: var(--faint);
+  color: var(--soft);
 }
 
 .archive-panel .restore {
