@@ -720,6 +720,17 @@
 .water-fold [data-slot="collapsible-panel"] > :last-child {
   margin-bottom: 18px;
 }
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-pointer] .water-fold [data-slot="collapsible-panel"] {
+    height: var(--collapsible-panel-height);
+    transition: height 220ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  :root[data-pointer]
+    .water-fold
+    [data-slot="collapsible-panel"]:is([data-starting-style], [data-ending-style]) {
+    height: 0;
+  }
+}
 .guide-body .lede {
   margin: 0 0 14px;
   font-size: 15px;
