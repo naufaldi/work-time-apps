@@ -460,7 +460,7 @@ export function History({
 
   const week = shownWeek(loaded, profile);
   const showing = week && week.selected.day === selected ? week : null;
-  const slowSince = useSlowSince(!showing && !error);
+  const slowSince = useSlowSince(!hidden && !showing && !error);
   const thisWeek = weekStartOf(today);
   const weekStart = weekStartOf(selected);
 
