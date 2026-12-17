@@ -7,9 +7,10 @@ The native Rust rewrite of Work Time, built on [Rune](https://github.com/anomaly
 ```sh
 cd rune
 cargo run --locked                    # opens the native window
-cargo test --locked                   # headless user-flow tests
-cargo clippy --locked --all-targets -- -D warnings
-cargo fmt --check
+cargo test --locked --workspace       # root, core and ui tests
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo fmt --all --check
+./target/debug/work-time --licenses   # the bundled fonts' licence
 ```
 
 - `rust-toolchain.toml` pins Rust 1.99.1 (Rune's own toolchain); rustup installs it on first use.
@@ -39,4 +40,10 @@ Scenes: `today`, `scene`, `history`, `water`.
 
 ## Layout
 
-See [CONTRACTS.md](CONTRACTS.md) for ownership and the wiring contract the feature crates plug into.
+| Path | Crate | What |
+| --- | --- | --- |
+| `src/` | `work-time-rune` | The window, surface switch, shared `AppState`/`Event` and the engine contract |
+| `core/` | `work-time-core` | Timer, to-do ledger and data engine, no shell |
+| `ui/` | `work-time-ui` (`wt_ui`) | Scene & Ledger components and the bundled fonts |
+
+One workspace, one `Cargo.lock`. See [CONTRACTS.md](CONTRACTS.md) for ownership and the wiring contract the feature crates plug into.

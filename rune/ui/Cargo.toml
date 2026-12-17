@@ -7,8 +7,6 @@ license = "Apache-2.0"
 publish = false
 description = "Scene & Ledger design system for the native Rune desktop app"
 
-[workspace]
-
 [lib]
 name = "wt_ui"
 

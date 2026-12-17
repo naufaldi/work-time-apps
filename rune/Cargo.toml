@@ -11,10 +11,12 @@ name = "work-time"
 path = "src/main.rs"
 
 [dependencies]
-rune = { git = "https://github.com/anomalyco/rune", rev = "ee8292efbc2fae95cba793cdda7db67c8221f25f" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "ee8292efbc2fae95cba793cdda7db67c8221f25f", features = ["woff2"] }
+work-time-core = { path = "core" }
+work-time-ui = { path = "ui" }
 
 [workspace]
-exclude = ["ui", "core"]
+members = ["ui", "core"]
 
 [profile.release]
 lto = "thin"
