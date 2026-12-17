@@ -134,7 +134,7 @@ fn view(s: &Gallery, cx: &mut Cx<Gallery>) -> El {
     let clock = s.running.then_some("15:59");
 
     let bar = ViewSwitch::new("views", "View")
-        .segment(Segment::new("today", "Today"))
+        .segment(Segment::new("today", "Today").hint("T"))
         .segment(Segment::new("scene", "Scene").clock(clock))
         .segment(Segment::new("history", "History"))
         .segment(Segment::new("water", "Water"))
@@ -339,8 +339,8 @@ fn view(s: &Gallery, cx: &mut Cx<Gallery>) -> El {
                 .shadow(10.0, 24.0, rgb(0x785A14).alpha(0.12))
                 .child(
                     text("15:59")
-                        .font(ty::CLOCK_SMALL)
-                        .color(c.ink)
+                        .font(ty::CLOCK_ROW)
+                        .color(Sky::of(Mood::Focus).hill_a)
                         .hidden(narrow),
                 )
                 .child(TactileButton::new(format!("go-{i}"), Tactile::Go, "Scene").build(&ui))

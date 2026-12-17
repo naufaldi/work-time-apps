@@ -82,6 +82,8 @@ pub const KBD: TextStyle = ui(11.0, 700.0);
 
 /// The live clock inside the sentence and on the active row.
 pub const CLOCK_INLINE: TextStyle = clock(42.0, 600.0).tracking(-0.01 * 42.0);
+/// The active row's running clock (\`.rclock\`): Fredoka 30 in the focus red, soft when paused.
+pub const CLOCK_ROW: TextStyle = clock(30.0, 600.0);
 /// The live clock in the segmented control and history durations.
 pub const CLOCK_SMALL: TextStyle = clock(16.0, 600.0);
 /// The live clock beside "Scene" in the view switch (\`.seg .mini\`).

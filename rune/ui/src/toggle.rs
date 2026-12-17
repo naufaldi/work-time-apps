@@ -167,6 +167,8 @@ pub struct Segment {
     pub label: String,
     /// A live clock shown after the label, in Fredoka pip red (the running timer beside "Scene").
     pub clock: Option<String>,
+    /// A keycap after the label naming the segment's shortcut (\`T\` for Today).
+    pub hint: Option<String>,
 }
 
 impl Segment {
@@ -175,7 +177,12 @@ impl Segment {
             id: id.into(),
             label: label.into(),
             clock: None,
+            hint: None,
         }
+    }
+    pub fn hint(mut self, key: impl Into<String>) -> Self {
+        self.hint = Some(key.into());
+        self
     }
     pub fn clock(mut self, clock: Option<impl Into<String>>) -> Self {
         self.clock = clock.map(Into::into);
@@ -272,6 +279,12 @@ impl ViewSwitch {
             .iter()
             .map(|s| s.clock.clone().filter(|_| show_clock))
             .collect();
+        let hints: Vec<Option<String>> = self
+            .segments
+            .iter()
+            .map(|s| s.hint.clone().filter(|_| show_clock))
+            .collect();
+        let kbd_fill = ink.alpha(0.08);
         let mut group = Segmented::new(self.key.clone())
             .label(self.label)
             .selected(selected);
@@ -296,6 +309,17 @@ impl ViewSwitch {
                     );
                 if stack {
                     item = item.grow(1.0);
+                }
+                if let Some(Some(key)) = hints.get(st.index) {
+                    item = item.child(
+                        row()
+                            .px(6.0)
+                            .py(2.0)
+                            .radius(6.0)
+                            .fill(kbd_fill)
+                            .child(text(key.clone()).font(ty::KBD).color(ink))
+                            .a11y_hidden(),
+                    );
                 }
                 if let Some(Some(clock)) = clocks.get(st.index) {
                     item = item.child(

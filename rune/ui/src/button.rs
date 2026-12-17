@@ -277,8 +277,8 @@ impl Button {
         self.disabled = disabled;
         self
     }
-    /// Looks unavailable but still takes focus and presses, so its handler can explain what is
-    /// missing (the quick-add's Add before anything is typed).
+    /// Drawn quiet (paper fill, soft text, no lip) but still focusable and pressable, so its
+    /// handler can explain what is missing: the quick-add's Add before anything is typed.
     pub fn dimmed(mut self, dimmed: bool) -> Self {
         self.dimmed = dimmed;
         self
@@ -305,6 +305,7 @@ impl Button {
     pub fn build(self, ui: &Ui) -> El {
         let c = &ui.c;
         let (fill, ink, lip) = match self.variant {
+            _ if self.dimmed && !self.disabled => (c.quiet, c.soft, None),
             Variant::Solid => (c.ink, Color::WHITE, Some(Color::BLACK)),
             Variant::Danger => (c.danger, Color::WHITE, Some(c.danger_edge)),
             Variant::Quiet => (c.quiet, c.ink, None),
@@ -348,8 +349,8 @@ impl Button {
                 .a11y_hidden(),
         );
         face = match self.variant {
+            _ if lip.is_none() && !ghost => face.hover_fill(c.quiet.mix(c.line2, 0.35)),
             Variant::Ghost => face.border(1.5, c.line2).hover_fill(c.ink.alpha(0.04)),
-            Variant::Quiet => face.hover_fill(c.quiet.mix(c.line2, 0.35)),
             _ => face.box_shadow(shadow::top_light(0.18)),
         };
         if lip.is_some() {
@@ -365,8 +366,6 @@ impl Button {
         }
         if self.disabled {
             face = face.opacity(0.45);
-        } else if self.dimmed {
-            face = face.opacity(0.55);
         }
         if self.autofocus {
             face = face.autofocus();

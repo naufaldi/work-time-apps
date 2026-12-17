@@ -150,7 +150,13 @@ impl<S: 'static> PickList<S> {
                     r = r.fill(c.marker_tint);
                 }
                 if o.selected {
-                    r = r.child(icon(&icons::TICK, 12.0).color(c.ink).a11y_hidden());
+                    r = r.child(
+                        rune::el()
+                            .size(8.0, 8.0)
+                            .radius(4.0)
+                            .fill(c.pip)
+                            .a11y_hidden(),
+                    );
                 }
                 r
             })
