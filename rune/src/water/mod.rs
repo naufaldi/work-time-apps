@@ -508,17 +508,24 @@ fn follow<S: Host>(s: &mut S) {
 pub fn poll<S: Host>(s: &mut S, tx: &mut Tx) -> bool {
     let mut changed = false;
     let profile = s.snapshot().profile.clone();
-    if s.water().profile.as_deref() != Some(profile.as_str()) {
-        let w = s.water_mut();
-        let seq = w.next_seq;
-        let minted = w.minted;
-        *w = WaterState {
-            profile: Some(profile),
-            next_seq: seq,
-            minted,
-            ..WaterState::default()
-        };
-        changed = true;
+    match s.water().profile.as_deref() {
+        None => {
+            s.water_mut().profile = Some(profile);
+            changed = true;
+        }
+        Some(known) if known != profile => {
+            let w = s.water_mut();
+            let seq = w.next_seq;
+            let minted = w.minted;
+            *w = WaterState {
+                profile: Some(profile),
+                next_seq: seq,
+                minted,
+                ..WaterState::default()
+            };
+            changed = true;
+        }
+        Some(_) => {}
     }
     follow(s);
     let clock = tx.clock();

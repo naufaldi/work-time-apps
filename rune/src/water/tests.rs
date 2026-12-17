@@ -766,3 +766,26 @@ fn reopening_the_profile_keeps_every_choice() {
     ));
     assert_eq!(text_of(&rt, "water/header/count").as_deref(), Some("1/6"));
 }
+
+#[test]
+fn a_fold_opened_before_the_first_frame_stays_open() {
+    let now = at(17, 10, 0);
+    let mut app = fresh("first-fold", now);
+    open_servings(&mut app.water);
+    open_guide(&mut app.water);
+    let rt = window(app);
+    assert!(says(&rt, "Total water"), "the guide stayed open");
+    assert!(shown(&rt, "button", "+ Add a serving") || says(&rt, "Add a serving"));
+}
+
+#[test]
+fn switching_to_another_profile_starts_water_clean() {
+    let now = at(17, 10, 0);
+    let mut rt = window(fresh("switch", now));
+    click(&mut rt, "button", "Why there's no default amount");
+    assert!(says(&rt, "Total water"));
+    rt.state.snapshot.profile = "Someone else".into();
+    settle(&mut rt);
+    assert!(!says(&rt, "Total water"), "the old profile's fold closed");
+    assert!(!rt.state.water.guide_open);
+}

@@ -7,7 +7,8 @@
 //!   `ml-target`, `nudge`, `timed`); it never writes demo data into an existing profile.
 //! - `--seed-only` creates and seeds the profile, then exits (for main's preview bridge).
 //! - `--snap out.png --scene water --settle --size 1100x720` renders headless; scenes are
-//!   `water`, `servings`, `guide` and `other` (another surface: header and card only).
+//!   `water`, `servings`, `guide`, `folds` (both open) and `other` (another surface: header and
+//!   card only).
 
 #![forbid(unsafe_code)]
 
@@ -278,6 +279,10 @@ fn main() {
             ("water", |_| {}),
             ("servings", |s| water::open_servings(&mut s.water)),
             ("guide", |s| water::open_guide(&mut s.water)),
+            ("folds", |s| {
+                water::open_servings(&mut s.water);
+                water::open_guide(&mut s.water);
+            }),
             ("other", |s| s.water_shown = false),
         ],
         ..AppSpec::new("Work Time · Water", (1100.0, 720.0), start, view)

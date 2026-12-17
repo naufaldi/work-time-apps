@@ -1503,14 +1503,11 @@ fn servings<S: Host>(s: &S, ui: &Ui) -> El {
         .child(hint(ui, copy::SERVINGS_HINT))
 }
 
-fn guide(ui: &Ui) -> El {
+fn guide(ui: &Ui, avail: f32) -> El {
+    let cols = (((avail + 12.0) / (200.0 + 12.0)).floor() as usize).clamp(1, 3);
     let mut terms = el()
         .w_full()
-        .grid_columns(&if ui.width < 640.0 {
-            vec![GridTrack::new(0.0, 1.0)]
-        } else {
-            vec![GridTrack::new(0.0, 1.0); 3]
-        })
+        .grid_columns(&vec![GridTrack::new(0.0, 1.0); cols])
         .gap(12.0);
     for (h, what, ps) in copy::GUIDE_TERMS {
         let mut t = col()
@@ -1568,6 +1565,21 @@ fn guide(ui: &Ui) -> El {
         .child(src)
 }
 
+/// The inner width of the right column, its share of the two-column grid, for content that
+/// picks its own column count (main's auto-fit guide).
+fn right_width(ui: &Ui, stacked: bool) -> f32 {
+    let px = if stacked { 24.0 } else { 32.0 };
+    let inner = ui.width.min(1080.0 + 2.0 * px) - 2.0 * px;
+    if stacked {
+        inner
+    } else {
+        ((inner - 20.0) / 2.1).max(0.0)
+    }
+}
+
+/// A fold's own horizontal padding (`px(18.0)` on each side) plus its border.
+const FOLD_PAD: f32 = 39.0;
+
 /// The whole tab: two columns on a wide window, one under 1000 points.
 pub(super) fn page<S: Host>(s: &S, ui: &Ui, layer: &mut Vec<El>) -> El {
     let narrow = ui.width <= 820.0;
@@ -1601,7 +1613,7 @@ pub(super) fn page<S: Host>(s: &S, ui: &Ui, layer: &mut Vec<El>) -> El {
             "Why there's no default amount",
             s.water().guide_open,
             |w| w.guide_open = !w.guide_open,
-            guide(ui),
+            guide(ui, right_width(ui, stacked) - FOLD_PAD),
         ));
     let columns = if stacked {
         el().w_full()
