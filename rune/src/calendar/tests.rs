@@ -1109,3 +1109,34 @@ fn a_failed_sign_out_leaves_the_list_refreshing() {
         "the account still signed in keeps refreshing"
     );
 }
+
+#[test]
+fn a_late_fetch_from_before_an_account_switch_never_frees_the_running_one() {
+    let (f, cfg, _s, svc) = setup();
+    let (_d, a) = profile("acct-user_ana-x");
+    let b = a.parent().unwrap().join("acct-user_budi-y");
+    std::fs::create_dir_all(&b).unwrap();
+    connect(&svc, &cfg, &a).unwrap();
+    let t = now();
+    f.g.lock().unwrap().events = vec![event(
+        "m",
+        "Standup",
+        t + H,
+        t + 2 * H,
+        serde_json::json!({}),
+    )];
+    let first = svc.begin_fetch(Some(&a), t, true).expect("a fetch is due");
+    let _ = svc.view(Some(&b), t);
+    let _ = svc.view(Some(&a), t);
+    let running = svc
+        .begin_fetch(Some(&a), t + 1000, true)
+        .expect("Ana's new fetch starts");
+    svc.complete_fetch(first, FetchOutcome::Offline("late".into()), t + 2000);
+    assert!(
+        svc.begin_fetch(Some(&a), t + 40_000, true).is_none(),
+        "the running fetch still holds the slot, so no second read overlaps it"
+    );
+    let outcome = CalendarService::run_fetch(&cfg, &running, t + 1000, &|| true);
+    assert!(svc.complete_fetch(running, outcome, t + 41_000));
+    assert!(!svc.view(Some(&a), t + 41_000).stale);
+}

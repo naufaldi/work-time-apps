@@ -42,7 +42,8 @@ pub struct CalendarView {
 struct Inner {
     profile: Option<PathBuf>,
     pending: bool,
-    fetching: bool,
+    /// The generation of the one fetch in flight; only that fetch's completion frees it.
+    fetching: Option<u64>,
     stale: bool,
     message: Option<String>,
     /// A sign-out warning, shown only until another account signs in.
@@ -301,7 +302,7 @@ impl CalendarService {
         if let Ok(mut i) = self.inner.lock() {
             self.follow(&mut i, Some(profile));
             i.pending = false;
-            i.fetching = false;
+            i.fetching = None;
             i.stale = false;
             i.message = Some(match (&deleted, &cleared) {
                 (Ok(()), Ok(())) => DISCONNECTED.to_string(),
@@ -336,7 +337,7 @@ impl CalendarService {
             .map_err(|_| CalendarError::Storage("calendar unavailable".into()))?;
         if i.profile.as_deref() == Some(profile) {
             i.pending = false;
-            i.fetching = false;
+            i.fetching = None;
             i.stale = false;
         }
         i.notice = None;
@@ -370,7 +371,7 @@ impl CalendarService {
         let mut i = self.inner.lock().ok()?;
         self.follow(&mut i, profile);
         let profile = profile?;
-        if i.pending || i.fetching {
+        if i.pending || i.fetching.is_some() {
             return None;
         }
         let gap = if on_focus { FOCUS_MIN_MS } else { PERIOD_MS };
@@ -378,7 +379,7 @@ impl CalendarService {
             return None;
         }
         let (_, tokens) = self.connection(profile)?;
-        i.fetching = true;
+        i.fetching = Some(self.generation());
         i.last_attempt_ms = Some(now_ms);
         Some(FetchTicket {
             generation: self.generation(),
@@ -442,7 +443,8 @@ impl CalendarService {
     }
 
     /// Applies a fetch result only if its generation and profile are still current and the
-    /// grant is still stored. Any finished fetch frees its profile for the next one. Returns
+    /// grant is still stored. A finished fetch frees the slot it holds (even after a
+    /// generation change), never one a newer fetch took. Returns
     /// whether anything was written.
     pub fn complete_fetch(&self, ticket: FetchTicket, outcome: FetchOutcome, now_ms: i64) -> bool {
         let Ok(_t) = self.transition.lock() else {
@@ -452,8 +454,8 @@ impl CalendarService {
             return false;
         };
         let same_profile = i.profile.as_deref() == Some(ticket.profile.as_path());
-        if same_profile {
-            i.fetching = false;
+        if same_profile && i.fetching == Some(ticket.generation) {
+            i.fetching = None;
         }
         let current = same_profile && self.is_current(ticket.generation);
         let key = store::token_key(&ticket.profile);
