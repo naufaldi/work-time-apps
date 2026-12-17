@@ -68,3 +68,80 @@
     padding-inline: 10px;
   }
 }
+
+.hist-loading {
+  min-height: 88px;
+  padding-top: 12px;
+}
+
+.hist-loading-art {
+  display: block;
+  overflow: visible;
+}
+
+.hist-loading-art[data-enter] {
+  animation: hl-enter 240ms var(--ease) both;
+}
+
+.hl-row circle {
+  fill: none;
+  stroke: var(--line2);
+  stroke-width: 1.5;
+}
+
+.hl-rule {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+.hl-ink {
+  stroke: var(--faint);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.hl-mark {
+  fill: var(--marker-tint);
+}
+
+.hl-ink,
+.hl-mark {
+  transform-box: fill-box;
+  transform-origin: left center;
+  animation: hl-write 1600ms var(--phase, 0ms) infinite both;
+}
+
+.hl-row[data-row="1"] .hl-ink {
+  animation-delay: calc(var(--phase, 0ms) - 1480ms);
+}
+
+.hl-row[data-row="2"] .hl-ink {
+  animation-delay: calc(var(--phase, 0ms) - 1360ms);
+}
+
+@keyframes hl-enter {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes hl-write {
+  0% {
+    transform: scaleX(0);
+    opacity: 1;
+    animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+  }
+  35% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+  78% {
+    transform: scaleX(1);
+    opacity: 1;
+    animation-timing-function: ease-out;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 0;
+  }
+}
