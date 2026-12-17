@@ -367,6 +367,43 @@ try {
     );
     await shot("history-empty-tuesday");
 
+    const weekLayout = () =>
+      wd.exec<number[]>(
+        s,
+        `return [...document.querySelectorAll(".wk-nav button, .wk-day")]
+        .flatMap(button => {
+          const { x, y, width, height } = button.getBoundingClientRect();
+          return [x, y, width, height];
+        })`,
+      );
+    const currentLayout = await weekLayout();
+    const selectedBeforeReply = await wd.execAsync<string>(
+      s,
+      `const done = arguments[arguments.length - 1];
+       const previous = document.querySelector(".wk-prev");
+       previous.click();
+       queueMicrotask(() => {
+         previous.click();
+         queueMicrotask(() => done(document.querySelector('.wk-day[aria-selected="true"]')?.dataset.day));
+       });`,
+    );
+    check(
+      "two quick Previous clicks select two weeks back immediately",
+      selectedBeforeReply === "2026-11-30",
+      selectedBeforeReply,
+    );
+    await waitFor("earlier week loaded", async () => (await count(".hist-grid")) === 1);
+    check(
+      "week buttons stay in place across months",
+      JSON.stringify(currentLayout) === JSON.stringify(await weekLayout()),
+    );
+    await wd.click(s, ".wk-today");
+    await waitFor("Wednesday restored", async () => (await textOf(".tot-focus dd")) === "43min");
+    check(
+      "Today restores the selected day and its focus",
+      (await attr(day("2026-12-16"), "aria-selected")) === "true",
+    );
+
     await wd.keys(s, wd.KEY.Escape);
     await waitFor("today after escape", () => visible(".today:not([data-hidden])"));
     check("Escape returns from History to Today", true);
