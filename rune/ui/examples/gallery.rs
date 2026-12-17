@@ -260,10 +260,7 @@ fn view(s: &Gallery, cx: &mut Cx<Gallery>) -> El {
                     .build(&ui),
                 Button::new("quiet", "Not now").quiet().build(&ui),
                 Button::new("ghost", "This week").ghost().build(&ui),
-                Button::new("danger", "Delete history")
-                    .danger()
-                    .on_press(|s: &mut Gallery| s.dialog = true)
-                    .build(&ui),
+                Button::new("danger", "Delete history").danger().build(&ui),
                 Button::new("disabled", "Sync now")
                     .disabled(true)
                     .build(&ui),
@@ -517,7 +514,7 @@ fn view(s: &Gallery, cx: &mut Cx<Gallery>) -> El {
                 "Confirm dialogs start on Cancel and close on Escape; toasts announce politely.",
             ),
             wrap_row(vec![
-                Button::new("open-dialog", "Discard this focus")
+                Button::new("open-dialog", "Delete this week’s history")
                     .danger()
                     .on_press(|s: &mut Gallery| s.dialog = true)
                     .build(&ui),
@@ -537,7 +534,7 @@ fn view(s: &Gallery, cx: &mut Cx<Gallery>) -> El {
     )
     .destructive()
     .cancel_label("Keep it")
-    .return_focus_to("danger")
+    .return_focus_to("open-dialog")
     .build(
         &ui,
         s.dialog,
