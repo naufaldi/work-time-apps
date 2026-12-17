@@ -4,7 +4,9 @@
 
 .water-details {
   --settings-height: calc(3 * 40px + 2 * 2px);
+  container-type: inline-size;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   border-top: 1px solid var(--line);
   padding-top: 8px;
 }
@@ -37,6 +39,18 @@
   display: grid;
   align-items: center;
   min-height: 2lh;
+}
+
+@container (width < 26rem) {
+  .water-details .water-next {
+    min-height: 3lh;
+  }
+}
+
+@container (width < 18rem) {
+  .water-details .water-next {
+    min-height: 4lh;
+  }
 }
 
 @media (prefers-reduced-motion: no-preference) {
