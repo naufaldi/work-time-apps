@@ -4,9 +4,11 @@
 //! bodies through the integration follow-up; the header, switch and keys stay here.
 
 use rune::tok::{TextStyle, motion, type_};
-use rune::{AppSpec, Color, Cx, El, KeyEvent, Tx, col, el, hex, row, text};
+use rune::{AppSpec, Color, Cx, El, KeyEvent, Tx, Waker, col, el, hex, row, text};
+use wt_ui::{Button, Ui, typography};
 
-use crate::wiring::{AppState, Event, Surface, dispatch, key_event};
+use crate::engine::EngineStatus;
+use crate::wiring::{AppState, Event, Surface, dispatch, key_event, poll};
 
 pub const TITLE: &str = "Work Time";
 pub const SIZE: (f32, f32) = (1100.0, 720.0);
@@ -54,20 +56,53 @@ fn palette() -> Palette {
     }
 }
 
-const BRAND: TextStyle = TextStyle::new(15.0, 700.0);
 const SWITCH: TextStyle = TextStyle::new(14.0, 650.0);
 const KBD: TextStyle = TextStyle::new(11.0, 600.0);
 const HEADING: TextStyle = TextStyle::new(22.0, 700.0);
 
 pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
+    let ui = Ui::install(cx);
     let p = palette();
-    col()
+    let mut app = col()
         .key("app")
         .w_full()
         .h_full()
         .fill(p.paper)
-        .child(header(s, &p))
-        .child(body(s, cx))
+        .child(header(s, &p));
+    if let Some(notice) = &s.notice {
+        app = app.child(notice_bar(notice, &ui, &p));
+    }
+    app.child(body(s, cx))
+}
+
+/// A refused command, in words, until the person dismisses it.
+fn notice_bar(notice: &str, ui: &Ui, p: &Palette) -> El {
+    row()
+        .key("notice")
+        .role("alert")
+        .label(notice)
+        .w_full()
+        .px(18.0)
+        .py(8.0)
+        .gap(12.0)
+        .items_center()
+        .fill(p.surface)
+        .child(
+            text(notice)
+                .key("notice/text")
+                .font(typography::BODY)
+                .color(p.ink)
+                .grow(1.0),
+        )
+        .child(
+            Button::new("notice/dismiss", "Dismiss")
+                .quiet()
+                .compact()
+                .on_press(|s: &mut AppState| {
+                    dispatch(s, Event::DismissNotice);
+                })
+                .build(ui),
+        )
 }
 
 fn header(s: &AppState, p: &Palette) -> El {
@@ -76,7 +111,7 @@ fn header(s: &AppState, p: &Palette) -> El {
         .items_center()
         .gap(8.0)
         .child(el().size(12.0, 12.0).radius(6.0).fill(p.pip).a11y_hidden())
-        .child(text(TITLE).font(BRAND).color(p.ink));
+        .child(text(TITLE).font(typography::BRAND).color(p.ink));
     row()
         .key("bar")
         .role("toolbar")
@@ -142,6 +177,14 @@ fn switch(s: &AppState, p: &Palette) -> El {
 }
 
 fn body(s: &AppState, cx: &mut Cx<AppState>) -> El {
+    if let EngineStatus::Failed(message) = &s.engine {
+        return col()
+            .key("body")
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .child(open_failed(message));
+    }
     let screen = SCREENS
         .iter()
         .find(|(surface, _)| *surface == s.surface)
@@ -181,6 +224,32 @@ fn pending(_: &AppState, _: &mut Cx<AppState>, surface: Surface, issue: &str) ->
         )
 }
 
+/// The profile could not be opened: say so instead of showing empty surfaces that look like a
+/// fresh day.
+fn open_failed(message: &str) -> El {
+    let p = palette();
+    col()
+        .key("screen")
+        .role("alert")
+        .label("Work Time couldn't open its data")
+        .w_full()
+        .h_full()
+        .center()
+        .gap(8.0)
+        .child(
+            text("Work Time couldn't open its data")
+                .key("screen/title")
+                .font(HEADING)
+                .color(p.ink),
+        )
+        .child(
+            text(message)
+                .key("screen/error")
+                .font(type_::BODY)
+                .color(p.soft),
+        )
+}
+
 fn on_key(s: &mut AppState, key: &KeyEvent, _: &mut Tx) -> bool {
     let Some(event) = key_event(s, key) else {
         return false;
@@ -189,9 +258,25 @@ fn on_key(s: &mut AppState, key: &KeyEvent, _: &mut Tx) -> bool {
     true
 }
 
+fn setup(s: &mut AppState, waker: Waker) {
+    s.inbox().set_waker(waker);
+}
+
+fn on_poll(s: &mut AppState, _: f64, tx: &mut Tx) -> bool {
+    let changed = poll(s);
+    if changed {
+        tx.instant();
+    }
+    changed
+}
+
 pub fn spec() -> AppSpec<AppState> {
     AppSpec {
         min_size: Some(MIN_SIZE),
+        fonts: typography::FONTS,
+        families: typography::FAMILIES,
+        setup: Some(setup),
+        poll: Some(on_poll),
         on_key: Some(on_key),
         scenes: &[
             ("today", |s| s.surface = Surface::Today),
