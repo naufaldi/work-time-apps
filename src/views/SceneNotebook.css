@@ -56,10 +56,11 @@
   color: var(--ink);
   text-align: left;
   cursor: pointer;
-  transition: background-color 150ms ease-out;
 }
-.scene-notebook-head:hover {
-  background: rgba(60, 40, 10, 0.035);
+@media (hover: hover) and (pointer: fine) {
+  .scene-notebook-head:hover {
+    background: rgba(60, 40, 10, 0.035);
+  }
 }
 .scene-notebook-head:active {
   background: rgba(60, 40, 10, 0.07);
@@ -199,7 +200,6 @@
   margin-left: 1px;
 }
 .scene-notebook .scene-notebook-play:active {
-  transform: translateY(1px);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
 .scene-notebook .scene-notebook-play:disabled {
@@ -259,16 +259,13 @@
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.16),
     0 2px 0 rgba(0, 0, 0, 0.35);
-  transition:
-    transform 120ms ease-out,
-    background-color 150ms ease-out,
-    box-shadow 120ms ease-out;
 }
-.scene .scene-notebook .slip button:hover {
-  background: color-mix(in srgb, var(--ink) 88%, #fff);
+@media (hover: hover) and (pointer: fine) {
+  .scene .scene-notebook .slip button:hover {
+    background: color-mix(in srgb, var(--ink) 88%, #fff);
+  }
 }
 .scene .scene-notebook .slip button:active {
-  transform: translateY(1px);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
 

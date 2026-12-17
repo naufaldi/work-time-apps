@@ -48,11 +48,12 @@
   text-transform: uppercase;
   text-align: left;
   cursor: pointer;
-  transition: background-color 150ms ease-out;
 }
 
-.today .archived-head:hover {
-  background: rgba(60, 40, 10, 0.035);
+@media (hover: hover) and (pointer: fine) {
+  .today .archived-head:hover {
+    background: rgba(60, 40, 10, 0.035);
+  }
 }
 
 .today .archived-count {

@@ -3,7 +3,6 @@ import { api, errorMessage, isPreview } from "./lib/api";
 import { nextMeeting, viewForAccount } from "./lib/calendar";
 import { DEFAULT_CATEGORY } from "./lib/edits";
 import { live as liveOf, navClock } from "./lib/format";
-import type { Snapshot } from "./lib/types";
 import { useCalendar } from "./lib/useCalendar";
 import { useTimer } from "./lib/useTimer";
 import { MiniIcon, type Surface, showToast, Toasts, useShortcut, ViewSwitch } from "./ui";
@@ -27,7 +26,6 @@ function typingOrPressing(): boolean {
 export function App() {
   const [surface, setSurface] = useState<Surface>("today");
   const [quitOpen, setQuitOpen] = useState(false);
-  const [newTaskId, setNewTaskId] = useState<string | null>(null);
   const { snapshot, auth, sync, now, run, edit, runAuth, runSync } = useTimer(() =>
     setQuitOpen(true),
   );
@@ -76,9 +74,7 @@ export function App() {
     when: () => surface === "scene" && !typingOrPressing(),
   });
 
-  const onTaskAdded = useCallback((before: Snapshot, after: Snapshot) => {
-    const known = new Set(before.tasks.map((t) => t.id));
-    setNewTaskId(after.tasks.find((t) => !known.has(t.id))?.id ?? null);
+  const onTaskAdded = useCallback(() => {
     showToast("Added to Today · timer untouched");
   }, []);
 
@@ -113,7 +109,6 @@ export function App() {
         hidden={surface !== "today"}
         run={run}
         openScene={() => setSurface("scene")}
-        newTaskId={newTaskId}
         onTaskAdded={onTaskAdded}
         upNext={calendar ? <UpNext view={calendar} now={now} run={runCalendar} /> : null}
       />

@@ -34,9 +34,21 @@ interface TodayProps {
   hidden: boolean;
   run: (command: () => Promise<Snapshot>) => Promise<boolean>;
   openScene: () => void;
-  newTaskId: string | null;
-  onTaskAdded: (before: Snapshot, after: Snapshot) => void;
+  onTaskAdded: () => void;
   upNext?: ReactNode;
+}
+
+function Countdown({ ms }: { ms: number }) {
+  const time = clock(ms);
+  return (
+    <span className="countdown" role="timer" aria-label={time}>
+      <span aria-hidden="true">
+        <span>{time[0]}</span>
+        <span>{time[1]}</span>:<span>{time[3]}</span>
+        <span>{time[4]}</span>
+      </span>
+    </span>
+  );
 }
 
 function Pips({ done, est }: { done: number; est: number | null }) {
@@ -59,11 +71,12 @@ export function Today({
   hidden,
   run,
   openScene,
-  newTaskId,
   onTaskAdded,
   upNext,
 }: TodayProps) {
   const [title, setTitle] = useState("");
+  const pointerAdd = useRef(false);
+  const [newTaskId, setNewTaskId] = useState<string | null>(null);
   const [estimate, setEstimate] = useState(2);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
@@ -126,6 +139,8 @@ export function Today({
   };
 
   const add = async (e: FormEvent) => {
+    const animate = pointerAdd.current;
+    pointerAdd.current = false;
     e.preventDefault();
     const trimmed = title.trim();
     if (!trimmed) {
@@ -137,15 +152,19 @@ export function Today({
       return;
     }
     setError(null);
-    const before = s;
-    let after: Snapshot | null = null;
+    let added: string | null = null;
     const ok = await run(async () => {
-      after = await api.createTask(trimmed, estimate);
+      const after = await api.createTask(trimmed, estimate);
+      if (animate && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        const known = new Set(s.tasks.map((t) => t.id));
+        added = after.tasks.find((t) => !known.has(t.id))?.id ?? null;
+      }
       return after;
     });
-    if (ok && after) {
+    if (ok) {
       setTitle("");
-      onTaskAdded(before, after);
+      setNewTaskId(added);
+      onTaskAdded();
     }
   };
 
@@ -156,7 +175,7 @@ export function Today({
   const activeControls = (
     <>
       <span className={s.paused ? "rclock paused" : "rclock"}>
-        {clock(live.remainingMs)}
+        <Countdown ms={live.remainingMs} />
         <span className="sr-only"> left</span>
       </span>
       <button
@@ -192,7 +211,12 @@ export function Today({
       .filter(Boolean)
       .join(" ");
     return (
-      <li key={t.id} className={cls} data-task-id={t.id}>
+      <li
+        key={t.id}
+        className={cls}
+        data-task-id={t.id}
+        onAnimationEnd={newTaskId === t.id ? () => setNewTaskId(null) : undefined}
+      >
         <DoneCheckbox
           title={t.title}
           checked={isDone}
@@ -304,7 +328,11 @@ export function Today({
             </>
           ) : s.phase === "break" ? (
             <h1 className="sent" tabIndex={-1} data-phase-target>
-              Break · <span className="mark clock">{clock(live.remainingMs)}</span> left
+              Break ·{" "}
+              <span className="mark clock">
+                <Countdown ms={live.remainingMs} />
+              </span>{" "}
+              left
             </h1>
           ) : s.phase === "gapPending" ? (
             <h1 className="sent">You were away. Keep or discard that time?</h1>
@@ -327,7 +355,14 @@ export function Today({
               maxLength={200}
             />
             <EffortSelect value={estimate} onValueChange={setEstimate} />
-            <button type="submit" className="add" data-ready={!!title.trim() || undefined}>
+            <button
+              type="submit"
+              className="add"
+              data-ready={!!title.trim() || undefined}
+              onClick={(e) => {
+                pointerAdd.current = e.detail > 0;
+              }}
+            >
               Add
             </button>
           </form>
