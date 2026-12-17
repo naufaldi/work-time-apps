@@ -55,6 +55,21 @@ BEGIN
 END;
 "#;
 
+/// Migration 8. Water amounts (NAU-363): a drink keeps the millilitres and label of the serving
+/// it was logged with. Columns are added by `migrate` only when missing, so a replay is
+/// harmless; every earlier drink keeps NULL, meaning its amount is unknown, never guessed.
+/// `water_removed` keeps a removed drink on this computer for a few minutes so Undo can put it
+/// back; it never syncs.
+pub const WATER_AMOUNT_SCHEMA: &str = r#"
+CREATE TABLE IF NOT EXISTS water_removed (
+  id TEXT PRIMARY KEY,
+  at INTEGER NOT NULL,
+  ml INTEGER,
+  name TEXT,
+  removed_at INTEGER NOT NULL
+);
+"#;
+
 const MIGRATIONS: &[&str] = &[
     r#"
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -131,6 +146,7 @@ CREATE INDEX water_kind_at ON water(kind, at);
     crate::sync::store::EDIT_SCHEMA,
     WATER_TIMED_SCHEMA,
     TASK_ARCHIVE_SCHEMA,
+    WATER_AMOUNT_SCHEMA,
 ];
 
 fn has_column(conn: &Connection, table: &str, column: &str) -> rusqlite::Result<bool> {
@@ -148,6 +164,16 @@ pub fn migrate(conn: &mut Connection) -> rusqlite::Result<()> {
         let tx = conn.transaction()?;
         if *sql == TASK_ARCHIVE_SCHEMA && !has_column(&tx, "tasks", "archived_at")? {
             tx.execute_batch("ALTER TABLE tasks ADD COLUMN archived_at INTEGER;")?;
+        }
+        if *sql == WATER_AMOUNT_SCHEMA {
+            if !has_column(&tx, "water", "ml")? {
+                tx.execute_batch(
+                    "ALTER TABLE water ADD COLUMN ml INTEGER CHECK (ml IS NULL OR ml BETWEEN 1 AND 5000);",
+                )?;
+            }
+            if !has_column(&tx, "water", "name")? {
+                tx.execute_batch("ALTER TABLE water ADD COLUMN name TEXT;")?;
+            }
         }
         tx.execute_batch(sql)?;
         tx.pragma_update(None, "user_version", (i + 1) as i64)?;

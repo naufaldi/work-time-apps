@@ -18,6 +18,15 @@ const view = (drinksToday: number, target: number | null): WaterView => ({
   timedMin: null,
   nextReminderAt: null,
   lastDrinkId: null,
+  mlToday: 0,
+  unknownToday: 0,
+  targetMl: null,
+  hoursFrom: null,
+  hoursTo: null,
+  nextBreakAfter: null,
+  servings: [],
+  defaultServingId: "glass",
+  drinks: [],
 });
 
 test("with no target, only the drinks logged are shown", () => {

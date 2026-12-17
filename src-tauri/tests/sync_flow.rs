@@ -1332,3 +1332,58 @@ fn an_archived_signed_out_to_do_stays_archived_after_moving_into_the_account() {
         "the archive uploads with the moved to-do"
     );
 }
+
+#[test]
+fn a_drink_amount_reaches_the_other_computer_and_a_removal_and_undo_follow_it() {
+    use work_time_lib::water::{DrinkInput, WaterKind};
+    let f = fixture();
+    let (mut mac, win) = pair(&f, "user_ana");
+    let mug = DrinkInput {
+        serving_id: Some("mug".into()),
+        ..DrinkInput::default()
+    };
+    mac.engine
+        .water_drink(T0, WaterKind::Drank, None, &mug)
+        .unwrap();
+    mac.engine
+        .water_log(T0 + MIN, WaterKind::Drank, None)
+        .unwrap();
+    mac.sync().unwrap();
+    win.sync().unwrap();
+    assert_eq!(
+        win.count("SELECT COALESCE(SUM(ml), 0) FROM water WHERE kind = 'drank'"),
+        600
+    );
+    assert_eq!(
+        win.count("SELECT COUNT(*) FROM water WHERE ml = 350 AND name = 'Mug'"),
+        1
+    );
+
+    // Remove the mug (not the latest drink), then Undo: the other computer ends with the same
+    // two drinks, the restored one under a new id at its original time.
+    let mug_id: String = Connection::open(&mac.db)
+        .unwrap()
+        .query_row("SELECT id FROM water WHERE ml = 350", [], |r| r.get(0))
+        .unwrap();
+    mac.engine.water_remove(T0 + 2 * MIN, &mug_id).unwrap();
+    mac.sync().unwrap();
+    win.sync().unwrap();
+    assert_eq!(
+        win.count(&format!("SELECT COUNT(*) FROM water WHERE id = '{mug_id}'")),
+        0,
+        "the removal reaches the other computer"
+    );
+    assert_eq!(water(&win, "drank"), 1);
+    mac.engine.water_restore(T0 + 3 * MIN, &mug_id).unwrap();
+    mac.sync().unwrap();
+    win.sync().unwrap();
+    assert_eq!(
+        win.count(&format!(
+            "SELECT COUNT(*) FROM water WHERE ml = 350 AND name = 'Mug' AND at = {T0} AND id != '{mug_id}'"
+        )),
+        1,
+        "Undo brings it back everywhere"
+    );
+    assert_eq!(water(&win, "drank"), 2);
+    assert_eq!(water(&mac, "drank"), 2);
+}

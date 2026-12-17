@@ -5,7 +5,7 @@ import {
 } from "@ui-sdk/react/segmented-control";
 import type { ReactNode } from "react";
 
-export type Surface = "today" | "scene" | "history";
+export type Surface = "today" | "scene" | "history" | "water";
 
 interface ViewSwitchProps {
   value: Surface;
@@ -13,7 +13,7 @@ interface ViewSwitchProps {
   sceneExtra?: ReactNode;
 }
 
-/** Today ↔ Scene ↔ History switch. Radio-group keyboard behavior comes from UI SDK. */
+/** Today ↔ Scene ↔ History ↔ Water switch. Radio-group keyboard behavior comes from UI SDK. */
 export function ViewSwitch({ value, onValueChange, sceneExtra }: ViewSwitchProps) {
   return (
     <SegmentedControl
@@ -21,7 +21,8 @@ export function ViewSwitch({ value, onValueChange, sceneExtra }: ViewSwitchProps
       aria-label="Surface"
       value={value}
       onValueChange={(next) => {
-        if (next === "today" || next === "scene" || next === "history") onValueChange(next);
+        if (next === "today" || next === "scene" || next === "history" || next === "water")
+          onValueChange(next);
       }}
     >
       <SegmentedControlIndicator />
@@ -36,6 +37,9 @@ export function ViewSwitch({ value, onValueChange, sceneExtra }: ViewSwitchProps
       </SegmentedControlItem>
       <SegmentedControlItem value="history" data-name="history">
         History
+      </SegmentedControlItem>
+      <SegmentedControlItem value="water" data-name="water">
+        Water
       </SegmentedControlItem>
     </SegmentedControl>
   );

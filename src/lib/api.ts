@@ -5,12 +5,14 @@ import type {
   AuthView,
   CalendarView,
   CommandError,
+  DrinkInput,
   ExportFormat,
   GapAnswer,
   HistoryWeek,
   MiniAction,
   MiniView,
   SavedExport,
+  Serving,
   Snapshot,
   SyncView,
   WaterKind,
@@ -95,7 +97,16 @@ export const api = {
   archiveTasks: (taskIds: string[]) => call<Snapshot>("tasks_archive", { args: { taskIds } }),
   restoreTasks: (taskIds: string[]) => call<Snapshot>("tasks_restore", { args: { taskIds } }),
   history: (day: string) => call<HistoryWeek>("history_query", { args: { day } }),
-  logDrink: () => call<Snapshot>("water_log", { args: { kind: "drank", nudgeId: null } }),
+  logDrink: (drink: DrinkInput = {}) =>
+    call<Snapshot>("water_log", { args: { kind: "drank", nudgeId: null, ...drink } }),
+  removeDrink: (drinkId: string) => call<Snapshot>("water_remove", { args: { drinkId } }),
+  restoreDrink: (drinkId: string) => call<Snapshot>("water_restore", { args: { drinkId } }),
+  waterServings: (servings: Serving[], defaultId: string) =>
+    call<Snapshot>("water_servings", { args: { servings, defaultId } }),
+  waterTarget: (drinks: number | null, ml: number | null) =>
+    call<Snapshot>("water_target", { args: { drinks, ml } }),
+  waterHours: (from: number | null, to: number | null) =>
+    call<Snapshot>("water_hours", { args: { from, to } }),
   undoDrink: (drinkId: string) => call<Snapshot>("water_undo", { args: { drinkId } }),
   answerNudge: (nudgeId: string, kind: WaterKind) =>
     call<Snapshot>("water_log", { args: { kind, nudgeId } }),

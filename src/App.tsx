@@ -13,7 +13,7 @@ import { History } from "./views/History";
 import { ExtraFocusSheet, GapPrompt, QuitConfirm } from "./views/Overlays";
 import { Scene } from "./views/Scene";
 import { Today } from "./views/Today";
-import { WaterNudge, WaterPanel } from "./views/Water";
+import { WaterNudge, WaterSplit, WaterTab } from "./views/Water";
 
 function typingOrPressing(): boolean {
   const el = document.activeElement;
@@ -69,7 +69,7 @@ export function App() {
   });
   useShortcut("escape", () => setSurface("today"), {
     description: "Back to Today",
-    when: () => surface === "scene" || surface === "history",
+    when: () => surface === "scene" || surface === "history" || surface === "water",
   });
   useShortcut("space", primary, {
     description: "Start, pause or resume",
@@ -133,6 +133,12 @@ export function App() {
         categories={snapshot.categories}
         edit={edit}
       />
+      <WaterTab
+        key={`water:${snapshot.profile}`}
+        snapshot={snapshot}
+        run={run}
+        hidden={surface !== "water"}
+      />
       <header className="bar">
         <span className="brand">
           <i aria-hidden="true" />
@@ -152,7 +158,9 @@ export function App() {
               <i key={i} className="on" />
             ))}
           </span>
-          {snapshot.today.pomodoros === 0 ? "No Pomodoros yet today" : null}
+          {snapshot.today.pomodoros === 0 ? (
+            <span className="daycount-none">No Pomodoros yet today</span>
+          ) : null}
         </span>
         {isPreview ? null : (
           <button
@@ -166,7 +174,12 @@ export function App() {
             <span className="mini-open-label">Mini window</span>
           </button>
         )}
-        <WaterPanel snapshot={snapshot} run={run} />
+        <WaterSplit
+          snapshot={snapshot}
+          run={run}
+          waterOpen={surface === "water"}
+          openWater={() => setSurface("water")}
+        />
         <Account auth={auth} sync={sync} snapshot={snapshot} runAuth={runAuth} runSync={runSync} />
       </header>
       {isPreview ? (

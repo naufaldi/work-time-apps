@@ -85,8 +85,67 @@ pub struct HistoryArgs {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct WaterLogArgs {
     pub kind: crate::water::WaterKind,
-    /// The card being answered; omitted for a drink logged from the panel.
+    /// The card being answered; omitted for a drink logged from the header or the Water tab.
     pub nudge_id: Option<String>,
+    /// Log this saved serving; with neither this nor `ml`, the header's serving is logged.
+    #[serde(default)]
+    pub serving_id: Option<String>,
+    /// Log this amount in ml instead of a serving.
+    #[serde(default)]
+    pub ml: Option<i64>,
+    /// Optional label for an amount.
+    #[serde(default)]
+    pub name: Option<String>,
+}
+
+impl WaterLogArgs {
+    pub fn drink(&self) -> crate::water::DrinkInput {
+        crate::water::DrinkInput {
+            serving_id: self.serving_id.clone(),
+            ml: self.ml,
+            name: self.name.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WaterDrinkArgs {
+    pub drink_id: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WaterServingsArgs {
+    pub servings: Vec<crate::water::Serving>,
+    pub default_id: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WaterTargetArgs {
+    pub drinks: Option<i64>,
+    pub ml: Option<i64>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WaterHoursArgs {
+    /// Minutes after local midnight; both or neither.
+    pub from: Option<i64>,
+    pub to: Option<i64>,
+}
+
+impl WaterHoursArgs {
+    pub fn window(&self) -> crate::model::CmdResult<Option<(i64, i64)>> {
+        match (self.from, self.to) {
+            (Some(a), Some(b)) => Ok(Some((a, b))),
+            (None, None) => Ok(None),
+            _ => Err(crate::model::CommandError::Invalid(
+                "Work hours need a start and an end.".into(),
+            )),
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -349,7 +408,47 @@ pub async fn account_delete(
 #[tauri::command]
 pub fn water_log(app: AppHandle, args: WaterLogArgs) -> CmdResult<Snapshot> {
     apply(&app, |e, now| {
-        e.water_log(now, args.kind, args.nudge_id.as_deref())?;
+        e.water_drink(now, args.kind, args.nudge_id.as_deref(), &args.drink())?;
+        Ok(Vec::new())
+    })
+}
+
+#[tauri::command]
+pub fn water_remove(app: AppHandle, args: WaterDrinkArgs) -> CmdResult<Snapshot> {
+    apply(&app, |e, now| {
+        e.water_remove(now, &args.drink_id)?;
+        Ok(Vec::new())
+    })
+}
+
+#[tauri::command]
+pub fn water_restore(app: AppHandle, args: WaterDrinkArgs) -> CmdResult<Snapshot> {
+    apply(&app, |e, now| {
+        e.water_restore(now, &args.drink_id)?;
+        Ok(Vec::new())
+    })
+}
+
+#[tauri::command]
+pub fn water_servings(app: AppHandle, args: WaterServingsArgs) -> CmdResult<Snapshot> {
+    apply(&app, |e, _| {
+        e.water_servings(args.servings, &args.default_id)?;
+        Ok(Vec::new())
+    })
+}
+
+#[tauri::command]
+pub fn water_target(app: AppHandle, args: WaterTargetArgs) -> CmdResult<Snapshot> {
+    apply(&app, |e, _| {
+        e.water_target(args.drinks, args.ml)?;
+        Ok(Vec::new())
+    })
+}
+
+#[tauri::command]
+pub fn water_hours(app: AppHandle, args: WaterHoursArgs) -> CmdResult<Snapshot> {
+    apply(&app, |e, _| {
+        e.water_hours(args.window()?)?;
         Ok(Vec::new())
     })
 }
@@ -475,6 +574,11 @@ pub fn register(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wr
         water_log,
         water_settings,
         water_undo,
+        water_remove,
+        water_restore,
+        water_servings,
+        water_target,
+        water_hours,
         request_quit,
         confirm_quit,
         hide_window,
@@ -521,6 +625,11 @@ pub fn register(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wr
         water_log,
         water_settings,
         water_undo,
+        water_remove,
+        water_restore,
+        water_servings,
+        water_target,
+        water_hours,
         request_quit,
         confirm_quit,
         hide_window,

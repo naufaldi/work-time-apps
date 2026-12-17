@@ -2010,6 +2010,13 @@ button.rt:hover {
   .mini-open-label {
     display: none;
   }
+  /* The fourth segment (Water) and the amount chip must fit beside the account at 760. */
+  .bar .seg [data-slot="segmented-control-item"] {
+    padding: 0 11px;
+  }
+  .daycount-none {
+    display: none;
+  }
 }
 .is-scene .mini-open {
   background: rgba(255, 255, 255, 0.55);

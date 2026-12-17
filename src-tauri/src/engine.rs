@@ -1192,6 +1192,18 @@ impl Engine {
         kind: crate::water::WaterKind,
         nudge_id: Option<&str>,
     ) -> CmdResult<()> {
+        self.water_drink(now, kind, nudge_id, &crate::water::DrinkInput::default())
+    }
+
+    /// Logs a drink of a given serving or amount (or answers a nudge with the header's
+    /// serving). Never writes the timer phase.
+    pub fn water_drink(
+        &mut self,
+        now: i64,
+        kind: crate::water::WaterKind,
+        nudge_id: Option<&str>,
+        drink: &crate::water::DrinkInput,
+    ) -> CmdResult<()> {
         let phase = self.phase()?;
         crate::water::log(
             &mut self.conn,
@@ -1199,7 +1211,33 @@ impl Engine {
             kind,
             nudge_id,
             Self::current_break(&phase),
+            drink,
         )
+    }
+
+    /// Removes one logged drink as a correction; `water_restore` brings it back moments later.
+    pub fn water_remove(&mut self, now: i64, drink_id: &str) -> CmdResult<()> {
+        crate::water::remove(&mut self.conn, now, drink_id)
+    }
+
+    pub fn water_restore(&mut self, now: i64, drink_id: &str) -> CmdResult<()> {
+        crate::water::restore(&mut self.conn, now, drink_id)
+    }
+
+    pub fn water_servings(
+        &mut self,
+        servings: Vec<crate::water::Serving>,
+        default_id: &str,
+    ) -> CmdResult<()> {
+        crate::water::save_servings(&mut self.conn, servings, default_id)
+    }
+
+    pub fn water_target(&mut self, drinks: Option<i64>, ml: Option<i64>) -> CmdResult<()> {
+        crate::water::save_target(&mut self.conn, drinks, ml)
+    }
+
+    pub fn water_hours(&mut self, hours: Option<(i64, i64)>) -> CmdResult<()> {
+        crate::water::save_hours(&mut self.conn, hours)
     }
 
     pub fn water_settings(

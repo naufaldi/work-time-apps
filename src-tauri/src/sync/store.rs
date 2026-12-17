@@ -514,12 +514,23 @@ fn read_break_core(tx: &Transaction<'_>, id: &str) -> StoreResult<Option<Value>>
     })
 }
 
+/// A drink's immutable core. The amount and label ride along only when known, so a drink from
+/// before amounts existed uploads exactly as it always did, and older computers ignore them.
 fn read_water_core(tx: &Transaction<'_>, id: &str) -> StoreResult<Option<Value>> {
     Ok(tx
         .query_row(
-            "SELECT at, kind FROM water WHERE id = ?1 AND kind IN ('drank', 'skip')",
+            "SELECT at, kind, ml, name FROM water WHERE id = ?1 AND kind IN ('drank', 'skip')",
             [id],
-            |r| Ok(json!({ "at": r.get::<_, i64>(0)?, "kind": r.get::<_, String>(1)? })),
+            |r| {
+                let mut v = json!({ "at": r.get::<_, i64>(0)?, "kind": r.get::<_, String>(1)? });
+                if let Some(ml) = r.get::<_, Option<i64>>(2)? {
+                    v["ml"] = json!(ml);
+                }
+                if let Some(name) = r.get::<_, Option<String>>(3)? {
+                    v["name"] = json!(name);
+                }
+                Ok(v)
+            },
         )
         .optional()?)
 }
@@ -1112,6 +1123,10 @@ fn apply_break(tx: &Transaction<'_>, rec: &Record) -> StoreResult<bool> {
 struct WaterCore {
     at: i64,
     kind: String,
+    #[serde(default)]
+    ml: Option<i64>,
+    #[serde(default)]
+    name: Option<String>,
 }
 
 /// A drink or skip from another computer. Logs never change once written, so an id seen
@@ -1159,9 +1174,20 @@ fn apply_water(tx: &Transaction<'_>, rec: &Record) -> StoreResult<bool> {
                     continue;
                 }
                 if !tombstoned {
+                    let drank = w.kind == "drank";
+                    let ml = w.ml.filter(|ml| {
+                        drank
+                            && (crate::water::AMOUNT_ML_MIN..=crate::water::AMOUNT_ML_MAX)
+                                .contains(ml)
+                    });
+                    let name = w.name.filter(|n| {
+                        drank
+                            && !n.trim().is_empty()
+                            && n.chars().count() <= crate::water::SERVING_NAME_MAX
+                    });
                     changed |= tx.execute(
-                        "INSERT OR IGNORE INTO water (id, at, kind) VALUES (?1, ?2, ?3)",
-                        params![rec.id, w.at, w.kind],
+                        "INSERT OR IGNORE INTO water (id, at, kind, ml, name) VALUES (?1, ?2, ?3, ?4, ?5)",
+                        params![rec.id, w.at, w.kind, ml, name],
                     )? > 0;
                 }
                 set_clock(tx, &rec.kind, &rec.id, "core", &fv.hlc)?;
@@ -1303,8 +1329,8 @@ pub fn move_local_into(account: &mut Connection, local_path: &Path) -> StoreResu
                WHERE session_id IN (SELECT id FROM temp.mv_sessions);
              INSERT OR IGNORE INTO main.breaks (id, device_id, after_session_id, started_at, deadline, ended_at)
                SELECT id, device_id, after_session_id, started_at, deadline, ended_at FROM lp.breaks WHERE ended_at IS NOT NULL;
-             INSERT OR IGNORE INTO main.water (id, at, kind)
-               SELECT id, at, kind FROM lp.water WHERE id IN (SELECT id FROM temp.mv_water);",
+             INSERT OR IGNORE INTO main.water (id, at, kind, ml, name)
+               SELECT id, at, kind, ml, name FROM lp.water WHERE id IN (SELECT id FROM temp.mv_water);",
         )?;
         let moved = LocalData {
             tasks: tx.query_row("SELECT COUNT(*) FROM temp.mv_tasks", [], |r| r.get(0))?,
