@@ -1,57 +1,30 @@
+//! Scene in the joined app: the real composition over the shell's one timer, a temp profile
+//! and a test clock (ported from the isolated host in NAU-428's `tests/scene.rs`). With
+//! `SCENE_RENDERS=<dir>` the tests also write the real Rune captures.
+
 use std::sync::atomic::Ordering;
 
-use engine::Command;
-use rune::{App, Env, Runtime};
-use scene::Host;
+use rune::Runtime;
 use work_time_core::commands::{SceneryArgs, StartFocusArgs};
-use work_time_rune::{
-    engine,
-    wiring::{self, AppState, Event, Surface, dispatch},
-};
-#[path = "../src/scene/mod.rs"]
-mod scene;
 
-#[path = "../src/harness.rs"]
-#[allow(dead_code)]
-mod harness;
-use harness::{Fixture, MIN, T0, temp_dir};
+use super::Host;
+use crate::engine::Command;
+use crate::harness::{Driver, MIN, Rig, T0, temp_dir};
+use crate::wiring::{AppState, Event, Surface};
 
-#[derive(Default)]
-struct Window {
-    root: AppState,
-    scene: scene::Scene,
-}
+type Window = AppState;
 
-impl Host for Window {
-    fn scene(&self) -> &scene::Scene {
-        &self.scene
-    }
-    fn scene_mut(&mut self) -> &mut scene::Scene {
-        &mut self.scene
-    }
-    fn snapshot(&self) -> Option<&work_time_core::model::Snapshot> {
-        self.root.snapshot()
-    }
-    fn dispatch(&mut self, event: Event) {
-        dispatch(&mut self.root, event);
-        if self.root.surface != Surface::Scene {
-            self.scene.leave();
+fn sync(rt: &mut Runtime<Window>, f: &Driver) {
+    for _ in 0..3 {
+        f.flush();
+        for _ in 0..12 {
+            rt.frame(1.0 / 60.0);
         }
     }
-    fn local_time(ms: i64) -> String {
-        let m = ms / 60_000;
-        format!("{:02}:{:02}", (m / 60) % 24, m % 60)
-    }
 }
 
-fn sync(rt: &mut Runtime<Window>, f: &Fixture) {
-    f.flush();
-    for _ in 0..32 {
-        rt.frame(1.0 / 60.0);
-    }
-}
-
-fn advance(f: &Fixture, ms: i64) {
+/// Moves the clock in ticks under the gap threshold, as an awake computer does.
+fn advance(f: &Driver, ms: i64) {
     let mut left = ms;
     while left > 0 {
         let delta = left.min(30_000);
@@ -62,47 +35,10 @@ fn advance(f: &Fixture, ms: i64) {
     }
 }
 
-fn start(size: (f32, f32)) -> (Runtime<Window>, Fixture) {
-    let mut spec = rune::AppSpec::new("Scene", size, Window::default, |s, cx| {
-        let ui = wt_ui::Ui::install(cx);
-        rune::el()
-            .key("app")
-            .w_full()
-            .h_full()
-            .child(scene::view(s, &ui))
-    });
-    spec.fonts = wt_ui::typography::FONTS;
-    spec.families = wt_ui::typography::FAMILIES;
-    spec.poll = Some(|h, _, tx| {
-        let old = h.root.snapshot().map(|s| s.scenery);
-        let prior = h.root.notice.clone();
-        let mut changed = wiring::poll(&mut h.root);
-        if let Some(s) = h.root.snapshot() {
-            changed |= h
-                .scene
-                .observe(s, h.root.notice != prior && h.root.notice.is_some());
-            if changed {
-                if old == Some(s.scenery) {
-                    tx.instant();
-                } else {
-                    tx.animated();
-                }
-            }
-        }
-        changed
-    });
-    spec.on_key = Some(|h, k, _| {
-        if k.key == rune::Key::Text(" ".into())
-            && let Some(event) = h.snapshot().and_then(|s| h.scene.primary(s))
-        {
-            h.dispatch(event);
-            return true;
-        }
-        false
-    });
-    let mut rt = App::new(spec).headless_runtime(size, Env::new(false, 1.0));
-    let f = Fixture::new(T0);
-    rt.state.root.attach(f.connect(temp_dir()));
+/// The app at `size` (the whole window: the bar is 56pt of it), showing Scene.
+fn start(size: (f32, f32)) -> (Runtime<Window>, Driver) {
+    let (mut rt, f) =
+        Rig::launch_at(&temp_dir(), T0, (size.0, size.1 + crate::app::BAR_HEIGHT)).split();
     rt.state.dispatch(Event::Navigate(Surface::Scene));
     sync(&mut rt, &f);
     (rt, f)
@@ -139,7 +75,7 @@ fn every_landscape_shows_the_same_live_countdown() {
             })));
         sync(&mut rt, &f);
         capture(&mut rt, name);
-        if rt.find_by_role("label", "18:59").is_ok() {
+        if dial(&rt).as_deref() == Some("18:59") {
             seen += 1;
         }
     }
@@ -182,7 +118,7 @@ fn quick_add_does_not_retime_focus_and_pause_holds_until_resume() {
         deadline.map(|d| d + MIN)
     );
     rt.click_by_role("button", "← Today");
-    assert_eq!(rt.state.root.surface, Surface::Today);
+    assert_eq!(rt.state.surface, Surface::Today);
 }
 
 #[test]
@@ -224,12 +160,12 @@ fn notebook_play_uses_the_next_category_then_waits_for_a_manual_break() {
     advance(&f, 25 * MIN);
     sync(&mut rt, &f);
     assert_eq!(rt.state.snapshot().unwrap().phase, "focusOver");
-    rt.find_by_role("label", "25:00").unwrap();
+    assert_eq!(dial(&rt).as_deref(), Some("25:00"));
     capture(&mut rt, "done");
     rt.click_by_role("button", "Start 5-minute break");
     sync(&mut rt, &f);
     assert_eq!(rt.state.snapshot().unwrap().phase, "break");
-    rt.find_by_role("label", "05:00").unwrap();
+    assert_eq!(dial(&rt).as_deref(), Some("05:00"));
     capture(&mut rt, "break");
     assert!(
         rt.find_by_role("button", "Play Draft outline")
@@ -339,8 +275,16 @@ fn reduced_motion_switches_at_once_and_the_sun_tracks_only_the_session_clock() {
     advance(&f, MIN);
     sync(&mut rt, &f);
     assert_eq!(rt.find("scene/sun"), Some(noon));
-    rt.find_by_role("label", "12:30").unwrap();
+    assert_eq!(dial(&rt).as_deref(), Some("12:30"));
     assert!(!rt.animating());
+}
+
+/// What Scene's own dial reads (the bar beside it shows the same clock).
+fn dial(rt: &Runtime<Window>) -> Option<String> {
+    rt.elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("scene/dial"))
+        .and_then(|e| e.label)
 }
 
 fn rect(rt: &Runtime<Window>, key: &str) -> [f32; 4] {
@@ -374,10 +318,11 @@ fn resizing_with_a_full_notebook_leaves_the_clock_and_buttons_clear() {
         (1200., 700.),
         (720., 900.),
     ] {
-        rt.set_viewport((w, h), 1.);
+        rt.set_viewport((w, h + crate::app::BAR_HEIGHT), 1.);
         sync(&mut rt, &f);
         let [_, y, _, height] = rect(&rt, "scene/primary");
         let [_, book, _, _] = rect(&rt, "scene/notebook");
+        let h = h + crate::app::BAR_HEIGHT;
         capture(&mut rt, &format!("resize-{h}"));
         assert!(
             y + height + 6. <= book,
@@ -457,7 +402,14 @@ fn invalid_jots_never_create_a_task_and_an_away_gap_disables_the_timer() {
     f.tick();
     sync(&mut rt, &f);
     assert_eq!(rt.state.snapshot().unwrap().phase, "gapPending");
-    assert!(rt.find_by_role("button", "Answer first").unwrap().disabled);
+    let primary = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("scene/primary"))
+        .unwrap();
+    assert_eq!(primary.label.as_deref(), Some("Answer first"));
+    assert!(primary.disabled);
+    rt.find_by_role("button", "Keep it as focus").unwrap();
     assert!(
         rt.state
             .scene
@@ -483,6 +435,6 @@ fn completion_offers_an_alternative_to_break_and_a_finished_break_does_not_resta
     advance(&f, 5 * MIN);
     sync(&mut rt, &f);
     assert_eq!(rt.state.snapshot().unwrap().phase, "breakOver");
-    rt.find_by_role("label", "25:00").unwrap();
+    assert_eq!(dial(&rt).as_deref(), Some("25:00"));
     rt.find_by_role("button", "Start focus").unwrap();
 }

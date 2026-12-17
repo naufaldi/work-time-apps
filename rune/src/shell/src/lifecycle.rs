@@ -66,6 +66,11 @@ pub struct Running {
 }
 
 impl Running {
+    /// The one timer, for the services that reach the engine from other threads (accounts).
+    pub fn timer(&self) -> TimerHandle {
+        self.timer.clone()
+    }
+
     /// Runs the quit step if the app ended without one, takes the tray icon down, and waits for
     /// the timer thread.
     pub fn finish(self) {
@@ -104,7 +109,7 @@ pub fn install<S: Host>(app: App<S>, config: ShellConfig) -> CmdResult<(App<S>, 
             if let Published::Snapshot(snap) = &p {
                 tray::publish(native_tray.as_ref(), snap);
             }
-            handle.update(move |s: &mut S, _| s.shell_mut().receive(p));
+            handle.update_if(move |s: &mut S, tx| s.published(p, tx));
         })
     };
     let open = {

@@ -8,5 +8,5 @@ fn main() {
         print!("{}", wt_ui::typography::FONT_LICENSE);
         return;
     }
-    rune::run(work_time_rune::app::spec());
+    work_time_rune::launch::launch();
 }

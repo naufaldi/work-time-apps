@@ -23,12 +23,19 @@ use work_time_core::mini::{MiniPrefs, MiniView};
 use work_time_core::model::Snapshot;
 
 pub use lifecycle::{Running, ShellConfig, install};
-pub use timer::{AlertSink, Published, TimerHandle};
+pub use timer::{AlertSink, Answer, Published, TimerHandle};
 
 /// The root state type gives the shell its part of the state.
 pub trait Host: 'static {
     fn shell(&self) -> &Shell;
     fn shell_mut(&mut self) -> &mut Shell;
+    /// Takes in one publication from the timer, on the UI thread. Returns true when the windows
+    /// should draw it. The root overrides it to bring its screens along and to leave an idle
+    /// window at rest; it must still hand the publication to [`Shell::receive`].
+    fn published(&mut self, published: Published, _: &mut rune::Tx) -> bool {
+        self.shell_mut().receive(published);
+        true
+    }
 }
 
 /// What the windows show of the timer and the shell. Changed only by the timer's publications
@@ -45,6 +52,10 @@ pub struct Shell {
     pub quit_prompt: bool,
     pub(crate) link: Option<Link>,
     pub(crate) last_mini_press: Option<f64>,
+    /// Snapshot publications taken in so far, and the count an answer already shown reached:
+    /// a publication from before that answer is older than what is drawn, so it is skipped.
+    received: u64,
+    answered: u64,
 }
 
 #[derive(Clone)]
@@ -76,15 +87,33 @@ impl Shell {
         self.link.as_ref().map(|l| &l.timer)
     }
 
-    /// Takes in one publication from the timer.
-    pub fn receive(&mut self, published: Published) {
+    /// Takes in one publication from the timer. Returns false for a snapshot older than an
+    /// answer already shown ([`Shell::answered`]), which it skips.
+    pub fn receive(&mut self, published: Published) -> bool {
         match published {
             Published::Snapshot(snap) => {
+                self.received += 1;
+                if self.received <= self.answered {
+                    return false;
+                }
                 self.snapshot = Some(*snap);
                 self.failure = None;
             }
             Published::Failed(msg) => self.failure = Some(msg),
         }
+        true
+    }
+
+    /// Shows the answer to a command the window waited for ([`TimerHandle::apply_answer`])
+    /// before its publication arrives. Publications up to and including that one are then
+    /// skipped, so the window never steps back to an older snapshot.
+    pub fn answered(&mut self, answer: Answer) {
+        if answer.published <= self.received {
+            return;
+        }
+        self.answered = answer.published;
+        self.snapshot = Some(answer.snapshot);
+        self.failure = None;
     }
 
     /// Shows the main window (the mini window's Open app).

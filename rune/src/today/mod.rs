@@ -119,6 +119,18 @@ pub trait Host: 'static {
     fn run(&mut self, command: TodayCommand) -> Result<(), CommandError>;
     /// Show the Scene surface (after Play, or the row's Scene button).
     fn open_scene(&mut self);
+    /// What the Calendar shows beside the tools row (main's Up next), if anything.
+    fn up_next(&self, _ui: &Ui, _layer: &mut Vec<El>) -> Option<Beside> {
+        None
+    }
+}
+
+/// Something another module draws by the tools row (main's `upNext` slot).
+pub enum Beside {
+    /// A bare control at the end of the tools row.
+    Trigger(El),
+    /// A full-width strip on its own line under the tools row.
+    Strip(El),
 }
 
 const TOAST_MS: i64 = 2_200;
@@ -195,6 +207,11 @@ impl std::fmt::Debug for TodayState {
 }
 
 impl TodayState {
+    /// A toast is showing, so the window redraws as the clock moves to take it down on time.
+    pub fn has_toast(&self) -> bool {
+        self.toast.is_some()
+    }
+
     fn show_toast(&mut self, message: impl Into<String>, undo: Option<Vec<String>>, now: i64) {
         self.next_toast += 1;
         let until_ms = now

@@ -20,6 +20,10 @@ pub trait Host: 'static {
     fn snapshot(&self) -> Option<&Snapshot>;
     fn dispatch(&mut self, event: Event);
     fn local_time(ms: i64) -> String;
+    /// The Calendar's "Meeting at HH:MM" line under the subtitle, when there is one.
+    fn meeting_hint(&self, _ink: Color) -> Option<El> {
+        None
+    }
 }
 
 #[derive(Default)]
@@ -406,8 +410,12 @@ pub fn view<S: Host>(host: &S, ui: &Ui) -> El {
                 .h(style.size * 1.03),
         )
         .child(text(subtitle::<S>(s)).font(ty::CONTROL).color(ink))
+        .children(host.meeting_hint(ink).map(|hint| hint.mt(4.)))
         .child(el().h(if short { 10. } else { 24. }))
         .child(actions::<S>(ui, state, s))
         .child(notebook::view::<S>(ui, state, s));
     with_layer(content, overlays).key("scene/root")
 }
+
+#[cfg(test)]
+mod tests;
