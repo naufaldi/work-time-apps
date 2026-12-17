@@ -185,7 +185,9 @@ fn save_minutes<S: Host>(s: &mut S, _: &mut Tx) {
         refuse(s, problem);
         return;
     }
-    let minutes = draft.trim().parse::<i64>().unwrap_or_default();
+    let Some(minutes) = whole_minutes(&draft) else {
+        return;
+    };
     send(
         s,
         HistoryEdit::SetExtraFocus { gap_id, minutes },

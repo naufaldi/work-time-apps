@@ -30,6 +30,9 @@ pub use copy::*;
 /// `LOADING_DELAY_MS`).
 pub const LOADING_DELAY_S: f64 = 0.2;
 
+/// How many weeks in a row may come back for another profile or day before History says so.
+const STRAY_LIMIT: u8 = 3;
+
 /// "HIST": the wake that shows the loading art once a load turns slow.
 const SLOW_WAKE: WakeKey = WakeKey::new(0x4849_5354);
 
@@ -207,7 +210,11 @@ pub struct HistoryState {
     /// The load in flight.
     load_seq: Option<u64>,
     asked: Option<Want>,
+    /// Weeks that came back for another profile or day than asked, in a row.
+    strays: u8,
     reload: u64,
+    /// Another surface replaced History; nothing is read until it polls again.
+    hidden: bool,
     /// When the day became unknown on screen (seconds on the window clock), while it still is.
     pending_since: Option<f64>,
     slow: bool,
@@ -227,7 +234,9 @@ impl Default for HistoryState {
             next_seq: 0,
             load_seq: None,
             asked: None,
+            strays: 0,
             reload: 0,
+            hidden: false,
             pending_since: None,
             slow: false,
             edit: None,
@@ -323,12 +332,14 @@ fn revision(s: &Snapshot) -> String {
 /// the window draws.
 pub fn poll<S: Host>(s: &mut S, tx: &mut Tx) -> bool {
     let mut changed = false;
+    s.history_mut().hidden = false;
     let profile = s.snapshot().profile.clone();
     if s.history().shown_profile.as_deref() != Some(profile.as_str()) {
         let h = s.history_mut();
         if h.shown_profile.replace(profile.clone()).is_some() {
             h.day = None;
             h.loaded = None;
+            h.error = None;
             h.edit = None;
             changed = true;
         }
@@ -342,6 +353,13 @@ pub fn poll<S: Host>(s: &mut S, tx: &mut Tx) -> bool {
     if s.history().asked.as_ref() != Some(&want) {
         let day = want.day.clone();
         let h = s.history_mut();
+        if h.asked
+            .as_ref()
+            .is_some_and(|a| a.profile != want.profile || a.day != want.day)
+        {
+            h.error = None;
+            h.strays = 0;
+        }
         let seq = h.seq();
         h.load_seq = Some(seq);
         h.asked = Some(want);
@@ -386,7 +404,20 @@ pub fn receive<S: Host>(s: &mut S, reply: HistoryReply, tx: &mut Tx) -> bool {
             }
             h.load_seq = None;
             match result {
+                Ok(week)
+                    if h.asked.as_ref().is_some_and(|a| {
+                        a.profile != week.profile || a.day != week.selected.day
+                    }) =>
+                {
+                    h.strays += 1;
+                    if h.strays < STRAY_LIMIT {
+                        h.asked = None;
+                    } else {
+                        h.error = Some("The open profile changed while it loaded.".into());
+                    }
+                }
                 Ok(week) => {
+                    h.strays = 0;
                     h.loaded = Some(week);
                     h.error = None;
                 }
@@ -423,13 +454,18 @@ pub fn receive<S: Host>(s: &mut S, reply: HistoryReply, tx: &mut Tx) -> bool {
             changed
         }
     };
+    if s.history().hidden {
+        return changed;
+    }
     poll(s, tx) || changed
 }
 
 /// The root calls this when another surface replaces History: the edit dialog never outlives
 /// the surface it edits, and the next showing reads the day again.
 pub fn hide(state: &mut HistoryState) {
+    state.hidden = true;
     state.edit = None;
+    state.load_seq = None;
     state.asked = None;
     state.pending_since = None;
     state.slow = false;

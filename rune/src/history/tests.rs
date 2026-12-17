@@ -73,6 +73,8 @@ struct App {
     /// Answers a test hands in directly, as if the owner had sent them.
     replies: Vec<HistoryReply>,
     hold: bool,
+    /// Another surface is shown: the root stops polling History.
+    hidden: bool,
     loads: u32,
 }
 
@@ -108,6 +110,7 @@ impl App {
             outbox: Vec::new(),
             replies: Vec::new(),
             hold: false,
+            hidden: false,
             loads: 0,
         }
     }
@@ -146,7 +149,9 @@ fn on_poll(s: &mut App, _: f64, tx: &mut Tx) -> bool {
     if !s.hold {
         changed |= s.deliver(tx);
     }
-    changed |= poll(s, tx);
+    if !s.hidden {
+        changed |= poll(s, tx);
+    }
     if !s.hold && !s.outbox.is_empty() {
         tx.request_poll();
     }
@@ -388,6 +393,18 @@ fn extra_minutes_and_categories_are_checked_in_the_engines_words() {
         Some("Keep the category under 40 characters.")
     );
     assert_eq!(category_error("Deep work"), None);
+    assert_eq!(
+        extra_minutes_error("5.0", 7),
+        None,
+        "main reads 5.0 as five"
+    );
+    assert_eq!(
+        extra_minutes_error("5e0", 7),
+        None,
+        "main reads 5e0 as five"
+    );
+    assert_eq!(whole_minutes("5.0"), Some(5));
+    assert_eq!(whole_minutes("2.5"), None);
 }
 
 // ---------------------------------------------------------------- reading a week
@@ -697,6 +714,63 @@ fn an_older_answer_or_another_profiles_week_is_never_drawn() {
         "another profile's numbers are never drawn"
     );
     assert!(keyed(&rt, "history/loading").is_some());
+    assert!(
+        matches!(rt.state.outbox.last(), Some(HistoryRequest::Load { .. })),
+        "a week from the wrong profile is asked for again, not waited on forever"
+    );
+}
+
+#[test]
+fn a_failed_day_is_not_shown_over_the_next_day_picked() {
+    let (mut rt, _) = worked();
+    rt.state.hold = true;
+    click(&mut rt, "tab", "Monday 14 December, 25min focus");
+    let Some(HistoryRequest::Load { seq, .. }) = rt.state.outbox.pop() else {
+        panic!("a load")
+    };
+    rt.state.replies.push(HistoryReply::Week {
+        seq,
+        result: Err("storage error: disk I/O error".into()),
+    });
+    settle(&mut rt);
+    let alert = "Couldn’t load this day. storage error: disk I/O error";
+    assert!(shown(&rt, "alert", alert));
+    click(&mut rt, "tab", "Tuesday 15 December, 18min focus");
+    assert!(
+        !shown(&rt, "alert", alert),
+        "Monday's failure isn't Tuesday's"
+    );
+    wait(&mut rt, 0.3);
+    assert!(keyed(&rt, "history/loading-art").is_some());
+}
+
+#[test]
+fn a_late_answer_while_hidden_reads_nothing_and_showing_again_reads_afresh() {
+    let (mut rt, _) = worked();
+    rt.state.hold = true;
+    click(&mut rt, "tab", "Tuesday 15 December, 18min focus");
+    rt.state.hidden = true;
+    hide(&mut rt.state.history);
+    let loads = rt.state.loads;
+    rt.state.hold = false;
+    settle(&mut rt);
+    assert_eq!(
+        rt.state.loads, loads,
+        "nothing is read while History is hidden"
+    );
+    assert!(rt.state.outbox.is_empty());
+
+    rt.state.hidden = false;
+    settle(&mut rt);
+    assert_eq!(
+        rt.state.loads,
+        loads + 1,
+        "showing History again reads the day"
+    );
+    assert_eq!(
+        name_of(&rt, "history/sentence").as_deref(),
+        Some("You focused 18min on Tuesday.")
+    );
 }
 
 #[test]

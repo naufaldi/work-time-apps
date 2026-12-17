@@ -305,11 +305,17 @@ pub fn task_choices(tasks: &[TaskView], current: &HistoryEntry) -> Vec<TaskChoic
     choices
 }
 
+/// A whole, non-negative number of minutes as main's `Number` reads it ("5", "5.0", "5e0").
+pub fn whole_minutes(value: &str) -> Option<i64> {
+    let raw = value.trim();
+    let n = raw.parse::<f64>().ok()?;
+    (!raw.is_empty() && n.is_finite() && n.fract() == 0.0 && n >= 0.0 && n <= i64::MAX as f64)
+        .then_some(n as i64)
+}
+
 /// Why the engine would refuse an extra-focus value (US-110), or None when it is fine.
 pub fn extra_minutes_error(value: &str, max_minutes: i64) -> Option<String> {
-    let raw = value.trim();
-    let n = raw.parse::<i64>().ok().filter(|n| *n >= 0);
-    let Some(n) = n else {
+    let Some(n) = whole_minutes(value) else {
         return Some("Enter whole minutes, 0 or more.".into());
     };
     if n > max_minutes {

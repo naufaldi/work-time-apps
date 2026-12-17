@@ -2,7 +2,8 @@
 //! separate thread exactly as the shell's timer service will own it. Synthetic data only.
 //!
 //! - `history-demo` opens the window on `$WORK_TIME_DATA_DIR` (a fresh temp folder when unset),
-//!   seeding a synthetic week when the profile is new.
+//!   seeding a synthetic week only into a profile folder it creates; it never writes demo data
+//!   into an existing profile.
 //! - `HISTORY_DEMO_DELAY_MS` makes the owner answer that much later, to see a slow day.
 //! - `--snap out.png --scene monday --settle --size 1100x720` renders headless; scenes are
 //!   `today`, `monday`, `tuesday`, `empty` and `loading` (an answer that never arrives).
@@ -130,12 +131,9 @@ fn start() -> Demo {
     let (replies, from_owner) = channel();
     let (ready, first) = channel();
     std::thread::spawn(move || {
+        let fresh = !dir.exists();
         let (mut engine, _) = profile::open_profile(&dir, at(14, 8, 0)).expect("profile");
-        if engine
-            .history("2026-12-14", now())
-            .map(|w| w.selected.entries.is_empty())
-            == Ok(true)
-        {
+        if fresh {
             seed(&mut engine);
         }
         let _ = ready.send(engine.snapshot(now()).expect("snapshot"));
