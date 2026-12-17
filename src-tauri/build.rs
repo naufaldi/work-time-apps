@@ -24,6 +24,7 @@ const COMMANDS: &[&str] = &[
     "water_servings",
     "water_target",
     "water_hours",
+    "set_scenery",
     "request_quit",
     "confirm_quit",
     "hide_window",

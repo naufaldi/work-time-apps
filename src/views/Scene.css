@@ -85,3 +85,142 @@
     padding: 3px 6px;
   }
 }
+
+/* NAU-386: switchable scenery. Landscapes crossfade; nothing a person can press moves. */
+.scene .landscape {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 280ms var(--ease),
+    visibility 0s linear 280ms;
+}
+.scene .landscape[data-on] {
+  opacity: 1;
+  visibility: visible;
+  transition:
+    opacity 280ms var(--ease),
+    visibility 0s;
+}
+.scene .glints {
+  transition: transform 1000ms linear;
+}
+
+.scene .pick-trigger {
+  position: absolute;
+  top: 68px;
+  right: 16px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.5);
+  color: var(--scene-ink);
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.08);
+  cursor: pointer;
+}
+.scene .pick-trigger::before {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: inherit;
+}
+@media (hover: hover) and (pointer: fine) {
+  .scene .pick-trigger:hover {
+    background: rgba(255, 255, 255, 0.8);
+  }
+}
+.scene .pick-trigger[data-popup-open],
+.scene .pick-trigger[aria-expanded="true"] {
+  background: #fffbf3;
+}
+
+[data-slot="popover-content"].pick-pop {
+  margin: 0;
+  width: min(352px, calc(100vw - 24px));
+  padding: 12px;
+  border: 0;
+  border-radius: 16px;
+  background: #fffbf3;
+  color: var(--ink);
+  box-shadow:
+    0 0 0 1.5px rgba(60, 40, 10, 0.08),
+    0 14px 32px rgba(60, 20, 0, 0.22);
+  transform-origin: var(--transform-origin);
+  transition:
+    opacity 150ms ease-out,
+    transform 150ms var(--ease);
+}
+[data-slot="popover-content"].pick-pop:is([data-starting-style], [data-ending-style]) {
+  opacity: 0;
+  transform: scale(0.97);
+}
+.pick-pop .pick-title {
+  margin: 2px 4px 10px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.pick-pop .pick-options {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.pick-pop .pick-card {
+  display: grid;
+  gap: 6px;
+  padding: 4px 4px 6px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 650;
+  text-align: center;
+  cursor: pointer;
+}
+@media (hover: hover) and (pointer: fine) {
+  .pick-pop .pick-card:hover {
+    background: rgba(60, 40, 10, 0.05);
+  }
+}
+.pick-pop .pick-preview {
+  display: block;
+  aspect-ratio: 8 / 5;
+  overflow: hidden;
+  border-radius: 9px;
+  box-shadow: 0 0 0 1.5px rgba(60, 40, 10, 0.1);
+}
+.pick-pop .pick-preview svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.pick-pop .pick-card[data-checked] .pick-preview {
+  box-shadow:
+    0 0 0 2px #fffbf3,
+    0 0 0 4.5px var(--ink);
+}
+.pick-pop .pick-card:focus-visible {
+  outline: 2.5px solid var(--ink);
+  outline-offset: 2px;
+}
+
+@media (max-width: 720px) {
+  .scene .pick-trigger {
+    top: 120px;
+    right: 12px;
+  }
+}
+@media (pointer: coarse) {
+  .scene .pick-trigger::before {
+    inset: -2px;
+  }
+  .scene .pick-trigger {
+    width: 44px;
+    height: 44px;
+  }
+}

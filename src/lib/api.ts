@@ -12,6 +12,7 @@ import type {
   MiniAction,
   MiniView,
   SavedExport,
+  Scenery,
   Serving,
   Snapshot,
   SyncView,
@@ -108,6 +109,7 @@ export const api = {
   waterHours: (from: number | null, to: number | null) =>
     call<Snapshot>("water_hours", { args: { from, to } }),
   undoDrink: (drinkId: string) => call<Snapshot>("water_undo", { args: { drinkId } }),
+  setScenery: (scenery: Scenery) => call<Snapshot>("set_scenery", { args: { scenery } }),
   answerNudge: (nudgeId: string, kind: WaterKind) =>
     call<Snapshot>("water_log", { args: { kind, nudgeId } }),
   waterSettings: (settings: WaterSettings) => call<Snapshot>("water_settings", { args: settings }),

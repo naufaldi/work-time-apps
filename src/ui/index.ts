@@ -30,6 +30,7 @@ export {
 } from "./icons";
 export { LedgerItem, LedgerNav } from "./LedgerNav";
 export { Panel } from "./Panel";
+export { type PickOption, PopoverPick } from "./PopoverPick";
 export { SettingSwitch } from "./SettingSwitch";
 export { Sheet, SheetClose } from "./Sheet";
 export { useShortcut } from "./shortcuts";

@@ -177,6 +177,12 @@ pub struct WaterUndoArgs {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SceneryArgs {
+    pub scenery: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AuthStartArgs {
     pub mode: crate::auth::AuthMode,
 }
@@ -462,6 +468,14 @@ pub fn water_settings(app: AppHandle, args: WaterSettingsArgs) -> CmdResult<Snap
 }
 
 #[tauri::command]
+pub fn set_scenery(app: AppHandle, args: SceneryArgs) -> CmdResult<Snapshot> {
+    apply(&app, |e, _| {
+        e.set_scenery(&args.scenery)?;
+        Ok(Vec::new())
+    })
+}
+
+#[tauri::command]
 pub fn water_undo(app: AppHandle, args: WaterUndoArgs) -> CmdResult<Snapshot> {
     apply(&app, |e, now| {
         e.water_undo(now, &args.drink_id)?;
@@ -579,6 +593,7 @@ pub fn register(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wr
         water_servings,
         water_target,
         water_hours,
+        set_scenery,
         request_quit,
         confirm_quit,
         hide_window,
@@ -630,6 +645,7 @@ pub fn register(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wr
         water_servings,
         water_target,
         water_hours,
+        set_scenery,
         request_quit,
         confirm_quit,
         hide_window,
