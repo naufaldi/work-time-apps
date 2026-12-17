@@ -1,119 +1,178 @@
-//! A test-only engine owner: the stand-in for the shell's timer service (NAU-423) until it is
-//! wired in. It owns a real `work_time_core` engine on a real profile folder, on its own thread,
-//! and keeps the alerts it claims in its own sink. The test drives its clock and its ticks.
+//! A test-only launch of the whole app: the real composition ([`crate::launch::assemble`]),
+//! the shell's real timer service on a temp data folder, a test-driven clock, a recorded
+//! notification centre and no keychain, browser or network. Synthetic data only.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI64, AtomicU32, Ordering};
-use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex};
 
-use work_time_core::model::Alert;
-use work_time_core::{commands, profile};
+use rune::{Env, Runtime};
+use rune_notify::Permission;
+use work_time_core::notify::AlertMessage;
+use work_time_core::profile;
+use wt_shell::TimerHandle;
 
-use crate::engine::{Command, EngineLink, Inbox, Update};
+use crate::account::auth::{AuthConfig, MemoryStore};
+use crate::app::SIZE;
+use crate::calendar::Calendar;
+use crate::launch::{Launch, Launched, assemble};
+use crate::notifications::{Notifications, Os};
+use crate::wiring::AppState;
 
+/// 2026-12-15 09:00 UTC.
 pub const T0: i64 = 1_797_238_800_000;
 pub const MIN: i64 = 60_000;
 
-enum Msg {
-    Command(Command),
-    Tick,
-    Flush(Sender<()>),
+/// A notification centre that allows Work Time and keeps every post.
+#[derive(Default)]
+pub struct Centre {
+    pub posted: Mutex<Vec<(String, String)>>,
 }
 
-/// Handle a test keeps to drive the fixture after attaching it.
-#[derive(Clone)]
-pub struct Fixture {
-    tx: Arc<Mutex<Option<Sender<Msg>>>>,
+impl Os for Centre {
+    fn permission(&self, _: bool) -> Option<Permission> {
+        Some(Permission::Allowed)
+    }
+    fn post(&self, id: &str, message: &AlertMessage) -> bool {
+        self.posted
+            .lock()
+            .unwrap()
+            .push((id.to_string(), message.title.to_string()));
+        true
+    }
+    fn open_settings(&self) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+impl Centre {
+    pub fn titles(&self) -> Vec<String> {
+        self.posted
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(_, t)| t.clone())
+            .collect()
+    }
+}
+
+/// One running app over a data folder.
+pub struct Rig {
+    pub rt: Runtime<AppState>,
     pub clock: Arc<AtomicI64>,
-    pub alerts: Arc<Mutex<Vec<Alert>>>,
+    pub centre: Arc<Centre>,
+    pub base: PathBuf,
+    launched: Option<Launched>,
 }
 
-struct Link(Sender<Msg>);
-
-impl EngineLink for Link {
-    fn send(&self, command: Command) {
-        let _ = self.0.send(Msg::Command(command));
+impl Rig {
+    /// Launches the app on `base` at `now` and waits for the profile to open.
+    pub fn launch(base: &Path, now: i64) -> Rig {
+        Self::launch_at(base, now, SIZE)
     }
-}
 
-impl Fixture {
-    pub fn new(now: i64) -> Self {
-        Fixture {
-            tx: Arc::default(),
-            clock: Arc::new(AtomicI64::new(now)),
-            alerts: Arc::default(),
+    pub fn launch_at(base: &Path, now: i64, size: (f32, f32)) -> Rig {
+        let clock = Arc::new(AtomicI64::new(now));
+        let centre = Arc::new(Centre::default());
+        let read = clock.clone();
+        let downloads = base.join("Downloads");
+        std::fs::create_dir_all(&downloads).unwrap();
+        let (app, launched) = assemble(Launch {
+            data_dir: base.to_path_buf(),
+            clock: Arc::new(move || read.load(Ordering::SeqCst)),
+            notifications: Notifications::new(base, centre.clone(), "linux"),
+            calendar: Calendar::from_env(),
+            auth: AuthConfig::parse(None, None, None),
+            tokens: Box::new(MemoryStore::default()),
+            sync: Ok(None),
+            downloads: Box::new(move || Some(downloads.clone())),
+        })
+        .expect("the app assembles");
+        let mut rt = app.headless_runtime(size, Env::new(false, 1.0));
+        rt.frame(0.0);
+        let mut rig = Rig {
+            rt,
+            clock,
+            centre,
+            base: base.to_path_buf(),
+            launched: Some(launched),
+        };
+        rig.sync();
+        rig
+    }
+
+    pub fn timer(&self) -> TimerHandle {
+        self.launched.as_ref().unwrap().running.timer()
+    }
+
+    pub fn accounts(&self) -> crate::account::Accounts {
+        self.launched.as_ref().unwrap().accounts.clone()
+    }
+
+    /// Waits until the timer has handled everything asked of it so far, then lets the window
+    /// take in what it published and answered.
+    pub fn sync(&mut self) {
+        for _ in 0..3 {
+            let _ = self.timer().read_wait(|_, _| ());
+            self.settle();
         }
     }
 
-    /// The `connect` for `AppState::attach`: opens the profile in `dir` on the owner thread.
-    pub fn connect(&self, dir: PathBuf) -> impl FnOnce(Inbox) -> Box<dyn EngineLink> + use<> {
-        let me = self.clone();
-        move |inbox| {
-            let (tx, rx) = channel::<Msg>();
-            *me.tx.lock().unwrap() = Some(tx.clone());
-            std::thread::spawn(move || {
-                let now = me.clock.load(Ordering::SeqCst);
-                let mut engine = match profile::open_profile(&dir, now) {
-                    Ok((engine, launch)) => {
-                        me.alerts.lock().unwrap().extend(launch);
-                        engine
-                    }
-                    Err(e) => {
-                        inbox.push(Update::OpenFailed(e.to_string()));
-                        return;
-                    }
-                };
-                match commands::get_snapshot(&mut engine, now) {
-                    Ok(o) => inbox.push(Update::Snapshot(Box::new(o.snapshot))),
-                    Err(e) => inbox.push(Update::OpenFailed(e.to_string())),
-                }
-                for msg in rx {
-                    let now = me.clock.load(Ordering::SeqCst);
-                    let outcome = match msg {
-                        Msg::Command(c) => c.run(&mut engine, now),
-                        Msg::Tick => commands::tick(&mut engine, now),
-                        Msg::Flush(done) => {
-                            let _ = done.send(());
-                            continue;
-                        }
-                    };
-                    match outcome {
-                        Ok(o) => {
-                            me.alerts.lock().unwrap().extend(o.alerts);
-                            inbox.push(Update::Snapshot(Box::new(o.snapshot)));
-                        }
-                        Err(e) => inbox.push(Update::Rejected(e.to_string())),
-                    }
-                }
-            });
-            Box::new(Link(tx))
+    pub fn settle(&mut self) {
+        for _ in 0..12 {
+            self.rt.frame(1.0 / 60.0);
         }
     }
 
-    pub fn tick(&self) {
-        self.send(Msg::Tick);
-    }
-
-    /// Waits until the owner thread has handled everything sent before this call.
-    pub fn flush(&self) {
-        let (done, wait) = channel();
-        self.send(Msg::Flush(done));
-        let _ = wait.recv();
-    }
-
-    fn send(&self, msg: Msg) {
-        if let Some(tx) = self.tx.lock().unwrap().as_ref() {
-            let _ = tx.send(msg);
+    /// Moves the clock in steps under the gap threshold, reconciling at each, as the 1 Hz
+    /// tick would while awake.
+    pub fn advance(&mut self, ms: i64) {
+        let mut left = ms;
+        while left > 0 {
+            let step = left.min(30_000);
+            self.clock.fetch_add(step, Ordering::SeqCst);
+            self.timer().reconcile();
+            let _ = self.timer().read_wait(|_, _| ());
+            left -= step;
         }
+        self.sync();
     }
 
-    pub fn alerts(&self) -> Vec<Alert> {
-        self.alerts.lock().unwrap().clone()
+    /// Moves the clock in one jump with no tick between, as a computer asleep would.
+    pub fn sleep(&mut self, ms: i64) {
+        self.clock.fetch_add(ms, Ordering::SeqCst);
+        self.timer().reconcile();
+        self.sync();
+    }
+
+    /// The window apart from what drives the timer, for tests that hold both.
+    pub fn split(mut self) -> (Runtime<AppState>, Driver) {
+        let launched = self.launched.take();
+        let clock = self.clock.clone();
+        let rt = std::mem::replace(
+            &mut self.rt,
+            rune::App::new(crate::app::spec()).headless_runtime((1.0, 1.0), Env::new(false, 1.0)),
+        );
+        (rt, Driver { clock, launched })
+    }
+
+    /// Quits as the app does after `run` returns: the quit step, then the timer.
+    pub fn quit(mut self) {
+        if let Some(l) = self.launched.take() {
+            l.finish();
+        }
     }
 }
 
-/// A fresh, empty folder for one test's profile data.
+impl Drop for Rig {
+    fn drop(&mut self) {
+        if let Some(l) = self.launched.take() {
+            l.finish();
+        }
+    }
+}
+
+/// A fresh, empty folder for one test's data.
 pub fn temp_dir() -> PathBuf {
     static N: AtomicU32 = AtomicU32::new(0);
     let dir = std::env::temp_dir().join(format!(
@@ -128,4 +187,32 @@ pub fn temp_dir() -> PathBuf {
 
 pub fn local(base: &Path) -> PathBuf {
     profile::local_profile(base)
+}
+
+/// The timer side of a split [`Rig`]: its clock and its ticks.
+pub struct Driver {
+    pub clock: Arc<AtomicI64>,
+    launched: Option<Launched>,
+}
+
+impl Driver {
+    pub fn timer(&self) -> TimerHandle {
+        self.launched.as_ref().unwrap().running.timer()
+    }
+    /// A tick now, as the 1 Hz tick or a wake would.
+    pub fn tick(&self) {
+        self.timer().reconcile();
+    }
+    /// Waits until the timer has handled everything asked of it so far.
+    pub fn flush(&self) {
+        let _ = self.timer().read_wait(|_, _| ());
+    }
+}
+
+impl Drop for Driver {
+    fn drop(&mut self) {
+        if let Some(l) = self.launched.take() {
+            l.finish();
+        }
+    }
 }

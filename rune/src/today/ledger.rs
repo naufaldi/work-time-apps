@@ -16,7 +16,7 @@ use super::copy::{
     completion_line, effort, fresh_note, fresh_offer, hhmm, live, past_focus_receipt,
     title_problem, todo_count,
 };
-use super::{FieldError, Host, TodayCommand, act};
+use super::{Beside, FieldError, Host, TodayCommand, act};
 
 /// The focus red of the active row's clock (`--focus-a`).
 const FOCUS_A: u32 = 0xE2502F;
@@ -163,28 +163,50 @@ pub(super) fn ledger<S: Host>(s: &S, ui: &Ui, layer: &mut Vec<El>) -> El {
         page = page.child(sub(ui, "Break ended"));
     }
     page = page.child(quick_add(s, ui, layer));
+    let (trigger, strip) = match s.up_next(ui, layer) {
+        Some(Beside::Trigger(el)) => (Some(el), None),
+        Some(Beside::Strip(el)) => (None, Some(el)),
+        None => (None, None),
+    };
     if p.ready {
+        let mut tools = row()
+            .key("today/tools")
+            .w_full()
+            .items_center()
+            .pt(8.0)
+            .pb(if strip.is_some() { 4.0 } else { 12.0 })
+            .child(timer_control(
+                rows.target,
+                "today/start-untitled",
+                link_button(
+                    ui,
+                    "today/start-untitled",
+                    "Start focus without a task",
+                    |s: &mut S, _| {
+                        if act(s, TodayCommand::StartFocus { task_id: None }) {
+                            s.open_scene();
+                        }
+                    },
+                ),
+                false,
+            ));
+        if let Some(trigger) = trigger {
+            tools = tools.child(el().grow(1.0)).child(trigger);
+        }
+        page = page.child(tools);
+    } else if let Some(trigger) = trigger {
         page = page.child(
             row()
                 .key("today/tools")
+                .w_full()
+                .justify_end()
                 .pt(8.0)
                 .pb(12.0)
-                .child(timer_control(
-                    rows.target,
-                    "today/start-untitled",
-                    link_button(
-                        ui,
-                        "today/start-untitled",
-                        "Start focus without a task",
-                        |s: &mut S, _| {
-                            if act(s, TodayCommand::StartFocus { task_id: None }) {
-                                s.open_scene();
-                            }
-                        },
-                    ),
-                    false,
-                )),
+                .child(trigger),
         );
+    }
+    if let Some(strip) = strip {
+        page = page.child(row().key("today/up-next").w_full().pb(12.0).child(strip));
     }
     if let Some(offer) = fresh_offer(snap) {
         page = page.child(fresh_card::<S>(ui, offer.ids.len(), offer.open, offer.done));

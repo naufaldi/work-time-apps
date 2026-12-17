@@ -160,6 +160,11 @@ pub trait Host: 'static {
     fn history_mut(&mut self) -> &mut HistoryState;
     /// Hands a request to the engine's owner. Its reply comes back through [`receive`].
     fn send(&mut self, request: HistoryRequest);
+    /// When sync last brought this profile's data up to date, if it has: a sync can change
+    /// finished work the snapshot's own fields don't show (main's `sync?.lastSyncedAt`).
+    fn synced_at(&self) -> Option<i64> {
+        None
+    }
 }
 
 /// The question the shown data answers: this profile, this day, after this change.
@@ -308,8 +313,8 @@ fn selected<S: Host>(s: &S) -> String {
         .unwrap_or_else(|| local_day(s.now_ms()))
 }
 
-/// The snapshot fields that change when finished work may have changed (main's `revision`).
-fn revision(s: &Snapshot) -> String {
+/// What changes when finished work may have changed (main's `revision`).
+fn revision(s: &Snapshot, synced_at: Option<i64>) -> String {
     [
         s.phase.to_owned(),
         s.session_id.clone().unwrap_or_default(),
@@ -321,6 +326,7 @@ fn revision(s: &Snapshot) -> String {
             .unwrap_or_default(),
         s.water.drinks_today.to_string(),
         s.water.last_drink_id.clone().unwrap_or_default(),
+        synced_at.map(|t| t.to_string()).unwrap_or_default(),
     ]
     .join("|")
 }
@@ -347,7 +353,7 @@ pub fn poll<S: Host>(s: &mut S, tx: &mut Tx) -> bool {
     let want = Want {
         profile: profile.clone(),
         day: selected(s),
-        revision: revision(s.snapshot()),
+        revision: revision(s.snapshot(), s.synced_at()),
         reload: s.history().reload,
     };
     if s.history().asked.as_ref() != Some(&want) {

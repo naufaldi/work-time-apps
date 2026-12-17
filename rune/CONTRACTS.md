@@ -14,7 +14,7 @@ The root owns `rune/Cargo.toml`, `rune/Cargo.lock`, `rune/rust-toolchain.toml`, 
 
 ## Building alone, then together
 
-- `rune/` is one Cargo workspace: `members = ["ui", "core"]` plus the root package, one `rune/Cargo.lock`, one `rust-toolchain.toml`. Build and test everything with `cargo test --locked --workspace`, or one crate with `-p work-time-core` / `-p work-time-ui`.
+- `rune/` is one Cargo workspace: `members = ["ui", "core", "src/shell"]` plus the root package, one `rune/Cargo.lock`, one `rust-toolchain.toml`. Build and test everything with `cargo test --locked --workspace`, or one crate with `-p work-time-core` / `-p work-time-ui`.
 - A new crate (for example the shell at `rune/src/shell/`) may start standalone: its own `[workspace]` table and `Cargo.lock`, the root manifest adding it to `exclude`. Once it lands, the root owner opens one follow-up PR that moves it into `members`, adds the `path` dependency, deletes its sub-lock and `[workspace]` table, and wires it in.
 - When folding a crate in, keep the versions its own lock tested (`cargo update -p <crate> --precise <version>`), so the merge changes the graph only where Cargo must.
 - Rune line, identical everywhere (same URL and rev, so the lock holds one Rune):
@@ -32,15 +32,14 @@ The root owns `rune/Cargo.toml`, `rune/Cargo.lock`, `rune/rust-toolchain.toml`, 
 
 ## The engine
 
-- One owner: the desktop shell's timer service (NAU-423) opens the profile, ticks once a second, runs every command through its single apply funnel and delivers alerts (launch alerts included, exactly once) through its alert sink. Nothing else opens a profile, ticks, or touches alerts.
+- One owner: the desktop shell's timer service (`rune/src/shell/`, NAU-423) opens the profile, ticks once a second, runs every command through its single apply funnel and delivers alerts (launch alerts included, exactly once) through its alert sink. Nothing else opens a profile, ticks, or touches alerts.
+- `launch::assemble` builds the one app: the shell's `TimerService` over the profile, the notifications centre as its alert sink, Calendar, and the accounts service, whose engine access (`EngineGate`) runs through the same timer. `launch::launch()` is what `work-time` runs.
 - The window side lives in `rune/src/engine.rs` and `wiring.rs`:
-  - `AppState.engine: EngineStatus` is `Detached | Opening | Ready(Box<Snapshot>) | Failed(String)`; screens read `AppState::snapshot()` and never keep a second copy.
-  - A screen asks for a change with `dispatch(s, Event::Engine(Command::Pause))`. `Command` lists the `work_time_core::commands` calls a screen may make; `Command::run(self, &mut Engine, now) -> CmdResult<Outcome>` is what the owner's funnel calls. The answer arrives later as a snapshot, never synchronously.
-  - The owner answers through the `Inbox` it receives from `AppState::attach(|inbox| -> Box<dyn EngineLink>)`: `Update::Snapshot` after opening, every tick and every command, `Update::OpenFailed` when the profile can't open (the window says so), `Update::Rejected` when a command fails (the window shows it until dismissed). `Inbox::push` wakes the window; `AppSpec::poll` drains it.
+  - `AppState.shell` (`wt_shell::Shell`) holds the one snapshot; `AppState::engine()` reads it as `EngineStatus::{Detached, Opening, Ready(&Snapshot), Failed(&str)}`, and screens read `AppState::snapshot()`. Each publication carries a sequence, so an older one never replaces an answer already shown.
+  - A screen asks for a change with `dispatch(s, Event::Engine(Command::Pause))`; `engine::send` hands `command.run(e, now)` to the timer's apply funnel. The answer arrives later as a published snapshot, never synchronously.
+  - Answers other than snapshots come back through `engine::Inbox` as `Update::{Rejected, History, Water}` and are drained by the root `poll`. History reads run with `TimerHandle::read`, edits with `apply`. Water requests run with `apply` and `water::execute`, which refuses a request asked for another profile.
   - An idle snapshot whose only change is the clock doesn't redraw; every running phase redraws on each tick.
-  - Without an owner attached, an engine event shows "The timer isn't connected in this build yet." instead of pretending.
-- Binding left for NAU-431: in the `work-time` binary, `AppState::attach` a link whose `send` hands `move |e, now| command.run(e, now)` to the shell service's apply funnel, and have the service push `Update::Snapshot` (and `OpenFailed`/`Rejected`) into the inbox wherever it publishes a snapshot. Reads that return something other than an `Outcome` (history week, export) need a reply variant added here by the root owner when History or export lands.
-- `rune/src/harness.rs` is a test-only stand-in owner (a real engine on a temp profile, a test-driven clock); it is never compiled into the app.
+- `rune/src/harness.rs` is the test rig: the real `assemble` on a temp profile with a test clock and a recorded notification centre. It is never compiled into the app. The `e2e-clock` feature (test only, never in a shipped build) lets the Linux real flow move the clock through `<data dir>/clock-offset-ms`.
 
 ## Keys (from main's App.tsx)
 
@@ -49,7 +48,7 @@ The root owns `rune/Cargo.toml`, `rune/Cargo.lock`, `rune/rust-toolchain.toml`, 
 | `t`                           | Scene                 | Back to Today                                                                                                                  |
 | `Esc`                         | Scene, History, Water | Back to Today                                                                                                                  |
 | Left/Up, Right/Down, Home/End | switch focused        | Previous / next / first / last surface, wrapping (Rune roving focus group; the switch is one Tab stop on the selected surface) |
-| `Space`                       | Scene                 | Scene's primary action (start, pause or resume). Routed by the root when the Scene screen (NAU-428) lands, as `Event::Engine`  |
+| `Space`                       | Scene                 | Scene's primary action (start, pause or resume), as `Event::Engine`                                                            |
 
 Keys with Cmd/Ctrl/Alt held are left to the platform. A focused text field consumes typed letters before the window sees them.
 

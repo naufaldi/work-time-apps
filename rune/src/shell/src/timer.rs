@@ -43,11 +43,22 @@ pub enum Published {
     Failed(String),
 }
 
+/// A command's result for a caller that waited on it: the snapshot it published, and how many
+/// snapshots the timer had published by then (this one included).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Answer {
+    pub published: u64,
+    pub snapshot: Snapshot,
+}
+
 /// Receives every publication, on the timer thread. Keep it short: hand the value to the UI.
 pub type Publish = Box<dyn Fn(Published) + Send>;
 
 /// A command over the engine, run on the timer thread.
 pub type EngineCommand = Box<dyn FnOnce(&mut Engine, i64) -> CmdResult<Vec<Alert>> + Send>;
+
+/// A read of the engine, run on the timer thread; it publishes nothing.
+pub type EngineRead = Box<dyn FnOnce(&mut Engine, i64) + Send>;
 
 /// The two tray items that act on the timer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,6 +74,8 @@ pub struct Timer {
     sink: Box<dyn AlertSink>,
     publish: Publish,
     desktop: Arc<dyn Desktop>,
+    /// Snapshots published so far, so a window can tell an answer from an older publication.
+    published: u64,
 }
 
 impl Timer {
@@ -79,6 +92,7 @@ impl Timer {
             sink,
             publish,
             desktop,
+            published: 0,
         }
     }
 
@@ -96,8 +110,14 @@ impl Timer {
         let alerts = f(&mut self.engine, now)?;
         let snap = self.engine.snapshot(now)?;
         self.deliver(&alerts);
+        self.published += 1;
         (self.publish)(Published::Snapshot(Box::new(snap.clone())));
         Ok(snap)
+    }
+
+    /// How many snapshots this timer has published.
+    pub fn published(&self) -> u64 {
+        self.published
     }
 
     /// Hands alerts the engine has already claimed to the adapter, once, and records its results.
@@ -115,6 +135,12 @@ impl Timer {
     /// running focus becomes the keep/discard question, and due ends fire once.
     pub fn tick(&mut self) -> CmdResult<Snapshot> {
         self.apply(|e, now| e.tick(now))
+    }
+
+    /// Runs a read on the engine without publishing (History's week, an export, the phase).
+    pub fn read(&mut self, f: impl FnOnce(&mut Engine, i64)) {
+        let now = self.now();
+        f(&mut self.engine, now);
     }
 
     pub fn phase(&self) -> CmdResult<Phase> {
@@ -195,7 +221,8 @@ impl Timer {
 }
 
 enum Cmd {
-    Apply(EngineCommand, Option<Sender<CmdResult<Snapshot>>>),
+    Apply(EngineCommand, Option<Sender<CmdResult<Answer>>>),
+    Read(EngineRead),
     Mini(PrimaryAction),
     Tray(TrayAction),
     Reconcile,
@@ -299,7 +326,10 @@ fn run(mut timer: Timer, rx: Receiver<Cmd>) {
         let wait = due.saturating_duration_since(Instant::now());
         match rx.recv_timeout(wait) {
             Ok(Cmd::Apply(f, reply)) => {
-                let out = timer.apply(f);
+                let out = timer.apply(f).map(|snapshot| Answer {
+                    published: timer.published(),
+                    snapshot,
+                });
                 if let (Err(e), None) = (&out, &reply) {
                     timer.fail(e);
                 }
@@ -307,6 +337,7 @@ fn run(mut timer: Timer, rx: Receiver<Cmd>) {
                     let _ = reply.send(out);
                 }
             }
+            Ok(Cmd::Read(f)) => timer.read(f),
             Ok(Cmd::Mini(shown)) => {
                 if let Err(e) = timer.mini_primary(shown) {
                     timer.fail(&e);
@@ -363,11 +394,40 @@ impl TimerHandle {
         &self,
         f: impl FnOnce(&mut Engine, i64) -> CmdResult<Vec<Alert>> + Send + 'static,
     ) -> CmdResult<Snapshot> {
+        self.apply_answer(f).map(|a| a.snapshot)
+    }
+
+    /// Runs a command and waits for its [`Answer`]: the snapshot it published and that
+    /// publication's place in order, for [`crate::Shell::answered`].
+    pub fn apply_answer(
+        &self,
+        f: impl FnOnce(&mut Engine, i64) -> CmdResult<Vec<Alert>> + Send + 'static,
+    ) -> CmdResult<Answer> {
         let (reply, answer) = mpsc::channel();
         self.tx
             .send(Cmd::Apply(Box::new(f), Some(reply)))
             .map_err(|_| stopped())?;
         answer.recv().map_err(|_| stopped())?
+    }
+
+    /// Runs `f` on the timer thread without publishing a snapshot; it sends its own answer.
+    /// False when the timer is gone, so `f` never runs.
+    pub fn read(&self, f: impl FnOnce(&mut Engine, i64) + Send + 'static) -> bool {
+        self.tx.send(Cmd::Read(Box::new(f))).is_ok()
+    }
+
+    /// Runs a read on the timer thread and waits for its value.
+    pub fn read_wait<T: Send + 'static>(
+        &self,
+        f: impl FnOnce(&mut Engine, i64) -> T + Send + 'static,
+    ) -> CmdResult<T> {
+        let (reply, answer) = mpsc::channel();
+        if !self.read(move |e, now| {
+            let _ = reply.send(f(e, now));
+        }) {
+            return Err(stopped());
+        }
+        answer.recv().map_err(|_| stopped())
     }
 
     pub fn mini_primary(&self, shown: PrimaryAction) {

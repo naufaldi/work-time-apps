@@ -1,10 +1,12 @@
 //! The root's side of the one timer engine.
 //!
 //! The engine itself (profile open, the once-a-second tick, alert delivery) has exactly one owner:
-//! the desktop shell's timer service (NAU-423). The root never opens a profile or ticks. It only
-//! keeps the latest [`EngineStatus`] on [`crate::wiring::AppState`], forwards typed [`Command`]s to
-//! the owner through an [`EngineLink`], and takes the owner's [`Update`]s in `AppSpec::poll`.
-//! Alerts never pass through here, so launch alerts stay with the owner's alert sink.
+//! the desktop shell's timer service (`wt_shell::timer::TimerService`). The root never opens a
+//! profile or ticks. Screens read the one snapshot the service publishes (`Shell::snapshot`,
+//! through [`crate::wiring::AppState::snapshot`]), ask for changes with typed [`Command`]s that
+//! run inside the service's apply funnel, and get typed [`Update`]s back through the [`Inbox`]
+//! when a command is refused or a read answers. Alerts never pass through here, so launch alerts
+//! stay with the service's alert sink.
 
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -16,20 +18,20 @@ use work_time_core::commands::{
     WaterSettingsArgs, WaterTargetArgs, WaterUndoArgs,
 };
 use work_time_core::engine::Engine;
-use work_time_core::model::{CmdResult, Snapshot};
+use work_time_core::model::{CmdResult, CommandError, Snapshot};
+use wt_shell::TimerHandle;
 
-/// What the window knows about the engine. Screens read the snapshot only through this.
-#[derive(Debug, Default)]
-pub enum EngineStatus {
-    /// No engine owner is attached (the shell is not wired in yet).
-    #[default]
+/// What the window knows about the engine, read from the shell's state.
+#[derive(Debug, PartialEq)]
+pub enum EngineStatus<'a> {
+    /// No timer is attached (a headless render without the shell).
     Detached,
-    /// The owner is opening the profile; no snapshot yet.
+    /// The timer is opening the profile; no snapshot yet.
     Opening,
-    /// The latest snapshot the owner published.
-    Ready(Box<Snapshot>),
+    /// The latest snapshot the timer published.
+    Ready(&'a Snapshot),
     /// The profile could not be opened. The message is shown to the person.
-    Failed(String),
+    Failed(&'a str),
 }
 
 /// A change a screen asks of the engine. Each maps to one call in
@@ -63,6 +65,14 @@ pub enum Command {
 }
 
 impl Command {
+    /// What the window needs to know about a refused command.
+    pub fn kind(&self) -> CommandKind {
+        match self {
+            Command::TaskCreate(_) => CommandKind::TaskCreate,
+            _ => CommandKind::Other,
+        }
+    }
+
     /// Runs the command on the engine. Only the engine owner calls this, inside its funnel, and
     /// delivers the returned alerts and publishes the snapshot as it does for a tick.
     pub fn run(self, engine: &mut Engine, now: i64) -> CmdResult<Outcome> {
@@ -95,21 +105,61 @@ impl Command {
     }
 }
 
-/// What the engine owner reports back to the window.
-#[derive(Debug)]
-pub enum Update {
-    /// After the profile opened, after every tick and after every command.
-    Snapshot(Box<Snapshot>),
-    /// The profile could not be opened.
-    OpenFailed(String),
-    /// A command was refused or failed; the engine state is unchanged.
-    Rejected(String),
+/// Which command a [`Update::Rejected`] answers, as far as a screen cares: Scene keeps a jotted
+/// to-do pending until its create is answered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CommandKind {
+    TaskCreate,
+    Other,
 }
 
-/// The engine owner as the window sees it: somewhere to send commands. The owner answers
-/// through the [`Inbox`] it was given when it was attached.
-pub trait EngineLink {
-    fn send(&self, command: Command);
+/// What the engine's owner answers the window, besides snapshots.
+#[derive(Debug)]
+pub enum Update {
+    /// A command was refused or failed; the engine state is unchanged.
+    Rejected {
+        command: CommandKind,
+        message: String,
+    },
+    /// History's answer to one of its requests.
+    History(crate::history::HistoryReply),
+    /// Water's answer to one of its requests.
+    Water(crate::water::WaterReply),
+}
+
+/// Sends a screen's command into the timer's apply funnel. A refusal comes back as
+/// [`Update::Rejected`] through `inbox`; success arrives as the snapshot the funnel publishes.
+pub fn send(timer: &TimerHandle, inbox: &Inbox, command: Command, asked_in: Option<String>) {
+    let inbox = inbox.clone();
+    timer.apply(move |engine, now| {
+        let kind = command.kind();
+        match still_open(engine, asked_in.as_deref()).and_then(|()| command.run(engine, now)) {
+            Ok(outcome) => Ok(outcome.alerts),
+            Err(e) => {
+                inbox.push(Update::Rejected {
+                    command: kind,
+                    message: e.to_string(),
+                });
+                Ok(Vec::new())
+            }
+        }
+    });
+}
+
+/// Said when a write was asked while one profile was shown and another opened before it ran.
+pub const PROFILE_CHANGED: &str =
+    "Another profile opened before this was saved, so nothing was changed.";
+
+/// Refuses a write asked while `asked_in` was the profile on screen once another one is open,
+/// so a change queued behind a sign-in or sign-out never lands in the wrong profile. Runs in
+/// the timer's funnel, where the open profile can't change underneath it.
+pub fn still_open(engine: &Engine, asked_in: Option<&str>) -> CmdResult<()> {
+    match asked_in {
+        Some(profile) if profile != engine.profile() => {
+            Err(CommandError::NotAllowed(PROFILE_CHANGED.into()))
+        }
+        _ => Ok(()),
+    }
 }
 
 /// Updates from the engine owner's thread, waiting for the next `poll`. Cloning shares it.

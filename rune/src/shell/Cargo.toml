@@ -16,6 +16,3 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 
 [dev-dependencies]
 rune = { git = "https://github.com/anomalyco/rune", rev = "ee8292efbc2fae95cba793cdda7db67c8221f25f", features = ["test-support", "woff2"] }
-
-# Standalone until the root integration follow-up moves it into the root workspace (CONTRACTS.md).
-[workspace]

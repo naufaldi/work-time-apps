@@ -4,8 +4,16 @@
 
 #![forbid(unsafe_code)]
 
+pub mod account;
 pub mod app;
+pub mod calendar;
 pub mod engine;
+pub mod history;
+pub mod launch;
+pub mod notifications;
+pub mod scene;
+pub mod today;
+pub mod water;
 pub mod wiring;
 
 #[cfg(test)]

@@ -6,17 +6,40 @@ license = "Apache-2.0"
 publish = false
 description = "Work Time native desktop app built on Rune"
 
+[features]
+# Test only: the Linux real flow moves the clock through `<data dir>/clock-offset-ms`.
+e2e-clock = []
+
 [[bin]]
 name = "work-time"
 path = "src/main.rs"
 
 [dependencies]
 rune = { git = "https://github.com/anomalyco/rune", rev = "ee8292efbc2fae95cba793cdda7db67c8221f25f", features = ["woff2"] }
+rune-headless = { git = "https://github.com/anomalyco/rune", rev = "ee8292efbc2fae95cba793cdda7db67c8221f25f" }
+rune-notify = { git = "https://github.com/anomalyco/rune", rev = "ee8292efbc2fae95cba793cdda7db67c8221f25f" }
 work-time-core = { path = "core" }
 work-time-ui = { path = "ui" }
+work-time-shell = { path = "src/shell" }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v7"] }
+thiserror = "2"
+ureq = { version = "2", features = ["json"] }
+url = "2"
+sha2 = "0.10"
+base64 = "0.22"
+getrandom = "0.3"
+keyring = { version = "3", features = ["apple-native", "windows-native", "linux-native"] }
+dirs = "6"
+
+[dev-dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "ee8292efbc2fae95cba793cdda7db67c8221f25f", features = ["test-support", "woff2"] }
 
 [workspace]
-members = ["ui", "core"]
+members = ["ui", "core", "src/shell"]
 
 [profile.release]
 lto = "thin"
