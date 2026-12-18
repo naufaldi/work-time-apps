@@ -19,7 +19,7 @@ cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace
 ```
 
-To run the Rune real flow on Linux, build with the test-only clock: `cargo build --locked --release --features e2e-clock` (from `rune/`), then `bash e2e/linux-real-flow.sh target/release/work-time <work dir> <screens dir>`. Its test clock reads `<data dir>/clock-offset-ms`. The `e2e-clock` feature is test-only; never enable it in a release build.
+To run the Rune real flow on Linux, build with the test-only clock: `cargo build --locked --release --features e2e-clock` (from `rune/`), then `bash e2e/linux-real-flow.sh target/release/work-time <work dir> <screens dir>`. Its test clock reads `<data dir>/clock-offset-ms`. The `e2e-clock` feature is test-only; never ship an `e2e-clock` build.
 
 Legacy Tauri:
 
