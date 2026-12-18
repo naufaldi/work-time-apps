@@ -25,7 +25,7 @@ The root owns `rune/Cargo.toml`, `rune/Cargo.lock`, `rune/rust-toolchain.toml`, 
 ## State and events
 
 - One root state, `wiring::AppState`. Screens read it and change it only by `wiring::dispatch(&mut AppState, Event)`. No screen keeps its own copy of the timer, tasks or water totals.
-- `Surface` is `Today | Scene | History | Water`, the same four as the Tauri app's surface switch.
+- `Surface` is `Today | Scene | History | Water`, the app's four surfaces.
 - A screen is `fn(&AppState, &mut Cx<AppState>) -> El` (`app::ScreenView`), registered in `app::SCREENS`.
 - `wt_ui` components stay generic over the state type `S` and take handlers as closures, so they never depend on the root crate.
 - Fonts: the root `AppSpec` sets `fonts: wt_ui::typography::FONTS` and `families: wt_ui::typography::FAMILIES`, and the root view calls `wt_ui::Ui::install`. Unstyled text is Figtree; screens pick the other two through `wt_ui::typography`. `work-time --licenses` prints the fonts' OFL text, which must ship with every build.
