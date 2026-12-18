@@ -1,6 +1,5 @@
 //! What a person can do with each control, by pointer and by keyboard, and what a screen reader
-//! hears. Expected behaviour comes from design/design.md (keyboard and focus standard of the
-//! production app) and the current app's controls at main b0015af.
+//! hears. Expected behaviour comes from design/design.md (the keyboard and focus standard).
 
 mod support;
 

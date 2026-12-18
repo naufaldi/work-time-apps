@@ -1,6 +1,6 @@
 //! The whole app as a person meets it: the real composition over the shell's one timer, on a
 //! temp profile with a test clock, driven headless through Rune's runtime. Expected words come
-//! from main's `App.tsx`, `Overlays.tsx` and the specs.
+//! from the product specs and the app's own copy.
 
 use rune::{Key, KeyEvent, Mods, Runtime, Tx};
 use work_time_core::commands::{StartFocusArgs, TaskCreateArgs};

@@ -1,7 +1,6 @@
 //! What a person sees and does on History, driven headless on the real engine (SQLite, a fake
 //! clock) through the same request and reply path the engine's owner uses. Expected words and
-//! numbers come from main's `History.tsx`, `format.ts`, `edits.ts` and their bun tests, and from
-//! US-110, US-119 and US-120; never from this module's own helpers.
+//! numbers come from US-110, US-119 and US-120; never from this module's own helpers.
 
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -333,7 +332,7 @@ fn monday_focus(w: &HistoryWeek) -> HistoryEntry {
         .expect("Monday's focus")
 }
 
-// ---------------------------------------------------------------- words (main's bun tests)
+// ---------------------------------------------------------------- words
 
 #[test]
 fn durations_read_like_us_119_and_never_hide_a_short_stop() {
@@ -393,16 +392,8 @@ fn extra_minutes_and_categories_are_checked_in_the_engines_words() {
         Some("Keep the category under 40 characters.")
     );
     assert_eq!(category_error("Deep work"), None);
-    assert_eq!(
-        extra_minutes_error("5.0", 7),
-        None,
-        "main reads 5.0 as five"
-    );
-    assert_eq!(
-        extra_minutes_error("5e0", 7),
-        None,
-        "main reads 5e0 as five"
-    );
+    assert_eq!(extra_minutes_error("5.0", 7), None, "reads 5.0 as five");
+    assert_eq!(extra_minutes_error("5e0", 7), None, "reads 5e0 as five");
     assert_eq!(whole_minutes("5.0"), Some(5));
     assert_eq!(whole_minutes("2.5"), None);
 }

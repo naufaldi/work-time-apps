@@ -1,11 +1,11 @@
 # work-time-ui (`wt_ui`)
 
-Scene & Ledger, the Work Time design system, as native [Rune](https://github.com/anomalyco/rune) components for the Rune rewrite. No webview.
+Scene & Ledger, the Work Time design system, as native [Rune](https://github.com/anomalyco/rune) components.
 
-- **Source of the look:** `design/design.md` (Scene & Ledger) and the current app's `src/styles.css` at main b0015af. Tokens keep the stylesheet's hex values so they can be diffed.
-- **Behaviour:** `rune_headless` (roles, focus, Space/Return, arrows, Escape, dismissal, focus return). This crate only supplies the look, as UI SDK did for React.
+- **Source of the look:** `design/design.md` (Scene & Ledger). Tokens in `src/tokens.rs` keep the palette and measurements.
+- **Behaviour:** `rune_headless` (roles, focus, Space/Return, arrows, Escape, dismissal, focus return). This crate supplies only the look.
 - **Pin:** `anomalyco/rune` ee8292efbc2fae95cba793cdda7db67c8221f25f with the `woff2` feature (the app's fonts are woff2; without it Rune silently falls back to a system font).
-- **Standalone for now:** the empty `[workspace]` table and this crate's `Cargo.lock` let it build alone. NAU-420 folds it into the `rune/` workspace later.
+- **Workspace:** a member of the `rune/` workspace; build and test it with `cargo test --locked -p work-time-ui` from `rune/`.
 
 ## Use
 
@@ -33,7 +33,7 @@ Components are generic over the app's state; handlers are `impl Fn(&mut S)`.
 | `field`, `select` | `TextField` (quick-add slip, submit, announced error), `add_button`, `PickList` (effort select)                                       |
 | `overlay`         | `ConfirmDialog`, `toasts`, `panel`, `with_layer`                                                                                      |
 | `display`         | `pips`, `effort_chip`, `chip`, `marker`, `section_label`, `ruled_paper`, `sky`                                                        |
-| `responsive`      | `Breakpoint` from the stylesheet's 1100/1000/720/360 queries; 44pt targets when the pointer can't hover                               |
+| `responsive`      | `Breakpoint` from the 1100/1000/720/360 design breakpoints; 44pt targets when the pointer can't hover                                 |
 | `icons`           | The app's icons, path for path                                                                                                        |
 
 Rules from the design that the components enforce or assume: marker yellow only for the current subject; every clock in Fredoka through `display::clock`, so its digits never shift; only the Scene paints a sky; icon-only controls take a required name.
@@ -56,4 +56,4 @@ Tests drive each control headlessly the way a person does (pointer, Tab, Space, 
 
 Not covered here: real screen readers, IME composition and GPU drivers on macOS and Windows need device QA.
 
-Fonts are the Latin subsets the current app ships, under the SIL Open Font License 1.1.
+Fonts are the Latin subsets Work Time ships, under the SIL Open Font License 1.1.

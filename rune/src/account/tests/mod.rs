@@ -1,7 +1,5 @@
-//! Accounts, sync and data controls, proved the way a person meets them. The protocol and
-//! session suites are main's `src-tauri/tests/{auth_flow,account_delete,sync_flow,
-//! session_edits}.rs` (b0015af) on this module; the sync flows run against the real
-//! `sync-service/` and a fake Clerk (`e2e/sync-fixture.ts`, under Bun).
+//! Accounts, sync and data controls, proved the way a person meets them. The sync flows run
+//! against the real `sync-service/` and a fake Clerk (`e2e/sync-fixture.ts`, under Bun).
 
 use std::path::PathBuf;
 

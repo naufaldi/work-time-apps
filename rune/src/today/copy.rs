@@ -1,5 +1,4 @@
-//! The words and numbers Today shows, ported from main's `src/lib/format.ts` and
-//! `src/lib/tasks.ts` so the native ledger reads exactly like the current app.
+//! The words and numbers Today shows.
 
 use chrono::{Datelike, Local, LocalResult, NaiveDate, TimeZone, Timelike};
 use work_time_core::model::{BREAK_MS, FOCUS_MS, Snapshot, TITLE_MAX, TaskView};

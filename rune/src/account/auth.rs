@@ -1,8 +1,6 @@
 //! Clerk-hosted sign-in and registration through the system browser (TRD §6.2, D18).
 //! A standard OAuth 2.0 / OIDC public client: PKCE (S256), `state`, `nonce`, loopback redirect.
 //! Tokens stay in this module and the OS credential store; the window only sees [`AuthView`].
-//!
-//! Ported from main's `src-tauri/src/auth.rs` (b0015af) with the protocol unchanged.
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};

@@ -1,4 +1,4 @@
-//! The palette keeps text readable and the size classes match the stylesheet's media queries.
+//! The palette keeps text readable and the size classes match the design breakpoints.
 
 use wt_ui::Breakpoint;
 use wt_ui::tokens::hex;
@@ -58,7 +58,7 @@ fn body_text_meets_wcag_aa_on_every_ledger_surface() {
 }
 
 #[test]
-fn size_classes_follow_the_stylesheet_breakpoints() {
+fn size_classes_follow_the_breakpoints() {
     assert_eq!(Breakpoint::of_width(1280.0), Breakpoint::Wide);
     assert_eq!(Breakpoint::of_width(1100.0), Breakpoint::Medium);
     assert_eq!(Breakpoint::of_width(1000.0), Breakpoint::Compact);

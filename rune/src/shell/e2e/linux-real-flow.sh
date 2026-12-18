@@ -41,7 +41,7 @@ tooltip() { gdbus call --session -d "$TRAY" -o /StatusNotifierItem -m org.freede
 shot() { sleep 0.6; import -window "$(win "$1" | head -1)" "$SHOTS/$2.png"; }
 start() { "$BIN" >>"$DATA/app.log" 2>&1 & APP=$!; wait_for '[ "$(count "Work Time")" = 1 ]' 100; wait_for '[ -n "$(tray_conn)" ]' 50; TRAY=$(tray_conn); }
 
-# 1. Launch: one main window, the app's id on the session bus, the tray menu as on main.
+# 1. Launch: one main window, the app's id on the session bus, the tray menu.
 start
 check "main window opens once" '[ "$(count "Work Time")" = 1 ]'
 check "the app owns its id on the session bus" 'busctl --user list | grep -q "^dev.naufaldi.worktime "'

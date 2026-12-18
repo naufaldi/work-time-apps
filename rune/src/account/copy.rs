@@ -1,5 +1,4 @@
-//! The Account panel's words, from main's `src/lib/sync.ts` and `src/views/Account.tsx`
-//! (b0015af).
+//! The Account panel's words.
 
 use super::auth::{AuthStatus, AuthView};
 use super::sync::store::LocalData;

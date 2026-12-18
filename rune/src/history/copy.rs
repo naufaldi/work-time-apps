@@ -1,5 +1,5 @@
-//! History's words and numbers, ported from main's `src/lib/format.ts` and `src/lib/edits.ts`
-//! (b0015af). Pure functions over the engine's read model, so the screen and its tests agree.
+//! History's words and numbers. Pure functions over the engine's read model, so the screen and
+//! its tests agree.
 
 use chrono::{Datelike, Days, Local, LocalResult, NaiveDate, TimeZone, Timelike};
 use work_time_core::model::{DayHistory, HistoryEntry, TaskView};
@@ -305,7 +305,7 @@ pub fn task_choices(tasks: &[TaskView], current: &HistoryEntry) -> Vec<TaskChoic
     choices
 }
 
-/// A whole, non-negative number of minutes as main's `Number` reads it ("5", "5.0", "5e0").
+/// A whole, non-negative number of minutes ("5", "5.0", "5e0").
 pub fn whole_minutes(value: &str) -> Option<i64> {
     let raw = value.trim();
     let n = raw.parse::<f64>().ok()?;

@@ -40,7 +40,7 @@ impl ShellConfig {
 }
 
 /// The app data folder: `WORK_TIME_DATA_DIR` when set, else the platform's per-user app data
-/// folder named by the app id (where the Tauri app keeps it).
+/// folder named by the app id.
 pub fn data_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os("WORK_TIME_DATA_DIR") {
         return PathBuf::from(dir);

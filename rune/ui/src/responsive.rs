@@ -1,9 +1,9 @@
-//! Window-size classes taken from the stylesheet's media queries, so a screen asks one question
+//! Window-size classes from the Scene & Ledger breakpoints, so a screen asks one question
 //! ("how much room is there?") instead of repeating pixel widths.
 
-/// How wide the window is, from widest to narrowest. Each step matches a `max-width` query in
-/// `src/styles.css`: 1100 hides the mini label, 1000 drops the brand and live clock from the bar,
-/// 720 stacks the bar into two rows with full-width segments, and 360 drops the account dot.
+/// How wide the window is, from widest to narrowest. Each step matches a layout breakpoint: 1100
+/// hides the mini label, 1000 drops the brand and live clock from the bar, 720 stacks the bar
+/// into two rows with full-width segments, and 360 drops the account dot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Breakpoint {
     Tiny,

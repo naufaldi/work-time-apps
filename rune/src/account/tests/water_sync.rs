@@ -1,6 +1,5 @@
-//! The sync adapter's side of water amounts (NAU-363), deferred from the core port (NAU-422):
-//! drinks pulled from another computer, through `sync::store::apply_page`. Ported from main's
-//! `src-tauri/tests/water_amounts.rs`.
+//! The sync adapter's side of water amounts (NAU-363): drinks pulled from another computer,
+//! through `sync::store::apply_page`.
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 

@@ -82,7 +82,7 @@ fn a_huge_estimate_shows_twelve_pips_and_is_announced_once_by_the_chip() {
     let pips = rect(&rt, "pips");
     assert!(
         (pips[2] - (12.0 * 9.0 + 11.0 * 3.0)).abs() < 0.5,
-        "30 planned draws 12 dots, as the current app caps them ({}pt)",
+        "30 planned draws 12 dots, capped at 12 ({}pt)",
         pips[2]
     );
     let a11y = rt.accessibility_json().to_string();

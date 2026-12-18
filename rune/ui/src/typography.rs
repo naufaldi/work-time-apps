@@ -1,7 +1,7 @@
 //! The three Scene & Ledger typefaces and the type scale.
 //!
 //! Bricolage Grotesque sets headlines and row titles, Fredoka sets every clock and call to action,
-//! and Figtree sets UI text. All three are the Latin subsets of the variable fonts the current app
+//! and Figtree sets UI text. All three are the Latin subsets of the variable fonts Work Time
 //! ships, under the SIL Open Font License 1.1. Fredoka has no tabular figures, so set clocks with
 //! [`crate::display::clock`], which gives each digit a fixed cell.
 

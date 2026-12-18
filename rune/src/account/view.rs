@@ -1,6 +1,6 @@
-//! The Account chip and its panel (main's `src/views/Account.tsx`): sign in or register in the
-//! browser, the sync line, moving signed-out work in, sign-out, deleting this computer's copy,
-//! deleting the account, and exporting.
+//! The Account chip and its panel: sign in or register in the browser, the sync line, moving
+//! signed-out work in, sign-out, deleting this computer's copy, deleting the account, and
+//! exporting.
 //!
 //! The panel keeps only what the person is in the middle of (which confirmation is open, the
 //! typed "delete", a busy export) in [`AccountUi`]. Every change goes to the accounts service
@@ -199,7 +199,7 @@ fn note(ui: &Ui, key: &str, words: String) -> El {
         .w_full()
 }
 
-/// `.panel-warn` (red, an alert) or `.panel-msg` (marker tint, a status).
+/// A panel message: red for an alert, marker tint for a status.
 fn callout(ui: &Ui, key: &str, words: String, warn: bool, announce: bool, weight: f32) -> El {
     let style = TextStyle::new(13.5, weight)
         .family(Family::Named(ty::UI_FAMILY))
@@ -238,7 +238,7 @@ fn callout(ui: &Ui, key: &str, words: String, warn: bool, announce: bool, weight
     box_
 }
 
-/// `.panel-link`: an underlined red text button.
+/// An underlined red text button.
 fn link<S: 'static>(
     ui: &Ui,
     key: &str,
@@ -368,7 +368,7 @@ fn panel<S: Host>(s: &S, ui: &Ui, v: &AccountView, title: &str) -> El {
         AuthStatus::Pending => pending::<S>(ui, v),
         _ => signed_out::<S>(ui, v, a, blocker),
     });
-    // `.panel`: as tall as the window allows, scrolling inside past that.
+    // As tall as the window allows, scrolling inside past that.
     wt_ui::overlay::panel(ui)
         .px(0.0)
         .max_h((ui.height - 72.0).max(160.0))

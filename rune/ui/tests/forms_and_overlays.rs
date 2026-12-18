@@ -1,6 +1,6 @@
 //! The quick-add, the effort select, the view switch, the confirm dialog and toasts, driven the
 //! way a person drives them. Expectations come from design/design.md (list-to-focus flow, the
-//! keyboard and focus standard, "Added to Today · timer untouched") and the current app.
+//! keyboard and focus standard, "Added to Today · timer untouched").
 
 mod support;
 
@@ -241,10 +241,7 @@ fn the_view_switch_fills_a_narrow_window_with_touch_sized_segments() {
         shows_clock(&wide),
         "a wide bar shows the live clock beside Scene"
     );
-    assert!(
-        !shows_clock(&narrow),
-        "a narrow bar drops it, as the stylesheet does under 1000pt"
-    );
+    assert!(!shows_clock(&narrow), "a narrow bar drops it under 1000pt");
 }
 
 #[test]

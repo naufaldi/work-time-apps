@@ -1,7 +1,7 @@
-//! Upgrading copies (TRD §3.3): a profile database written by the Tauri baseline at any schema
-//! version opens in this crate with every row kept, ends at the current version with the schema
-//! a fresh database has, and is ready to use. The older copies are built here from the
-//! baseline's own migrations, never from this crate's.
+//! Upgrading copies (TRD §3.3): a profile database written by an earlier Work Time release at
+//! any schema version opens in this crate with every row kept, ends at the current version with
+//! the schema a fresh database has, and is ready to use. The older copies are built here from
+//! the shipped baseline migrations, never from this crate's.
 mod baseline_migrations;
 
 use std::path::{Path, PathBuf};
@@ -43,7 +43,7 @@ fn has_column(conn: &Connection, table: &str, column: &str) -> bool {
     names.iter().any(|n| n == column)
 }
 
-/// Applies the baseline's first `version` migrations the way its `migrate` did (including the
+/// Applies the shipped baseline's first `version` migrations as earlier releases did (including the
 /// columns it adds before migrations 7 and 8), then writes the rows an app of that version
 /// would have left: a done to-do with a completed focus and extra focus, an open to-do with a
 /// partial focus, a running focus, an ended break, a drink, an open break card and one queued
@@ -308,7 +308,7 @@ fn a_copy_from_every_earlier_version_upgrades_with_every_row_kept() {
         );
 
         // Opening and upgrading queue nothing the sync adapter didn't already hold, except
-        // what the baseline's own migrations 2 and 4 queued for rows saved before them.
+        // what the shipped migrations 2 and 4 queued for rows saved before them.
         let queued = dirty(&db);
         if version >= 2 {
             let had = dirty_before(&dir, version);

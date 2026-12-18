@@ -1,5 +1,5 @@
 //! The ledger page: the phase headline, quick add, Start fresh, the to-do rows and the Archive
-//! link. Matches main's `.today .ledger` (860pt column on ruled paper).
+//! link. An 860pt ledger column on ruled paper.
 
 use rune::{El, Family, Key, KeyEvent, TextStyle, Tx, col, el, icon, row, text};
 use rune_headless::{self as hl, Acts};
@@ -64,7 +64,7 @@ fn phase(s: &Snapshot, now: i64) -> Phase<'_> {
     }
 }
 
-/// The control focus lands on when the one it was on goes away (main's `data-phase-target`).
+/// The control focus lands on when the one it was on goes away.
 pub(super) fn phase_target(s: &Snapshot, now: i64) -> &'static str {
     let p = phase(s, now);
     if p.complete {
@@ -900,7 +900,7 @@ impl Rows<'_> {
     }
 
     /// The to-do's title: opens the edit dialog. All titles share one Tab stop; Up, Down, Home
-    /// and End move between them (main's `LedgerNav`).
+    /// and End move between them.
     fn title<S: Host>(&self, t: &TaskView, is_done: bool) -> El {
         let ui = self.ui;
         let c = &ui.c;
@@ -1014,7 +1014,7 @@ fn est_chip(ui: &Ui, done: u32, planned: u32) -> El {
         )
 }
 
-/// The quick add's optional estimate, 1 to 4 Pomodoros (P3, main's `EffortSelect`): the trigger
+/// The quick add's optional estimate, 1 to 4 Pomodoros (P3): the trigger
 /// reads "est 2 🍅", the options "2 Pomodoros".
 fn estimate_select<S: Host>(
     ui: &Ui,

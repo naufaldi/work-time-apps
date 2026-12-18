@@ -2,9 +2,8 @@
 //!
 //! The canonical design is `design/design.md`: the editorial Today Ledger on ruled paper for
 //! to-dos and the illustrated Focus Scene for the Pomodoro, sharing one live timer. Tokens and
-//! measurements come from that sketch and from the current app's stylesheet so the native app
-//! looks the same. Behaviour (roles, focus, keys, dismissal) comes from `rune_headless`; this
-//! crate supplies only the look, as UI SDK did for the React app.
+//! measurements implement that sketch. Behaviour (roles, focus, keys, dismissal) comes from
+//! `rune_headless`; this crate supplies only the look.
 //!
 //! Every view starts with [`Ui::install`]; components take the [`Ui`] it returns and are generic
 //! over the app's state type.

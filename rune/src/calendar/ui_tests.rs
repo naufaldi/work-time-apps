@@ -1,8 +1,8 @@
 //! What a person sees and does with Calendar in the native window, driven headless: Today's
 //! Up next strip, its Google Calendar panel and Scene's meeting line, over the real
 //! [`Calendar`] against the local Google stand-in (never Google itself). Expected words come
-//! from main's `src/views/Calendar.tsx`, `src/lib/calendar.ts` and the Calendar spec rules
-//! (P16 read-only, P19 what counts, P20 belongs to the account, US-133 Scene hint).
+//! from the Calendar spec rules (P16 read-only, P19 what counts, P20 belongs to the account,
+//! US-133 Scene hint).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -134,8 +134,7 @@ fn click(rt: &mut Runtime<App>, role: &str, name: &str) {
     settle(rt);
 }
 
-/// Presses the control keyed `key`: the panel's Connect shares its name with the trigger, as
-/// in main.
+/// Presses the control keyed `key`: the panel's Connect shares its name with the trigger.
 fn press(rt: &mut Runtime<App>, key: &str) {
     rt.click(key);
     settle(rt);

@@ -10,7 +10,7 @@ use crate::ui::Ui;
 pub const MAX_PIPS: u32 = 12;
 
 /// Effort as pips (`.pips`): `done` filled tomato dots, the rest of `planned` empty, at most
-/// [`MAX_PIPS`]. Decorative, as in the current app: always pair them with [`effort_chip`], which
+/// [`MAX_PIPS`]. Decorative: always pair them with [`effort_chip`], which
 /// says "2 of 4 pomodoros done" to assistive technology.
 pub fn pips(ui: &Ui, done: u32, planned: u32) -> El {
     let total = planned.max(done).min(MAX_PIPS);

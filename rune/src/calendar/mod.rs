@@ -1,5 +1,4 @@
-//! Calendar: read-only upcoming meetings from Google Calendar (TRD \u{a7}6.5, D17, P16, P19,
-//! P20), ported from main's `src-tauri/src/calendar` and `src/views/Calendar.tsx` (b0015af).
+//! Calendar: read-only upcoming meetings from Google Calendar (TRD \u{a7}6.5, D17, P16, P19, P20).
 //!
 //! A separate, optional Google grant per app profile with one read-only scope. Tokens stay in
 //! Rust and the OS credential store; the window only ever holds a [`CalendarView`]. Nothing

@@ -4,8 +4,6 @@
 //! person is in the middle of (a draft, the estimate, an open dialog, a toast) in
 //! [`TodayState`], and asks for every change with a [`TodayCommand`] through [`Host::run`].
 //! Nothing here starts, pauses or resets the timer except the controls that say so.
-//!
-//! Ported from main's `src/views/Today.tsx` and `src/views/TaskEdit.tsx` (b0015af).
 
 mod archive;
 mod copy;
@@ -119,13 +117,13 @@ pub trait Host: 'static {
     fn run(&mut self, command: TodayCommand) -> Result<(), CommandError>;
     /// Show the Scene surface (after Play, or the row's Scene button).
     fn open_scene(&mut self);
-    /// What the Calendar shows beside the tools row (main's Up next), if anything.
+    /// What the Calendar shows beside the tools row (Up next), if anything.
     fn up_next(&self, _ui: &Ui, _layer: &mut Vec<El>) -> Option<Beside> {
         None
     }
 }
 
-/// Something another module draws by the tools row (main's `upNext` slot).
+/// Something another module draws by the tools row.
 pub enum Beside {
     /// A bare control at the end of the tools row.
     Trigger(El),

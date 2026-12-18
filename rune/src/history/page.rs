@@ -1,5 +1,5 @@
 //! The History page: heading, week controls, the Mon–Sun strip and the picked day's panel.
-//! Matches main's `.history .ledger.hist` (980pt column on ruled paper).
+//! A 980pt ledger column on ruled paper.
 
 use rune::{Beat, Easing, El, Family, ScrollSpec, Sequence, TextStyle, Transition, Tx};
 use rune::{col, el, row, text};
@@ -218,7 +218,7 @@ fn week_nav<S: Host>(s: &S, ui: &Ui, day: &str, narrow: bool) -> El {
         ))
 }
 
-/// The Mon–Sun strip (main's `DayStrip`): one Tab stop, arrows, Home and End pick a day.
+/// The Mon–Sun strip: one Tab stop, arrows, Home and End pick a day.
 fn strip<S: Host>(s: &S, ui: &Ui, day: &str, narrow: bool) -> El {
     let today = local_day(s.now_ms());
     let week_start = week_start_of(day);
@@ -409,7 +409,7 @@ fn sentence_line(ui: &Ui, d: &DayHistory, is_today: bool) -> El {
         .child(line.a11y_hidden())
 }
 
-/// The day's combined work and hydration counts (main's `HistorySummary`).
+/// The day's combined work and hydration counts.
 fn summary(ui: &Ui, d: &DayHistory) -> El {
     let stacked = ui.width <= 560.0;
     let items = [
@@ -764,7 +764,7 @@ fn edit_button<S: Host>(ui: &Ui, x: &HistoryEntry, title: &str) -> El {
 // ---------------------------------------------------------------- loading art
 
 /// Ledger rows inking in while a slow day loads. The slot keeps its height at once; the art and
-/// its announcement wait until the load is slow (main's `Loading` and `LoadingArt`).
+/// its announcement wait until the load is slow.
 fn loading(ui: &Ui, slow: bool) -> El {
     let mut slot = col()
         .key(LOADING)
@@ -780,7 +780,7 @@ fn loading(ui: &Ui, slow: bool) -> El {
 
 const LOOP_S: f64 = 1.6;
 
-/// One ink stroke writing in from the left, holding, then fading (main's `hl-write`).
+/// One ink stroke writing in from the left, holding, then fading.
 const fn write(width: f32) -> [Beat; 4] {
     [
         Beat::new(0.0).translate(-width, 0.0),

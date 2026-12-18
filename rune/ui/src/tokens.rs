@@ -1,6 +1,5 @@
-//! Scene & Ledger tokens, copied from the `:root` of `design/scene-ledger.html` and the
-//! production stylesheet (`src/styles.css` at main b0015af). Hex values are kept as written there
-//! so a reviewer can diff them against the source; [`rgb`] turns one into a Rune colour.
+//! Scene & Ledger tokens from the `:root` of `design/scene-ledger.html`. Hex values are kept as
+//! written there; [`rgb`] turns one into a Rune colour.
 
 use rune::{Color, Shadow, Spring};
 
@@ -190,7 +189,7 @@ pub mod radius {
     pub const ROUND: f32 = 999.0;
 }
 
-/// Spacing steps in points, from the gaps and paddings the stylesheet uses.
+/// Spacing steps in points, from the gaps and paddings the design uses.
 pub mod space {
     pub const XS: f32 = 4.0;
     pub const SM: f32 = 8.0;
@@ -202,7 +201,7 @@ pub mod space {
 
 /// Hit target sizes in points.
 pub mod target {
-    /// The smallest target the stylesheet allows on a coarse pointer.
+    /// The smallest target the design allows on a coarse pointer.
     pub const TOUCH: f32 = 44.0;
 }
 
@@ -212,7 +211,7 @@ pub mod focus {
     pub const OFFSET: f32 = 2.0;
 }
 
-/// Shadows, each one layer of a `box-shadow` in the stylesheet.
+/// Shadows, each one layer of the design's `box-shadow`.
 pub mod shadow {
     use super::{Color, Shadow, rgba};
 
@@ -258,9 +257,9 @@ pub mod shadow {
     }
 }
 
-/// Motion, mapped from the stylesheet's ease-out curves (`--ease: cubic-bezier(.23,1,.32,1)`)
-/// to critically damped springs of about the same settle time. Rune swaps spatial travel for a
-/// short fade when the system asks to reduce motion.
+/// Motion, mapped from the design's ease-out curves to critically damped springs of about the
+/// same settle time. Rune swaps spatial travel for a short fade when the system asks to reduce
+/// motion.
 pub mod motion {
     use super::Spring;
 

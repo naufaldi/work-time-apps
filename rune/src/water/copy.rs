@@ -1,4 +1,4 @@
-//! Words and numbers Water shows, ported from main's `src/lib/water.ts` (b0015af).
+//! Words and numbers Water shows.
 
 use chrono::{Local, LocalResult, TimeZone, Timelike};
 use work_time_core::water::WaterView;

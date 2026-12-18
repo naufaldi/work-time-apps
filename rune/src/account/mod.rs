@@ -9,9 +9,6 @@
 //! - [`service`]: [`Accounts`], which runs every flow off the window's thread and reaches the
 //!   engine only through [`EngineGate`].
 //! - [`view`]: the Account chip and panel, generic over the root state through [`Host`].
-//!
-//! Ported from main's `src-tauri/src/{auth,session}.rs`, `src-tauri/src/sync/` and
-//! `src/views/Account.tsx` (b0015af).
 
 pub mod auth;
 pub mod copy;

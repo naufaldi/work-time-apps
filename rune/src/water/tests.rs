@@ -1,7 +1,6 @@
 //! What a person sees and does on Water, driven headless on the real engine (SQLite on a temp
 //! profile, a test-driven clock) through the same request and reply path the engine's owner
-//! uses. Expected words and numbers come from main's `Water.tsx`, `WaterLog.tsx`,
-//! `WaterSummary.tsx`, `water.ts` and their bun tests, and from US-118 / P8 / D10; never from
+//! uses. Expected words and numbers come from US-118 / P8 / D10 and the screen copy; never from
 //! this module's own helpers. Persistence is read back from a reopened engine.
 
 use std::path::PathBuf;
@@ -265,7 +264,7 @@ fn fresh(name: &str, now: i64) -> App {
     App::open(temp_db(name), now)
 }
 
-/// Marks a drink as logged before amounts existed (main's count-only profiles).
+/// Marks a drink as logged before amounts existed (count-only profiles).
 fn forget_amount(db: &PathBuf, drink_id: &str) {
     let c = rusqlite::Connection::open(db).unwrap();
     c.execute(

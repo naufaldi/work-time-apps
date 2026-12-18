@@ -30,7 +30,7 @@ pub struct RuneOs;
 
 /// Gives this process Work Time's notification identity. Call it in `main` right after
 /// `wt_shell::identity::claim()`, before any window. Windows registers the AppUserModelID
-/// (`dev.naufaldi.worktime`, the Tauri identifier) with its name under HKCU so toasts post as
+/// (`dev.naufaldi.worktime`, the app identifier) with its name under HKCU so toasts post as
 /// Work Time; Linux names the sender and its desktop entry; macOS reads both from the bundle.
 /// Headless runs register nothing.
 pub fn register_identity() -> Result<(), String> {

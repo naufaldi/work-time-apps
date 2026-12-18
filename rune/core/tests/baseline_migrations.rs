@@ -1,8 +1,7 @@
-//! The eight migrations exactly as the Tauri baseline (`src-tauri/src/db.rs` and
-//! `src-tauri/src/sync/store.rs` at b0015af) shipped them, in order. They are an independent
-//! copy on purpose: a test builds a database the way the baseline did at each schema version,
-//! then lets this crate upgrade it. If a migration here ever drifts from the baseline, the
-//! schema of the upgraded copy stops matching a fresh one.
+//! The eight schema migrations as earlier Work Time releases shipped them, in order. They are
+//! an independent copy on purpose: a test builds a database at each schema version, then lets
+//! this crate upgrade it. If a migration here ever drifts from the shipped schema, the schema
+//! of the upgraded copy stops matching a fresh one.
 
 /// Baseline migration 1 (schema version 1).
 pub const BASELINE_1: &str = r#"

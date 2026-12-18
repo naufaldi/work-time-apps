@@ -1,4 +1,4 @@
-//! Rename or delete one to-do (main's `TaskEditSheet`). Never touches the timer (US-128).
+//! Rename or delete one to-do. Never touches the timer (US-128).
 
 use rune::{
     El, Family, LiveRegion, Shadow, TextEdit, TextStyle, Transition, Tx, col, el, row, text,

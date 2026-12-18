@@ -1,8 +1,7 @@
 //! What reaches the operating system, through the shell's real timer funnel and a real engine
 //! on a throwaway profile, with a recorder standing in for the OS. Expected words and outcomes
-//! come from main (b0015af): `src-tauri/src/notify.rs` copy, `src/lib/notify.ts` panel states,
-//! product rules D8 (on by default, per computer), "each alert once, quiet follow-up once", and
-//! "turning notifications back on never replays an old alert" (SESS-51 checks).
+//! come from product rules D8 (on by default, per computer), "each alert once, quiet follow-up
+//! once", and "turning notifications back on never replays an old alert" (SESS-51 checks).
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};

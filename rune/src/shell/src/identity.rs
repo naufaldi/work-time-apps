@@ -1,6 +1,7 @@
 //! Who the app is to the operating system, and the one-running-copy rule.
 
-/// Reverse-DNS id, the same as the Tauri app's `identifier`, so the OS sees one app.
+/// Reverse-DNS app id the OS uses; it stays `dev.naufaldi.worktime` so existing data folders and
+/// credentials keep working.
 pub const APP_ID: &str = "dev.naufaldi.worktime";
 pub const TITLE: &str = "Work Time";
 

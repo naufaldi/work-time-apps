@@ -1,7 +1,7 @@
 //! The accounts service end to end on isolated computers: Clerk's browser sign-in (fake
 //! Clerk), the account's own profile, moving signed-out work in, sync with the real
 //! `sync-service/`, sign-out, deleting this computer's copy, deleting the account, and export.
-//! Expected words are main's (`session.rs`, `sync/app.rs`, `Account.tsx`, b0015af).
+//! Expected words come from the screen copy and product rules.
 
 use std::sync::atomic::Ordering;
 

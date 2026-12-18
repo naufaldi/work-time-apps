@@ -2,8 +2,6 @@
 //! thread. It owns the [`Session`] and the sync state, reaches the timer engine only through
 //! [`EngineGate`] (the desktop shell's timer service), and tells the window what changed
 //! through the `publish` callback.
-//!
-//! Ported from main's `session.rs` command functions and `sync/app.rs` (b0015af) without Tauri.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

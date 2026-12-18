@@ -3,7 +3,7 @@
 //! The root owns one [`AppState`]. Screens read it in their view and change it only by
 //! sending an [`Event`] through [`dispatch`] (or their own `Host` methods, which the root
 //! implements here), so navigation and timer commands keep a single owner. Surface names and
-//! shortcuts match the Tauri app's `App.tsx` on main.
+//! shortcuts follow the root key map.
 //!
 //! The timer has one owner, the shell's `TimerService`. The window keeps one copy of its
 //! snapshot, in [`wt_shell::Shell`]; every publication reaches it through
@@ -72,8 +72,8 @@ pub struct Services {
     pub accounts: Option<Accounts>,
 }
 
-/// The extra-focus sheet, opened once per Outside-cycle gap right after Start break (main's
-/// `ExtraFocusSheet`). The break is already running.
+/// The extra-focus sheet, opened once per Outside-cycle gap right after Start break. The break
+/// is already running.
 #[derive(Default)]
 pub struct ExtraSheet {
     pub open_for: Option<GapEdit>,
@@ -602,8 +602,8 @@ fn receive_history(state: &mut AppState, reply: HistoryReply, tx: &mut Tx) -> bo
 
 /// Maps a window-level key to an event.
 ///
-/// Mirrors main: `t` returns to Today only from Scene; `Esc` returns from Scene, History and
-/// Water; `Space` on Scene is its primary action (start, pause, resume or start the break).
+/// `t` returns to Today only from Scene; `Esc` returns from Scene, History and Water; `Space`
+/// on Scene is its primary action (start, pause, resume or start the break).
 /// Arrow keys inside the switch are handled by its roving focus group. Keys with a command
 /// modifier are left alone so platform shortcuts keep working. A focused field or button
 /// takes its own keys before the window sees them.

@@ -1,4 +1,4 @@
-//! Quit during a focus asks first (P7), with main's words. Every other phase quits right away.
+//! Quit during a focus asks first (P7). Every other phase quits right away.
 //! The prompt is part of the main window; the root draws [`prompt`] over its body.
 
 use rune::{Cx, El, Tx, col, row, text};

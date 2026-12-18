@@ -1,6 +1,6 @@
-//! The loopback browser round trip and token storage the Calendar grant needs, ported from
-//! main's `src-tauri/src/auth.rs` (b0015af). Tokens never leave Rust: they live in the OS
-//! credential store and are never shown, logged or handed to the window.
+//! The loopback browser round trip and token storage the Calendar grant needs. Tokens never
+//! leave Rust: they live in the OS credential store and are never shown, logged or handed to the
+//! window.
 
 use std::io::{Read, Write};
 use std::net::TcpStream;

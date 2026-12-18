@@ -2,9 +2,8 @@
 //! the commit that switches to the account's profile, and sign-out (TRD §6.2, §6.4). Tokens
 //! never leave this module and the token store; the window gets an [`AuthView`].
 //!
-//! Ported from main's `src-tauri/src/session.rs` (b0015af) without Tauri: where profiles live
-//! and the sign-out cleanup are `work_time_core::profile`'s, and the engine owner is reached
-//! only through the `activate` callback the caller passes.
+//! Where profiles live and the sign-out cleanup are `work_time_core::profile`'s, and the engine
+//! owner is reached only through the `activate` callback the caller passes.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;

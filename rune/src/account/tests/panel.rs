@@ -1,6 +1,6 @@
-//! The Account chip and panel as a person uses them, driven headless by role and label. Words
-//! and rules are main's `src/views/Account.tsx` and `src/lib/sync.ts` (b0015af). The last test
-//! wires the panel to the real accounts service, fake Clerk and the real sync service.
+//! The Account chip and panel as a person uses them, driven headless by role and label. The
+//! last test wires the panel to the real accounts service, fake Clerk and the real sync
+//! service.
 
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, col, el, row};
 

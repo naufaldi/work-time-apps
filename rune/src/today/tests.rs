@@ -1,5 +1,5 @@
 //! What a person sees and does on Today, driven headless on the real engine (in-memory SQLite,
-//! a fake clock). Expected words come from main's Today, TaskEdit and their bun tests.
+//! a fake clock). Expected words come from the product specs and the screen copy.
 
 use chrono::{Local, TimeZone};
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime};
@@ -213,7 +213,7 @@ fn four() -> App {
     app
 }
 
-// ---------------------------------------------------------------- words (main's bun tests)
+// ---------------------------------------------------------------- words
 
 fn task(pomodoros: i64, focus_ms: i64, partial_ms: i64) -> TaskView {
     TaskView {
