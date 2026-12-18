@@ -6,7 +6,7 @@ on:
       - ".github/workflows/rune-package.yml"
       - "packaging/rune/**"
       - "rune/**"
-      - "src-tauri/icons/**"
+      - "LICENSE"
   workflow_dispatch:
 
 permissions:
@@ -59,7 +59,7 @@ jobs:
           $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
           $out = Join-Path $env:GITHUB_WORKSPACE "rune-bundle-out"
           New-Item -ItemType Directory -Force -Path $out | Out-Null
-          rune bundle --manifest-path rune/Cargo.toml --package work-time-rune --bin work-time --bin-path rune/target/release/work-time.exe --name "Work Time" --id dev.naufaldi.worktime --version 0.1.0 --icon src-tauri/icons/icon.ico --format win-dir --format win-zip --out-dir $out --resource "LICENSE:LICENSES/Work-Time-Apache-2.0.txt" --resource "rune/ui/assets/fonts/OFL.txt:LICENSES/Fonts-OFL-1.1.txt" --resource "packaging/rune/Rune-LICENSE.txt:LICENSES/Rune-MIT.txt" --resource "packaging/rune/Rune-THIRD_PARTY_NOTICES.md:LICENSES/Rune-THIRD_PARTY_NOTICES.md" --resource "packaging/rune/Rust-dependencies.txt:LICENSES/Rust-dependencies.txt"
+          rune bundle --manifest-path rune/Cargo.toml --package work-time-rune --bin work-time --bin-path rune/target/release/work-time.exe --name "Work Time" --id dev.naufaldi.worktime --version 0.1.0 --icon packaging/rune/icons/icon.ico --format win-dir --format win-zip --out-dir $out --resource "LICENSE:LICENSES/Work-Time-Apache-2.0.txt" --resource "rune/ui/assets/fonts/OFL.txt:LICENSES/Fonts-OFL-1.1.txt" --resource "packaging/rune/Rune-LICENSE.txt:LICENSES/Rune-MIT.txt" --resource "packaging/rune/Rune-THIRD_PARTY_NOTICES.md:LICENSES/Rune-THIRD_PARTY_NOTICES.md" --resource "packaging/rune/Rust-dependencies.txt:LICENSES/Rust-dependencies.txt"
 
       - name: Verify package
         shell: pwsh
@@ -151,7 +151,7 @@ jobs:
         run: |
           export PATH="$HOME/.cargo/bin:$PATH"
           mkdir -p rune-bundle-out
-          rune bundle --manifest-path rune/Cargo.toml --package work-time-rune --bin work-time --bin-path rune/target/release/work-time --name "Work Time" --id dev.naufaldi.worktime --version 0.1.0 --icon src-tauri/icons/icon.icns --min-macos 13.0 --sign-identity - --format app-zip --out-dir rune-bundle-out --resource "LICENSE:LICENSES/Work-Time-Apache-2.0.txt" --resource "rune/ui/assets/fonts/OFL.txt:LICENSES/Fonts-OFL-1.1.txt" --resource "packaging/rune/Rune-LICENSE.txt:LICENSES/Rune-MIT.txt" --resource "packaging/rune/Rune-THIRD_PARTY_NOTICES.md:LICENSES/Rune-THIRD_PARTY_NOTICES.md" --resource "packaging/rune/Rust-dependencies.txt:LICENSES/Rust-dependencies.txt"
+          rune bundle --manifest-path rune/Cargo.toml --package work-time-rune --bin work-time --bin-path rune/target/release/work-time --name "Work Time" --id dev.naufaldi.worktime --version 0.1.0 --icon packaging/rune/icons/icon.icns --min-macos 13.0 --sign-identity - --format app-zip --out-dir rune-bundle-out --resource "LICENSE:LICENSES/Work-Time-Apache-2.0.txt" --resource "rune/ui/assets/fonts/OFL.txt:LICENSES/Fonts-OFL-1.1.txt" --resource "packaging/rune/Rune-LICENSE.txt:LICENSES/Rune-MIT.txt" --resource "packaging/rune/Rune-THIRD_PARTY_NOTICES.md:LICENSES/Rune-THIRD_PARTY_NOTICES.md" --resource "packaging/rune/Rust-dependencies.txt:LICENSES/Rust-dependencies.txt"
 
       - name: Verify app zip and signature
         run: |
