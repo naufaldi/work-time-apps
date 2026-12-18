@@ -1,0 +1,177 @@
+name: Rune test packages
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/rune-package.yml"
+      - "packaging/rune/**"
+      - "rune/**"
+      - "src-tauri/icons/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rune-package-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-x64:
+    name: Windows x64 portable
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out source
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Install pinned Rust toolchain
+        working-directory: rune
+        shell: bash
+        run: rustup show active-toolchain
+
+      - name: Build work-time release
+        working-directory: rune
+        shell: bash
+        run: cargo build --locked --release -p work-time-rune --bin work-time
+
+      - name: Build pinned rune CLI
+        shell: bash
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/rune-cli-target
+        run: |
+          cargo install --git https://github.com/anomalyco/rune --rev ee8292efbc2fae95cba793cdda7db67c8221f25f --locked --debug rune-cli
+          rm -rf "$CARGO_TARGET_DIR"
+
+      - name: Package portable zip
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
+          $out = Join-Path $env:GITHUB_WORKSPACE "rune-bundle-out"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          rune bundle --manifest-path rune/Cargo.toml --package work-time-rune --bin work-time --bin-path rune/target/release/work-time.exe --name "Work Time" --id dev.naufaldi.worktime --version 0.1.0 --icon src-tauri/icons/icon.ico --format win-dir --format win-zip --out-dir $out --resource "LICENSE:LICENSES/Work-Time-Apache-2.0.txt" --resource "rune/ui/assets/fonts/OFL.txt:LICENSES/Fonts-OFL-1.1.txt" --resource "packaging/rune/Rune-LICENSE.txt:LICENSES/Rune-MIT.txt" --resource "packaging/rune/Rune-THIRD_PARTY_NOTICES.md:LICENSES/Rune-THIRD_PARTY_NOTICES.md" --resource "packaging/rune/Rust-dependencies.txt:LICENSES/Rust-dependencies.txt"
+
+      - name: Verify package
+        shell: pwsh
+        run: |
+          $exe = "rune-bundle-out/work-time-windows-x86_64/work-time.exe"
+          if (-not (Test-Path $exe)) { throw "portable exe missing" }
+          $lic = & $exe --licenses
+          if ($lic -notmatch "SIL OPEN FONT LICENSE") { throw "work-time --licenses did not print the OFL text" }
+          Set-Content -Path rune-bundle-out/licenses-output.txt -Value $lic
+          $sig = Get-AuthenticodeSignature $exe
+          Set-Content -Path rune-bundle-out/signing-status.txt -Value "authenticode=$($sig.Status)"
+          "not run" | Set-Content -Path rune-bundle-out/launch-smoke.txt
+          Get-FileHash -Algorithm SHA256 rune-bundle-out/work-time-windows-x86_64.zip, rune-bundle-out/work-time.bundle.json, $exe |
+            ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } |
+            Set-Content -Path rune-bundle-out/SHA256SUMS.txt
+          Get-Content rune-bundle-out/SHA256SUMS.txt
+
+      - name: Native launch smoke (best effort on hosted runner)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path "rune-bundle-out/work-time-windows-x86_64/work-time.exe").Path
+          $data = Join-Path $env:RUNNER_TEMP "work-time-smoke"
+          Remove-Item -Recurse -Force $data -ErrorAction SilentlyContinue
+          $env:WORK_TIME_DATA_DIR = $data
+          $p = Start-Process -FilePath $exe -PassThru
+          Start-Sleep -Seconds 10
+          $alive = -not $p.HasExited
+          $db = Test-Path (Join-Path $data "profiles\local\work-time.db")
+          if ($alive) { Stop-Process -Id $p.Id -Force }
+          $line = "alive=$alive profile_db=$db data_dir=$data"
+          $line | Set-Content -Path rune-bundle-out/launch-smoke.txt
+          Write-Output $line
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "- Windows launch smoke: $line"
+
+      - name: Upload Windows package
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: rune-windows-x64
+          path: |
+            rune-bundle-out/work-time-windows-x86_64.zip
+            rune-bundle-out/work-time-windows-x86_64/work-time.exe
+            rune-bundle-out/work-time.bundle.json
+            rune-bundle-out/SHA256SUMS.txt
+            rune-bundle-out/licenses-output.txt
+            rune-bundle-out/signing-status.txt
+            rune-bundle-out/launch-smoke.txt
+          if-no-files-found: error
+
+  macos-arm64:
+    name: macOS Apple Silicon app
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      CARGO_BUILD_JOBS: "2"
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - name: Check out source
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Install pinned Rust toolchain
+        working-directory: rune
+        run: |
+          uname -m
+          rustup show active-toolchain
+
+      - name: Build work-time release
+        working-directory: rune
+        run: cargo build --locked --release -p work-time-rune --bin work-time
+
+      - name: Build pinned rune CLI
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/rune-cli-target
+        run: |
+          cargo install --git https://github.com/anomalyco/rune --rev ee8292efbc2fae95cba793cdda7db67c8221f25f --locked --debug rune-cli
+          rm -rf "$CARGO_TARGET_DIR"
+
+      - name: Package ad hoc signed app zip
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          mkdir -p rune-bundle-out
+          rune bundle --manifest-path rune/Cargo.toml --package work-time-rune --bin work-time --bin-path rune/target/release/work-time --name "Work Time" --id dev.naufaldi.worktime --version 0.1.0 --icon src-tauri/icons/icon.icns --min-macos 13.0 --sign-identity - --format app-zip --out-dir rune-bundle-out --resource "LICENSE:LICENSES/Work-Time-Apache-2.0.txt" --resource "rune/ui/assets/fonts/OFL.txt:LICENSES/Fonts-OFL-1.1.txt" --resource "packaging/rune/Rune-LICENSE.txt:LICENSES/Rune-MIT.txt" --resource "packaging/rune/Rune-THIRD_PARTY_NOTICES.md:LICENSES/Rune-THIRD_PARTY_NOTICES.md" --resource "packaging/rune/Rust-dependencies.txt:LICENSES/Rust-dependencies.txt"
+
+      - name: Verify app zip and signature
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/wt-app"
+          rm -rf "$work"
+          mkdir -p "$work"
+          ditto -x -k rune-bundle-out/work-time-macos-aarch64.app.zip "$work"
+          app="$(find "$work" -maxdepth 2 -name '*.app' -type d | head -n 1)"
+          test -n "$app"
+          lipo -archs "$app/Contents/MacOS/work-time" | tee rune-bundle-out/app-archs.txt
+          grep -qx "arm64" rune-bundle-out/app-archs.txt
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$app/Contents/Info.plist" | tee rune-bundle-out/bundle-id.txt
+          grep -qx "dev.naufaldi.worktime" rune-bundle-out/bundle-id.txt
+          codesign --verify --deep --strict --verbose=2 "$app" 2>&1 | tee rune-bundle-out/codesign-verify.txt
+          codesign -dvv "$app" 2>&1 | tee rune-bundle-out/codesign-details.txt
+          grep -q "Signature=adhoc" rune-bundle-out/codesign-details.txt
+          "$app/Contents/MacOS/work-time" --licenses | tee rune-bundle-out/licenses-output.txt
+          grep -q "SIL OPEN FONT LICENSE" rune-bundle-out/licenses-output.txt
+          shasum -a 256 rune-bundle-out/work-time-macos-aarch64.app.zip rune-bundle-out/work-time.bundle.json |
+            sed "s#  rune-bundle-out/#  #" > rune-bundle-out/SHA256SUMS.txt
+          cat rune-bundle-out/SHA256SUMS.txt
+
+      - name: Upload macOS package
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: rune-macos-arm64
+          path: |
+            rune-bundle-out/work-time-macos-aarch64.app.zip
+            rune-bundle-out/work-time.bundle.json
+            rune-bundle-out/SHA256SUMS.txt
+            rune-bundle-out/app-archs.txt
+            rune-bundle-out/bundle-id.txt
+            rune-bundle-out/codesign-verify.txt
+            rune-bundle-out/codesign-details.txt
+            rune-bundle-out/licenses-output.txt
+          if-no-files-found: error
