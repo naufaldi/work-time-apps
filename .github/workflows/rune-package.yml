@@ -36,7 +36,14 @@ jobs:
       - name: Build work-time release
         working-directory: rune
         shell: bash
+        env:
+          RUSTFLAGS: "-C target-feature=+crt-static"
         run: cargo build --locked --release -p work-time-rune --bin work-time
+
+      - name: Run core engine tests on this host
+        working-directory: rune
+        shell: bash
+        run: cargo test --locked -p work-time-core
 
       - name: Build pinned rune CLI
         shell: bash
@@ -125,7 +132,13 @@ jobs:
 
       - name: Build work-time release
         working-directory: rune
-        run: cargo build --locked --release -p work-time-rune --bin work-time
+        run: |
+          uname -m
+          cargo build --locked --release -p work-time-rune --bin work-time
+
+      - name: Run core engine tests on this host
+        working-directory: rune
+        run: cargo test --locked -p work-time-core
 
       - name: Build pinned rune CLI
         env:
