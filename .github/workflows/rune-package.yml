@@ -59,7 +59,7 @@ jobs:
           $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
           $out = Join-Path $env:GITHUB_WORKSPACE "rune-bundle-out"
           New-Item -ItemType Directory -Force -Path $out | Out-Null
-          rune bundle --manifest-path rune/Cargo.toml --package work-time-rune --bin work-time --bin-path rune/target/release/work-time.exe --name "Work Time" --id dev.naufaldi.worktime --version 0.1.0 --icon packaging/rune/icons/icon.ico --format win-dir --format win-zip --out-dir $out --resource "LICENSE:LICENSES/Work-Time-Apache-2.0.txt" --resource "rune/ui/assets/fonts/OFL.txt:LICENSES/Fonts-OFL-1.1.txt" --resource "packaging/rune/Rune-LICENSE.txt:LICENSES/Rune-MIT.txt" --resource "packaging/rune/Rune-THIRD_PARTY_NOTICES.md:LICENSES/Rune-THIRD_PARTY_NOTICES.md" --resource "packaging/rune/Rust-dependencies.txt:LICENSES/Rust-dependencies.txt"
+          rune bundle --manifest-path rune/Cargo.toml --package work-time-rune --bin work-time --bin-path rune/target/release/work-time.exe --name "Work Time" --id dev.naufaldi.worktime --version 0.1.0 --icon packaging/rune/icons/icon.ico --format win-dir --format win-zip --out-dir $out --resource "LICENSE:LICENSES/LICENSE" --resource "rune/ui/assets/fonts/OFL.txt:LICENSES/FONT-LICENSES.txt" --resource "packaging/rune/Rune-LICENSE.txt:LICENSES/RUNE-LICENSE.txt" --resource "packaging/rune/Rune-THIRD_PARTY_NOTICES.md:LICENSES/RUNE-THIRD-PARTY-NOTICES.md" --resource "packaging/rune/notices/windows-x64/THIRD-PARTY-NOTICES.md:LICENSES/THIRD-PARTY-NOTICES.md" --resource "packaging/rune/notices/windows-x64/THIRD-PARTY-LICENSES:LICENSES/THIRD-PARTY-LICENSES"
 
       - name: Verify package
         shell: pwsh
@@ -72,6 +72,38 @@ jobs:
           Set-Content -Path rune-bundle-out/licenses-output.txt -Value $lic
           $sig = Get-AuthenticodeSignature $exe
           Set-Content -Path rune-bundle-out/signing-status.txt -Value "authenticode=$($sig.Status)"
+          $licDir = "rune-bundle-out/work-time-windows-x86_64/LICENSES"
+          $required = @(
+            "LICENSE",
+            "FONT-LICENSES.txt",
+            "RUNE-LICENSE.txt",
+            "RUNE-THIRD-PARTY-NOTICES.md",
+            "THIRD-PARTY-NOTICES.md",
+            "THIRD-PARTY-LICENSES/README.md",
+            "THIRD-PARTY-LICENSES/ring-0.17.14/LICENSE-BoringSSL",
+            "THIRD-PARTY-LICENSES/ring-0.17.14/src/polyfill/once_cell/LICENSE-MIT",
+            "THIRD-PARTY-LICENSES/ring-0.17.14/third_party/fiat/LICENSE",
+            "THIRD-PARTY-LICENSES/ureq-2.12.1/src/chunked/LICENSE-APACHE",
+            "THIRD-PARTY-LICENSES/windows-sys-0.61.2/LICENSE-MIT"
+          )
+          foreach ($rel in $required) {
+            $file = Join-Path $licDir $rel
+            if (-not (Test-Path -LiteralPath $file -PathType Leaf) -or (Get-Item -LiteralPath $file).Length -eq 0) { throw "missing notice $rel" }
+          }
+          if (-not (Select-String -LiteralPath (Join-Path $licDir "THIRD-PARTY-NOTICES.md") -SimpleMatch "x86_64-pc-windows-msvc" -Quiet)) { throw "Windows notice inventory missing target" }
+          if (Select-String -LiteralPath (Join-Path $licDir "THIRD-PARTY-NOTICES.md") -SimpleMatch "aarch64-apple-darwin" -Quiet) { throw "Windows notice inventory has macOS target" }
+          if (Get-ChildItem -LiteralPath $licDir -Recurse -File | Where-Object Length -eq 0) { throw "empty notice files" }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [System.IO.Compression.ZipFile]::OpenRead((Join-Path $PWD "rune-bundle-out/work-time-windows-x86_64.zip"))
+          try {
+            $entries = $zip.Entries | ForEach-Object { $_.FullName }
+            foreach ($rel in $required) {
+              if ($entries -notcontains "work-time-windows-x86_64/LICENSES/$rel") { throw "zip missing notice $rel" }
+            }
+          } finally {
+            $zip.Dispose()
+          }
+          "notices=ok files=$((Get-ChildItem -LiteralPath $licDir -Recurse -File).Count)" | Set-Content -Path rune-bundle-out/notices-check.txt
           "not run" | Set-Content -Path rune-bundle-out/launch-smoke.txt
           Get-FileHash -Algorithm SHA256 rune-bundle-out/work-time-windows-x86_64.zip, rune-bundle-out/work-time.bundle.json, $exe |
             ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } |
@@ -108,6 +140,8 @@ jobs:
             rune-bundle-out/licenses-output.txt
             rune-bundle-out/signing-status.txt
             rune-bundle-out/launch-smoke.txt
+            rune-bundle-out/notices-check.txt
+            rune-bundle-out/work-time-windows-x86_64/LICENSES
           if-no-files-found: error
 
   macos-arm64:
@@ -151,7 +185,7 @@ jobs:
         run: |
           export PATH="$HOME/.cargo/bin:$PATH"
           mkdir -p rune-bundle-out
-          rune bundle --manifest-path rune/Cargo.toml --package work-time-rune --bin work-time --bin-path rune/target/release/work-time --name "Work Time" --id dev.naufaldi.worktime --version 0.1.0 --icon packaging/rune/icons/icon.icns --min-macos 13.0 --sign-identity - --format app-zip --out-dir rune-bundle-out --resource "LICENSE:LICENSES/Work-Time-Apache-2.0.txt" --resource "rune/ui/assets/fonts/OFL.txt:LICENSES/Fonts-OFL-1.1.txt" --resource "packaging/rune/Rune-LICENSE.txt:LICENSES/Rune-MIT.txt" --resource "packaging/rune/Rune-THIRD_PARTY_NOTICES.md:LICENSES/Rune-THIRD_PARTY_NOTICES.md" --resource "packaging/rune/Rust-dependencies.txt:LICENSES/Rust-dependencies.txt"
+          rune bundle --manifest-path rune/Cargo.toml --package work-time-rune --bin work-time --bin-path rune/target/release/work-time --name "Work Time" --id dev.naufaldi.worktime --version 0.1.0 --icon packaging/rune/icons/icon.icns --min-macos 13.0 --sign-identity - --format app-zip --out-dir rune-bundle-out --resource "LICENSE:LICENSES/LICENSE" --resource "rune/ui/assets/fonts/OFL.txt:LICENSES/FONT-LICENSES.txt" --resource "packaging/rune/Rune-LICENSE.txt:LICENSES/RUNE-LICENSE.txt" --resource "packaging/rune/Rune-THIRD_PARTY_NOTICES.md:LICENSES/RUNE-THIRD-PARTY-NOTICES.md" --resource "packaging/rune/notices/macos-arm64/THIRD-PARTY-NOTICES.md:LICENSES/THIRD-PARTY-NOTICES.md" --resource "packaging/rune/notices/macos-arm64/THIRD-PARTY-LICENSES:LICENSES/THIRD-PARTY-LICENSES"
 
       - name: Verify app zip and signature
         run: |
@@ -165,10 +199,20 @@ jobs:
           lipo -archs "$app/Contents/MacOS/work-time" | tee rune-bundle-out/app-archs.txt
           grep -qx "arm64" rune-bundle-out/app-archs.txt
           /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$app/Contents/Info.plist" | tee rune-bundle-out/bundle-id.txt
-          grep -qx "dev.naufaldi.worktime" rune-bundle-out/bundle-id.txt
+          grep -qxF "dev.naufaldi.worktime" rune-bundle-out/bundle-id.txt
           codesign --verify --deep --strict --verbose=2 "$app" 2>&1 | tee rune-bundle-out/codesign-verify.txt
           codesign -dvv "$app" 2>&1 | tee rune-bundle-out/codesign-details.txt
           grep -q "Signature=adhoc" rune-bundle-out/codesign-details.txt
+          licdir="$app/Contents/Resources/LICENSES"
+          for rel in LICENSE FONT-LICENSES.txt RUNE-LICENSE.txt RUNE-THIRD-PARTY-NOTICES.md THIRD-PARTY-NOTICES.md THIRD-PARTY-LICENSES/README.md THIRD-PARTY-LICENSES/ring-0.17.14/LICENSE-BoringSSL THIRD-PARTY-LICENSES/ring-0.17.14/src/polyfill/once_cell/LICENSE-MIT THIRD-PARTY-LICENSES/ring-0.17.14/third_party/fiat/LICENSE THIRD-PARTY-LICENSES/ureq-2.12.1/src/chunked/LICENSE-APACHE THIRD-PARTY-LICENSES/core-foundation-0.10.1/LICENSE-MIT; do
+            test -s "$licdir/$rel" || { echo "missing notice $rel"; exit 1; }
+          done
+          grep -q "aarch64-apple-darwin" "$licdir/THIRD-PARTY-NOTICES.md"
+          if grep -q "x86_64-pc-windows-msvc" "$licdir/THIRD-PARTY-NOTICES.md"; then echo "macOS notice inventory has Windows target"; exit 1; fi
+          if [ -n "$(find "$licdir" -type f -empty -print -quit)" ]; then echo "empty notice files"; exit 1; fi
+          rm -rf rune-bundle-out/LICENSES
+          cp -R "$licdir" rune-bundle-out/LICENSES
+          find "$licdir" -type f | wc -l | tr -d ' ' | sed 's/^/notices_files=/' | tee rune-bundle-out/notices-check.txt
           "$app/Contents/MacOS/work-time" --licenses | tee rune-bundle-out/licenses-output.txt
           grep -q "SIL OPEN FONT LICENSE" rune-bundle-out/licenses-output.txt
           shasum -a 256 rune-bundle-out/work-time-macos-aarch64.app.zip rune-bundle-out/work-time.bundle.json |
@@ -188,4 +232,6 @@ jobs:
             rune-bundle-out/codesign-verify.txt
             rune-bundle-out/codesign-details.txt
             rune-bundle-out/licenses-output.txt
+            rune-bundle-out/notices-check.txt
+            rune-bundle-out/LICENSES
           if-no-files-found: error
