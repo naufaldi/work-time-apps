@@ -1,0 +1,886 @@
+//! The whole app as a person meets it: the real composition over the shell's one timer, on a
+//! temp profile with a test clock, driven headless through Rune's runtime. Expected words come
+//! from main's `App.tsx`, `Overlays.tsx` and the specs.
+
+use rune::{Key, KeyEvent, Mods, Runtime, Tx};
+use work_time_core::commands::{StartFocusArgs, TaskCreateArgs};
+use work_time_core::export::ExportFormat;
+use work_time_core::profile;
+use wt_shell::{Host as _, Published};
+
+use crate::account::{Outcome, Request};
+use crate::engine::{Command, EngineStatus};
+use crate::harness::{MIN, Rig, T0, local, temp_dir};
+use crate::wiring::{AppState, Event, Surface, dispatch};
+
+fn settle(rt: &mut Runtime<AppState>) {
+    for _ in 0..20 {
+        rt.frame(1.0 / 60.0);
+    }
+}
+
+fn press(rig: &mut Rig, key: Key, mods: Mods) {
+    rig.rt.key(KeyEvent { key, mods });
+    rig.sync();
+}
+
+fn type_text(rig: &mut Rig, s: &str) {
+    for ch in s.chars() {
+        rig.rt.key(KeyEvent {
+            key: Key::Text(ch.to_string()),
+            mods: Mods::default(),
+        });
+        rig.rt.frame(1.0 / 60.0);
+    }
+    settle(&mut rig.rt);
+}
+
+fn click(rig: &mut Rig, role: &str, name: &str) {
+    rig.rt
+        .find_by_role(role, name)
+        .unwrap_or_else(|e| panic!("no {role} {name:?} on screen: {e:?}"));
+    rig.rt.click_by_role(role, name);
+    rig.sync();
+}
+
+fn shown(rt: &Runtime<AppState>, role: &str, name: &str) -> bool {
+    rt.find_by_role(role, name).is_ok_and(|e| !e.exiting)
+}
+
+fn says(rt: &Runtime<AppState>, words: &str) -> bool {
+    rt.elements()
+        .into_iter()
+        .filter(|e| !e.exiting && e.opacity > 0.0)
+        .filter_map(|e| e.text)
+        .any(|t| t == words)
+}
+
+fn text_of(rt: &Runtime<AppState>, key: &str) -> Option<String> {
+    rt.elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some(key) && !e.exiting)
+        .and_then(|e| e.text)
+}
+
+/// Something on screen is named `value` for assistive technology.
+fn named(rt: &Runtime<AppState>, value: &str) -> bool {
+    rt.elements()
+        .into_iter()
+        .any(|e| !e.exiting && e.label.as_deref() == Some(value))
+}
+
+/// How many clocks on screen read `value`.
+fn clocks(rt: &Runtime<AppState>, value: &str) -> usize {
+    rt.elements()
+        .into_iter()
+        .filter(|e| !e.exiting && e.role == "label" && e.label.as_deref() == Some(value))
+        .count()
+}
+
+fn region(rt: &Runtime<AppState>) -> Option<String> {
+    for surface in Surface::ALL {
+        if shown(rt, "region", surface.label()) {
+            return Some(surface.label().into());
+        }
+    }
+    None
+}
+
+fn launch() -> Rig {
+    Rig::launch(&temp_dir(), T0)
+}
+
+/// The profile read afresh, never the window's copy.
+fn fresh(rig: &Rig) -> work_time_core::model::Snapshot {
+    rig.timer()
+        .read_wait(|e, now| e.snapshot(now))
+        .unwrap()
+        .unwrap()
+}
+
+// ---------------------------------------------------------------- the window and its switch
+
+#[test]
+fn the_window_opens_on_today_from_the_profile_the_timer_opened() {
+    let rig = launch();
+    assert!(matches!(rig.rt.state.engine(), EngineStatus::Ready(_)));
+    assert_eq!(region(&rig.rt).as_deref(), Some("Today"));
+    assert!(says(&rig.rt, "What’s first today?"));
+    for surface in Surface::ALL {
+        assert!(
+            shown(&rig.rt, "radio", surface.label()),
+            "{} in the switch",
+            surface.label()
+        );
+    }
+    assert!(says(&rig.rt, "0 Pomodoros today"));
+    assert!(shown(&rig.rt, "button", "Mini window"));
+    assert!(
+        profile::database(&local(&rig.base)).exists(),
+        "the profile lives in its own folder"
+    );
+}
+
+#[test]
+fn clicking_a_surface_in_the_switch_shows_its_screen() {
+    let mut rig = launch();
+    for surface in [
+        Surface::History,
+        Surface::Water,
+        Surface::Scene,
+        Surface::Today,
+    ] {
+        click(&mut rig, "radio", surface.label());
+        assert_eq!(rig.rt.state.surface, surface);
+    }
+    click(&mut rig, "radio", "History");
+    assert_eq!(region(&rig.rt).as_deref(), Some("History"));
+}
+
+#[test]
+fn escape_returns_to_today_and_t_only_from_scene() {
+    let mut rig = launch();
+    for surface in [Surface::Scene, Surface::History, Surface::Water] {
+        click(&mut rig, "radio", surface.label());
+        press(&mut rig, Key::Escape, Mods::NONE);
+        assert_eq!(rig.rt.state.surface, Surface::Today, "Esc from {surface:?}");
+    }
+    click(&mut rig, "radio", "History");
+    press(&mut rig, Key::Text("t".into()), Mods::NONE);
+    assert_eq!(rig.rt.state.surface, Surface::History, "t only on Scene");
+    click(&mut rig, "radio", "Scene");
+    press(&mut rig, Key::Text("t".into()), Mods::NONE);
+    assert_eq!(rig.rt.state.surface, Surface::Today);
+    click(&mut rig, "radio", "Scene");
+    press(&mut rig, Key::Escape, Mods::CMD);
+    assert_eq!(
+        rig.rt.state.surface,
+        Surface::Scene,
+        "Cmd-Esc is the platform's"
+    );
+}
+
+#[test]
+fn arrow_keys_move_between_surfaces_while_the_switch_has_focus() {
+    let mut rig = launch();
+    rig.rt.focus_by_role("radio", "Today");
+    rig.sync();
+    press(&mut rig, Key::Right, Mods::NONE);
+    assert_eq!(rig.rt.state.surface, Surface::Scene);
+    press(&mut rig, Key::Left, Mods::NONE);
+    press(&mut rig, Key::Left, Mods::NONE);
+    assert_eq!(rig.rt.state.surface, Surface::Water, "Left wraps to Water");
+}
+
+// ---------------------------------------------------------------- one timer across surfaces
+
+#[test]
+fn a_to_do_added_on_today_is_saved_and_play_runs_it_on_scene() {
+    let mut rig = launch();
+    rig.rt.focus_by_role("textbox", "New to-do");
+    rig.sync();
+    type_text(&mut rig, "Call the bank");
+    press(&mut rig, Key::Enter, Mods::NONE);
+    assert!(says(&rig.rt, "Added to Today · timer untouched"));
+    assert_eq!(fresh(&rig).tasks[0].title, "Call the bank");
+    assert_eq!(fresh(&rig).phase, "idle", "adding never starts the timer");
+
+    click(&mut rig, "button", "Start focus on Call the bank");
+    assert_eq!(rig.rt.state.surface, Surface::Scene, "Play opens Scene");
+    let saved = fresh(&rig);
+    assert_eq!(saved.phase, "focus");
+    assert_eq!(saved.task_title.as_deref(), Some("Call the bank"));
+    rig.advance(MIN);
+    assert_eq!(
+        clocks(&rig.rt, "24:00"),
+        2,
+        "Scene's dial and the bar's clock count down together"
+    );
+    click(&mut rig, "radio", "Today");
+    assert!(
+        named(&rig.rt, "24:00 left"),
+        "Today's row shows the same clock"
+    );
+    assert_eq!(
+        text_of(&rig.rt, "today/headline").as_deref(),
+        Some("In focus")
+    );
+}
+
+#[test]
+fn the_switch_shows_the_running_clock_beside_scene_off_today() {
+    let mut rig = launch();
+    dispatch(
+        &mut rig.rt.state,
+        Event::Engine(Command::StartFocus(StartFocusArgs {
+            task_id: None,
+            category: None,
+        })),
+    );
+    rig.sync();
+    rig.advance(2 * MIN);
+    click(&mut rig, "radio", "History");
+    assert_eq!(clocks(&rig.rt, "23:00"), 1, "History's bar shows the clock");
+    click(&mut rig, "radio", "Today");
+    assert_eq!(
+        clocks(&rig.rt, "23:00"),
+        0,
+        "on Today the bar leaves the clock to the ledger"
+    );
+    assert!(named(&rig.rt, "23:00 left"));
+}
+
+#[test]
+fn space_on_scene_starts_pauses_and_resumes_through_the_one_timer() {
+    let mut rig = launch();
+    dispatch(&mut rig.rt.state, Event::Navigate(Surface::Scene));
+    rig.sync();
+    press(&mut rig, Key::Text(" ".into()), Mods::NONE);
+    assert_eq!(fresh(&rig).phase, "focus");
+    press(&mut rig, Key::Text(" ".into()), Mods::NONE);
+    assert!(fresh(&rig).paused);
+    press(&mut rig, Key::Text(" ".into()), Mods::NONE);
+    assert!(!fresh(&rig).paused);
+    dispatch(&mut rig.rt.state, Event::Navigate(Surface::Today));
+    rig.sync();
+    press(&mut rig, Key::Text(" ".into()), Mods::NONE);
+    assert!(!fresh(&rig).paused, "Space acts only on Scene");
+}
+
+#[test]
+fn a_refused_change_is_said_in_words_until_dismissed() {
+    let mut rig = launch();
+    dispatch(
+        &mut rig.rt.state,
+        Event::Engine(Command::TaskCreate(TaskCreateArgs {
+            title: "   ".into(),
+            estimate: None,
+        })),
+    );
+    rig.sync();
+    let notice = text_of(&rig.rt, "notice/text").expect("the refusal is on screen");
+    assert!(!notice.is_empty());
+    assert!(shown(&rig.rt, "alert", &notice), "announced");
+    click(&mut rig, "button", "Dismiss");
+    assert_eq!(text_of(&rig.rt, "notice/text"), None);
+}
+
+// ---------------------------------------------------------------- window-wide questions
+
+#[test]
+fn away_past_the_threshold_asks_keep_or_discard_and_keep_counts_it() {
+    let mut rig = launch();
+    click(&mut rig, "radio", "Scene");
+    click(&mut rig, "button", "Start focus");
+    rig.advance(5 * MIN);
+    rig.sleep(4 * MIN);
+    assert_eq!(fresh(&rig).phase, "gapPending");
+    assert!(says(&rig.rt, "Away 4 min: keep or discard?"));
+    press(&mut rig, Key::Escape, Mods::NONE);
+    assert!(
+        says(&rig.rt, "Away 4 min: keep or discard?"),
+        "the clock waits for an answer; Escape doesn't dismiss it"
+    );
+    click(&mut rig, "button", "Keep it as focus");
+    let s = fresh(&rig);
+    assert_eq!(s.phase, "focus");
+    assert_eq!(s.remaining_ms, Some(16 * MIN), "the 4 min away counted");
+    assert!(!says(&rig.rt, "Away 4 min: keep or discard?"));
+}
+
+#[test]
+fn discard_picks_the_countdown_back_up_where_it_was() {
+    let mut rig = launch();
+    click(&mut rig, "radio", "Scene");
+    click(&mut rig, "button", "Start focus");
+    rig.advance(5 * MIN);
+    rig.sleep(3 * MIN);
+    assert!(says(
+        &rig.rt,
+        "Keep counts the time away as focus. Discard picks the countdown back up at 20:00. The clock waits for your answer."
+    ));
+    click(&mut rig, "button", "Discard the time");
+    let s = fresh(&rig);
+    assert_eq!((s.phase, s.remaining_ms), ("focus", Some(20 * MIN)));
+}
+
+#[test]
+fn extra_focus_is_offered_once_after_start_break_and_saved() {
+    let mut rig = launch();
+    rig.rt.focus_by_role("textbox", "New to-do");
+    rig.sync();
+    type_text(&mut rig, "Write intro");
+    press(&mut rig, Key::Enter, Mods::NONE);
+    click(&mut rig, "button", "Start focus on Write intro");
+    rig.advance(25 * MIN + 7 * MIN);
+    assert_eq!(fresh(&rig).phase, "focusOver");
+    click(&mut rig, "radio", "Scene");
+    click(&mut rig, "button", "Start 5-minute break");
+    assert!(says(&rig.rt, "Add extra focus to Write intro?"));
+    rig.rt.focus_by_role("textbox", "Extra focus minutes");
+    rig.sync();
+    rig.rt.state.extra.value = rune::TextEdit::new("9");
+    click(&mut rig, "button", "Add minutes");
+    assert!(
+        says(&rig.rt, "Up to 7 min, the time since focus ended."),
+        "too many minutes are explained"
+    );
+    rig.rt.state.extra.value = rune::TextEdit::new("5");
+    click(&mut rig, "button", "Add minutes");
+    assert!(!says(&rig.rt, "Add extra focus to Write intro?"));
+    let s = fresh(&rig);
+    assert_eq!(s.phase, "break", "the break kept running");
+    assert_eq!(s.gap_edit.as_ref().map(|g| g.extra_min), Some(5));
+    assert_eq!(s.today.focus_ms, 30 * MIN);
+    rig.advance(MIN);
+    assert!(
+        !says(&rig.rt, "Add extra focus to Write intro?"),
+        "once per gap"
+    );
+}
+
+#[test]
+fn quit_during_a_focus_asks_first_and_escape_keeps_focusing() {
+    let mut rig = launch();
+    click(&mut rig, "radio", "Scene");
+    click(&mut rig, "button", "Start focus");
+    rig.timer().request_quit();
+    rig.sync();
+    assert!(says(&rig.rt, wt_shell::quit::TITLE));
+    press(&mut rig, Key::Escape, Mods::NONE);
+    assert!(!says(&rig.rt, wt_shell::quit::TITLE));
+    assert_eq!(
+        rig.rt.state.surface,
+        Surface::Scene,
+        "Esc only closed the question"
+    );
+    assert_eq!(fresh(&rig).phase, "focus");
+}
+
+#[test]
+fn the_mini_window_button_opens_one_mini_window() {
+    let mut rig = launch();
+    click(&mut rig, "button", "Mini window");
+    click(&mut rig, "button", "Mini window");
+    let minis = rig
+        .rt
+        .shared_window_keys()
+        .into_iter()
+        .filter(|k| *k == wt_shell::desktop::MINI_KEY)
+        .count();
+    assert_eq!(minis, 1);
+}
+
+// ---------------------------------------------------------------- History through the timer
+
+#[test]
+fn history_reads_the_finished_focus_through_the_timer_and_edits_it() {
+    let mut rig = launch();
+    click(&mut rig, "radio", "Scene");
+    click(&mut rig, "button", "Start focus");
+    rig.advance(25 * MIN);
+    click(&mut rig, "button", "Start 5-minute break");
+    rig.advance(5 * MIN);
+    click(&mut rig, "radio", "History");
+    rig.advance(1000);
+    assert!(
+        rig.rt
+            .elements()
+            .into_iter()
+            .filter_map(|e| e.text)
+            .any(|t| t.contains("25m") || t.contains("25min")),
+        "the finished focus is listed"
+    );
+    assert_eq!(fresh(&rig).today.pomodoros, 1);
+    assert!(says(&rig.rt, "1 Pomodoro today"), "the bar counts it");
+    let edit = rig
+        .rt
+        .elements()
+        .into_iter()
+        .filter(|e| e.role == "button")
+        .filter_map(|e| e.label)
+        .find(|l| l.starts_with("Edit "))
+        .expect("the finished focus can be edited");
+    click(&mut rig, "button", &edit);
+    rig.rt.focus_by_role("textbox", "Category");
+    settle(&mut rig.rt);
+    rig.rt.key(KeyEvent {
+        key: Key::End,
+        mods: Mods::NONE,
+    });
+    for _ in 0..20 {
+        rig.rt.key(KeyEvent {
+            key: Key::Backspace,
+            mods: Mods::NONE,
+        });
+    }
+    type_text(&mut rig, "Deep work");
+    click(&mut rig, "button", "Save category");
+    rig.sync();
+    assert!(
+        rig.rt
+            .elements()
+            .into_iter()
+            .filter_map(|e| e.label)
+            .any(|l| l.starts_with("Deep work:")),
+        "the edit ran through the timer and History reloaded it"
+    );
+}
+
+// ---------------------------------------------------------------- alerts, profiles, data
+
+#[test]
+fn a_focus_that_ended_while_closed_alerts_once_at_launch_and_never_again() {
+    let base = temp_dir();
+    let (mut engine, _) = profile::open_profile(&local(&base), T0).unwrap();
+    engine.start_focus(T0, None).unwrap();
+    for now in (T0 + 1000..=T0 + 25 * MIN).step_by(30_000) {
+        let _ = engine.tick(now);
+    }
+    drop(engine);
+
+    let rig = Rig::launch(&base, T0 + 25 * MIN + 30_000);
+    let first = rig.centre.titles();
+    assert_eq!(first.len(), 1, "one alert at launch: {first:?}");
+    rig.quit();
+
+    let rig = Rig::launch(&base, T0 + 26 * MIN);
+    assert!(rig.centre.titles().is_empty(), "never delivered twice");
+}
+
+#[test]
+fn quitting_during_a_focus_counts_the_minutes_so_far_as_partial() {
+    let base = temp_dir();
+    let mut rig = Rig::launch(&base, T0);
+    click(&mut rig, "radio", "Scene");
+    click(&mut rig, "button", "Start focus");
+    rig.advance(3 * MIN);
+    rig.quit();
+    let rig = Rig::launch(&base, T0 + 4 * MIN);
+    let s = rig.rt.state.snapshot().unwrap();
+    assert_eq!(s.phase, "idle", "the quit ended the focus");
+    assert_eq!(
+        (s.today.focus_ms, s.today.pomodoros),
+        (3 * MIN, 0),
+        "its minutes count, with no Pomodoro"
+    );
+}
+
+#[test]
+fn a_profile_that_cannot_be_opened_is_shown_as_an_error_not_an_empty_day() {
+    let base = temp_dir();
+    std::fs::write(base.join("profiles"), "not a folder").unwrap();
+    let rig = Rig::launch(&base, T0);
+    assert!(matches!(rig.rt.state.engine(), EngineStatus::Failed(_)));
+    assert!(says(&rig.rt, "Work Time couldn't open its data"));
+    assert!(!says(&rig.rt, "What’s first today?"));
+}
+
+#[test]
+fn switching_profiles_through_the_timer_resets_scene_and_history_to_the_new_one() {
+    let mut rig = launch();
+    dispatch(
+        &mut rig.rt.state,
+        Event::Engine(Command::TaskCreate(TaskCreateArgs {
+            title: "Local only".into(),
+            estimate: None,
+        })),
+    );
+    rig.sync();
+    click(&mut rig, "radio", "History");
+    let other = profile::account_profile(&rig.base, "user_ana");
+    rig.timer()
+        .apply_wait(move |e, now| profile::switch_profile(e, &other, now))
+        .unwrap();
+    rig.sync();
+    let s = rig.rt.state.snapshot().unwrap();
+    assert_ne!(s.profile, "local");
+    assert!(
+        s.tasks.is_empty(),
+        "the account's profile has its own to-dos"
+    );
+    click(&mut rig, "radio", "Today");
+    assert!(!says(&rig.rt, "Local only"));
+}
+
+#[test]
+fn an_export_reads_the_open_profile_under_the_timer() {
+    let mut rig = launch();
+    dispatch(
+        &mut rig.rt.state,
+        Event::Engine(Command::TaskCreate(TaskCreateArgs {
+            title: "Exported to-do".into(),
+            estimate: None,
+        })),
+    );
+    rig.sync();
+    let outcome = rig.accounts().handle(&Request::Export(ExportFormat::Json));
+    let Outcome::Exported(saved) = outcome else {
+        panic!("export failed: {outcome:?}");
+    };
+    let written =
+        std::fs::read_to_string(std::path::Path::new(&saved.folder).join(&saved.file_name))
+            .unwrap();
+    assert!(written.contains("Exported to-do"));
+}
+
+#[test]
+fn an_idle_tick_leaves_the_window_at_rest_and_a_running_focus_redraws() {
+    let mut rig = launch();
+    let idle = rig.rt.state.snapshot().unwrap().clone();
+    let later = work_time_core::model::Snapshot {
+        now_ms: idle.now_ms + 1000,
+        ..idle.clone()
+    };
+    let drew = rig.rt.update_if(move |s: &mut AppState, tx: &mut Tx| {
+        s.published(Published::Snapshot(Box::new(later)), tx)
+    });
+    assert!(!drew, "idle: only the clock moved");
+    assert_eq!(
+        rig.rt.state.snapshot().unwrap().now_ms,
+        idle.now_ms + 1000,
+        "the clock is still kept"
+    );
+    dispatch(
+        &mut rig.rt.state,
+        Event::Engine(Command::StartFocus(StartFocusArgs {
+            task_id: None,
+            category: None,
+        })),
+    );
+    rig.sync();
+    let running = rig.rt.state.snapshot().unwrap().clone();
+    let tick = work_time_core::model::Snapshot {
+        now_ms: running.now_ms + 1000,
+        ..running
+    };
+    let drew = rig.rt.update_if(move |s: &mut AppState, tx: &mut Tx| {
+        s.published(Published::Snapshot(Box::new(tick)), tx)
+    });
+    assert!(drew, "the countdown moved");
+}
+
+#[test]
+fn an_older_publication_never_replaces_an_answer_already_shown() {
+    let mut rig = launch();
+    let before = rig.rt.state.snapshot().unwrap().clone();
+    rig.rt.focus_by_role("textbox", "New to-do");
+    rig.sync();
+    type_text(&mut rig, "Fresh");
+    // The tick published before Add arrives after the answer is drawn.
+    let stale = before.clone();
+    rig.rt.key(KeyEvent {
+        key: Key::Enter,
+        mods: Mods::NONE,
+    });
+    rig.rt.frame(1.0 / 60.0);
+    assert_eq!(rig.rt.state.snapshot().unwrap().tasks.len(), 1);
+    rig.rt
+        .state
+        .shell
+        .receive(Published::Snapshot(Box::new(stale)));
+    assert_eq!(
+        rig.rt.state.snapshot().unwrap().tasks.len(),
+        1,
+        "the added to-do stays on screen"
+    );
+}
+
+// ---------------------------------------------------------------- Water in the joined window
+
+#[test]
+fn the_header_drop_logs_the_usual_drink_from_today_and_undo_takes_it_back() {
+    let mut rig = launch();
+    assert_eq!(region(&rig.rt).as_deref(), Some("Today"));
+    click(
+        &mut rig,
+        "button",
+        "Log Glass, 250 ml. No drinks logged today",
+    );
+    rig.sync();
+    let w = fresh(&rig).water;
+    assert_eq!(
+        (w.drinks_today, w.ml_today),
+        (1, 250),
+        "saved by the one timer"
+    );
+    assert_eq!(rig.rt.state.snapshot().unwrap().water.drinks_today, 1);
+    click(&mut rig, "button", "Undo");
+    rig.sync();
+    assert_eq!(
+        fresh(&rig).water.drinks_today,
+        0,
+        "Undo takes the same drink back"
+    );
+    assert_eq!(
+        region(&rig.rt).as_deref(),
+        Some("Today"),
+        "never left Today"
+    );
+}
+
+#[test]
+fn the_header_arrow_opens_the_water_tab_on_the_same_totals() {
+    let mut rig = launch();
+    click(&mut rig, "button", "Open the Water tab");
+    assert_eq!(rig.rt.state.surface, Surface::Water);
+    assert_eq!(region(&rig.rt).as_deref(), Some("Water"));
+    click(
+        &mut rig,
+        "button",
+        "Log Glass, 250 ml. No drinks logged today",
+    );
+    rig.sync();
+    assert_eq!(fresh(&rig).water.drinks_today, 1);
+    press(&mut rig, Key::Escape, Mods::default());
+    assert_eq!(rig.rt.state.surface, Surface::Today, "Esc leaves Water");
+}
+
+#[test]
+fn a_drink_asked_for_just_before_a_profile_switch_lands_in_neither_profile() {
+    let mut rig = launch();
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    rig.timer().apply(move |_, _| {
+        let _ = held.recv();
+        Ok(Vec::new())
+    });
+    let other = profile::account_profile(&rig.base, "user_ana");
+    rig.timer()
+        .apply(move |e, now| profile::switch_profile(e, &other, now));
+    rig.rt
+        .click_by_role("button", "Log Glass, 250 ml. No drinks logged today");
+    settle(&mut rig.rt);
+    assert_eq!(
+        rig.rt.state.snapshot().unwrap().profile,
+        "local",
+        "the window asked while still showing the local profile"
+    );
+    release.send(()).unwrap();
+    rig.sync();
+    let now = fresh(&rig);
+    assert_ne!(now.profile, "local");
+    assert_eq!(
+        now.water.drinks_today, 0,
+        "the account's profile gets nothing"
+    );
+    let local = profile::local_profile(&rig.base);
+    rig.timer()
+        .apply_wait(move |e, now| profile::switch_profile(e, &local, now))
+        .unwrap();
+    rig.sync();
+    assert_eq!(
+        fresh(&rig).water.drinks_today,
+        0,
+        "nor does the one it was asked in"
+    );
+}
+
+#[test]
+fn the_water_card_at_a_break_shows_on_today_and_drank_logs_without_touching_the_timer() {
+    let mut rig = launch();
+    rig.timer()
+        .apply_wait(|e, now| e.start_focus(now, None))
+        .unwrap();
+    rig.advance(25 * MIN);
+    rig.timer().apply_wait(|e, now| e.start_break(now)).unwrap();
+    rig.sync();
+    assert_eq!(region(&rig.rt).as_deref(), Some("Today"));
+    assert!(says(&rig.rt, "Water?"));
+    click(&mut rig, "button", "Drank Glass, 250 ml");
+    rig.sync();
+    let s = fresh(&rig);
+    assert_eq!(s.water.drinks_today, 1);
+    assert_eq!(s.phase, "break", "the timer is untouched");
+    assert!(!says(&rig.rt, "Water?"), "the card leaves once answered");
+}
+
+#[test]
+fn scene_and_water_fill_the_window_under_the_bar_as_on_main() {
+    let mut rig = launch();
+    let top = |rt: &Runtime<AppState>, key: &str| {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some(key) && !e.exiting)
+            .unwrap_or_else(|| panic!("no {key}"))
+            .rect[1]
+    };
+    click(&mut rig, "radio", "Water");
+    assert_eq!(
+        top(&rig.rt, "water"),
+        0.0,
+        "Water starts at the window's top"
+    );
+    assert_eq!(
+        top(&rig.rt, "water/col-left"),
+        80.0,
+        "its cards start 80 below the window's top, under the bar"
+    );
+    click(&mut rig, "radio", "Scene");
+    assert_eq!(
+        top(&rig.rt, "scene/root"),
+        0.0,
+        "the sky starts at the window's top"
+    );
+    click(&mut rig, "radio", "Today");
+    assert!(
+        top(&rig.rt, "today") >= crate::app::BAR_HEIGHT,
+        "Today sits below the bar"
+    );
+}
+
+#[test]
+fn a_tick_landing_during_the_scenery_crossfade_does_not_snap_it() {
+    let mut rig = launch();
+    click(&mut rig, "radio", "Scene");
+    dispatch(
+        &mut rig.rt.state,
+        Event::Engine(Command::SetScenery(work_time_core::commands::SceneryArgs {
+            scenery: "coast".into(),
+        })),
+    );
+    rig.timer().reconcile();
+    let _ = rig.timer().read_wait(|_, _| ());
+    for _ in 0..6 {
+        rig.rt.frame(1.0 / 60.0);
+    }
+    let coast = rig
+        .rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("scene/coast"))
+        .unwrap()
+        .opacity;
+    assert!(coast > 0.0 && coast < 1.0, "still crossfading: {coast}");
+}
+
+// ------------------------------------------------- verifier regressions (NAU-431, round 1)
+
+/// Holds the timer, queues a switch to an account's profile behind the hold, and lets it go
+/// `after` from now: a write asked meanwhile was asked while the local profile was shown.
+fn switch_behind_a_hold(rig: &Rig, after: std::time::Duration) {
+    let (go, held) = std::sync::mpsc::channel::<()>();
+    rig.timer().apply(move |_, _| {
+        let _ = held.recv();
+        Ok(Vec::new())
+    });
+    let other = profile::account_profile(&rig.base, "user_ana");
+    rig.timer()
+        .apply(move |e, now| profile::switch_profile(e, &other, now));
+    std::thread::spawn(move || {
+        std::thread::sleep(after);
+        let _ = go.send(());
+    });
+}
+
+#[test]
+fn a_to_do_jotted_on_scene_just_before_a_profile_switch_lands_in_neither_profile() {
+    let mut rig = launch();
+    click(&mut rig, "radio", "Scene");
+    rig.rt.focus_by_role("textbox", "Quick add");
+    settle(&mut rig.rt);
+    type_text(&mut rig, "Private local draft");
+    switch_behind_a_hold(&rig, std::time::Duration::from_millis(100));
+    rig.rt.click_by_role("button", "Add to Today");
+    settle(&mut rig.rt);
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    rig.sync();
+    let now = fresh(&rig);
+    assert_ne!(now.profile, "local");
+    assert!(now.tasks.is_empty(), "the account's profile gets nothing");
+    assert_eq!(
+        rig.rt.state.notice.as_deref(),
+        Some(crate::engine::PROFILE_CHANGED)
+    );
+}
+
+#[test]
+fn a_to_do_added_on_today_just_before_a_profile_switch_lands_in_neither_profile() {
+    let mut rig = launch();
+    rig.rt.focus_by_role("textbox", "New to-do");
+    rig.sync();
+    for ch in "Private local draft".chars() {
+        rig.rt.key(KeyEvent {
+            key: Key::Text(ch.to_string()),
+            mods: Mods::NONE,
+        });
+        rig.rt.frame(1.0 / 60.0);
+    }
+    rig.settle();
+    switch_behind_a_hold(&rig, std::time::Duration::from_millis(150));
+    rig.rt.key(KeyEvent {
+        key: Key::Enter,
+        mods: Mods::NONE,
+    });
+    rig.rt.frame(1.0 / 60.0);
+    rig.sync();
+    let now = fresh(&rig);
+    assert_ne!(now.profile, "local");
+    assert!(now.tasks.is_empty(), "the account's profile gets nothing");
+    let local = profile::local_profile(&rig.base);
+    rig.timer()
+        .apply_wait(move |e, now| profile::switch_profile(e, &local, now))
+        .unwrap();
+    assert!(fresh(&rig).tasks.is_empty(), "nor the local one");
+}
+
+#[test]
+fn at_the_smallest_window_every_bar_control_is_on_screen() {
+    let mut rig = Rig::launch_at(&temp_dir(), T0, crate::app::MIN_SIZE);
+    rig.sync();
+    for (role, name) in [
+        ("radio", "Today"),
+        ("radio", "Water"),
+        ("button", "Mini window"),
+        ("button", "Notifications"),
+        ("button", "Open the Water tab"),
+        ("button", "Account: Sign in"),
+    ] {
+        let e = rig
+            .rt
+            .find_by_role(role, name)
+            .unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        let [x, y, w, h] = e.rect;
+        assert!(
+            x >= 0.0 && x + w <= crate::app::MIN_SIZE.0 && y + h <= 2.0 * crate::app::BAR_HEIGHT,
+            "{name} at {:?}",
+            e.rect
+        );
+    }
+}
+
+#[test]
+fn an_open_history_reloads_when_a_sync_lands() {
+    let mut rig = launch();
+    rig.timer()
+        .apply_wait(|e, now| e.start_focus(now, None))
+        .unwrap();
+    rig.advance(25 * MIN);
+    let id = fresh(&rig).session_id.unwrap();
+    click(&mut rig, "radio", "History");
+    let shows = |rig: &Rig, words: &str| {
+        rig.rt
+            .elements()
+            .into_iter()
+            .filter_map(|e| e.label)
+            .any(|l| l.contains(words))
+    };
+    assert!(shows(&rig, "General"));
+    rig.timer()
+        .apply_wait(move |e, _| {
+            e.set_session_category(&id, "Synced")?;
+            Ok(Vec::new())
+        })
+        .unwrap();
+    let mut view = rig.accounts().view();
+    view.sync.last_synced_at = Some(T0 + 26 * MIN);
+    crate::account::receive(
+        &mut rig.rt.state.account,
+        crate::account::AccountUpdate::View(view),
+    );
+    rig.sync();
+    rig.sync();
+    assert!(
+        shows(&rig, "Synced"),
+        "the open day shows what sync brought"
+    );
+}

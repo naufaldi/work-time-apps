@@ -1,0 +1,24 @@
+[package]
+name = "work-time-ui"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+license = "Apache-2.0"
+publish = false
+description = "Scene & Ledger design system for the native Rune desktop app"
+
+[lib]
+name = "wt_ui"
+
+[dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "ee8292efbc2fae95cba793cdda7db67c8221f25f", features = ["woff2"] }
+rune-headless = { git = "https://github.com/anomalyco/rune", rev = "ee8292efbc2fae95cba793cdda7db67c8221f25f" }
+
+[[example]]
+name = "gallery"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }

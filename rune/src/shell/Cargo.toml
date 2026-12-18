@@ -1,0 +1,18 @@
+[package]
+name = "work-time-shell"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "Work Time's desktop shell on Rune: app identity, one instance, hide and reopen, tray, mini window and sleep/wake, all over one timer"
+
+[lib]
+name = "wt_shell"
+
+[dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "ee8292efbc2fae95cba793cdda7db67c8221f25f" }
+work-time-core = { path = "../../core" }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+
+[dev-dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "ee8292efbc2fae95cba793cdda7db67c8221f25f", features = ["test-support", "woff2"] }
