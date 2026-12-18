@@ -1,6 +1,6 @@
 # Work Time native (Rune)
 
-The native Rust build of Work Time, built on [Rune](https://github.com/anomalyco/rune): one GPU-rendered window, no webview.
+The native Rust build of Work Time, built on [Rune](https://github.com/anomalyco/rune): one native GPU-rendered window.
 
 ## Build and run
 

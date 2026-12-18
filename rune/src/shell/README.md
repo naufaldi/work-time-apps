@@ -4,9 +4,9 @@ Work Time's desktop shell on Rune (NAU-423): app identity and one running copy, 
 hides on close and comes back, the tray, the mini window with Always on top, the quit-during-focus
 question, and sleep/wake reconciliation. Everything runs over one timer.
 
-It is a standalone crate (own `[workspace]` and `Cargo.lock`) like `rune/core` was before it
-landed. It depends on `rune` (the same pinned rev) and `work-time-core` by path, and never on the
-root crate. The root plugs it in through the small `Host` trait.
+It is a member of the `rune/` workspace. It depends on `rune` (the same pinned rev) and
+`work-time-core` by path, and never on the root crate. The root plugs it in through the small
+`Host` trait.
 
 ## How it works
 
@@ -21,11 +21,11 @@ root crate. The root plugs it in through the small `Host` trait.
   returns the alerts that reconcile claimed, and the timer delivers them to the `AlertSink` first,
   exactly once, before its first tick. If the data can't be opened, the windows still come up and
   show the failure.
-- **Identity and one instance.** `identity::claim()` sets the app id `dev.naufaldi.worktime` (unchanged from the Tauri baseline, so existing data folders keep working) and calls `rune::single_instance`. A second launch returns false and exits. The
+- **Identity and one instance.** `identity::claim()` sets the app id `dev.naufaldi.worktime` (kept so existing data folders keep working) and calls `rune::single_instance`. A second launch returns false and exits. The
   running copy gets `on_reopen` and shows its main window, never the mini window alone.
 - **Hide and reopen.** `App::keep_running`: closing the main or mini window hides it. The tray's Show
   Work Time, a second launch, Answer in app and Open app bring the main window back.
-- **Tray.** The same items as main: the primary and secondary items from
+- **Tray.** The menu holds the primary and secondary items from
   `work_time_core::tray::tray_text`, then Show Work Time, Mini window and Quit. The title and tooltip
   are the running clock. On Windows the icon carries the break-waiting badge. Picks run on the
   tray's thread and act on the phase the timer is in when the pick arrives.
@@ -39,7 +39,7 @@ root crate. The root plugs it in through the small `Host` trait.
   once. A focus that slept past the one-minute gap threshold becomes the keep/discard question in
   every surface. The 1 Hz tick catches it anyway if the OS sends no event.
 - **Quit.** `on_quit_request_with_reason` defers the request to the timer thread and never waits on
-  it. The timer then shows the question (P7, main's words) during a focus, or if it can't read the
+  it. The timer then shows the question (P7) during a focus, or if it can't read the
   phase, and otherwise quits. Logging out quits without asking. `on_quit` runs `confirm_quit`, which closes an Outside-cycle gap and leaves
   a pending keep/discard question for the next launch.
 
@@ -72,7 +72,7 @@ root crate. The root plugs it in through the small `Host` trait.
    `on_ready`. The root must not set those again afterwards.
 4. `app.rs`: draw `wt_shell::quit::prompt(s, cx)` over the body when it returns `Some`. In
    `on_key`, call `wt_shell::quit::on_key(s, key)` first. Put a "Mini window" control in the bar
-   that calls `s.shell.open_mini()` (main's header button).
+   that calls `s.shell.open_mini()` (the header button).
 5. Headless renders (`--snap`) skip the tray and the single-instance claim. Point
    `WORK_TIME_DATA_DIR` at a throwaway folder for them.
 

@@ -4,10 +4,9 @@ Work Time's timer, to-do ledger and data engine as a plain Rust crate: no deskto
 network and no operating-system calls. Every surface — the main window, tray, mini window or a
 test — drives the same rules here.
 
-Ported from the Tauri baseline at `b0015af` (`src-tauri/src`). `model.rs`, `engine.rs`,
-`water.rs`, `history.rs`, `export.rs` and the migration SQL in `db.rs` / `sync_schema.rs` are
-the baseline sources unchanged. The rest is the baseline logic with the Tauri calls removed,
-plus the typed boundary in `commands.rs`.
+The model in `model.rs`, the schema and migration SQL in `db.rs` / `sync_schema.rs`, and the
+rules in `engine.rs`, `water.rs`, `history.rs` / `export.rs` stay compatible with profiles
+written by earlier Work Time releases. `commands.rs` is the typed boundary every surface calls.
 
 ## Modules
 
@@ -49,7 +48,7 @@ plus the typed boundary in `commands.rs`.
 The sync adapter (store, outbox, apply), Clerk sign-in and tokens, Google Calendar, OS
 notification delivery and permission APIs, the tray badge image, and the desktop window/tray
 shell. `sync_schema` keeps the sync tables and triggers every profile database has, so the sync
-adapter works against the same database it did in the Tauri baseline.
+adapter works against the database format existing profiles already use.
 
 ## Checks
 

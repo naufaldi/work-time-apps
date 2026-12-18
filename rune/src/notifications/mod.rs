@@ -1,5 +1,4 @@
-//! Desktop notifications on Rune (NAU-429), ported from main's `src-tauri/src/notify.rs`,
-//! `src/views/Notifications.tsx` and `src/lib/notify.ts` (b0015af).
+//! Desktop notifications on Rune (NAU-429).
 //!
 //! - [`Notifications`] is the one running service: the per-computer switch
 //!   (`<data>/notifications.json`, on by default), the operating system's real answer, and the

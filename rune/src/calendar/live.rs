@@ -1,7 +1,6 @@
-//! The running side of Calendar, ported from main's `src-tauri/src/calendar/commands.rs`
-//! (b0015af) without Tauri: which profile is active, the browser round trip on a worker thread,
-//! the refresher (every 5 minutes, and on window focus at most every 30 s) and the sign-out
-//! hand-off. Every change bumps a revision and wakes the window, which rebuilds its
+//! The running side of Calendar: which profile is active, the browser round trip on a worker
+//! thread, the refresher (every 5 minutes, and on window focus at most every 30 s) and the
+//! sign-out hand-off. Every change bumps a revision and wakes the window, which rebuilds its
 //! token-free [`CalendarView`] in `poll` (see [`super::sync`]).
 
 use std::path::{Path, PathBuf};
@@ -19,9 +18,8 @@ use super::google::{self, PendingConnect};
 use super::oauth::{KeyringStore, TokenStore, Tokens};
 use super::service::{CalendarService, CalendarView};
 
-/// The credential-store service name: the app identifier, the same as the Tauri app's
-/// `identifier` and the shell's `identity::APP_ID`, so a profile's Calendar grant stays the
-/// same entry across the two builds.
+/// The credential-store service name: the app identifier (`dev.naufaldi.worktime`, the shell's
+/// `identity::APP_ID`), kept so existing Calendar grants stay usable.
 pub const KEYRING_SERVICE: &str = "dev.naufaldi.worktime";
 
 /// Now in epoch ms. The app passes the wall clock; tests pass their own.

@@ -1,5 +1,4 @@
-//! The bell's words, ported from main's `src/views/Notifications.tsx` and `src/lib/notify.ts`
-//! (b0015af). The panel never claims delivery the operating system hasn't allowed.
+//! The bell's words. The panel never claims delivery the operating system hasn't allowed.
 
 use work_time_core::notify::{NotifyView, OsPermission};
 
@@ -13,7 +12,7 @@ pub const LIST_LABEL: &str = "What Work Time sends";
 pub const TEST_SENT: &str = "Test sent. If nothing appeared, check notification settings.";
 pub const TEST_NEEDS_ON: &str = "Turn notifications on first.";
 
-/// What Work Time sends, in main's order.
+/// What Work Time sends.
 pub const SENT: [&str; 4] = [
     "Focus starts, and focus ends with the break due",
     "A quiet reminder 5 minutes after focus ends",

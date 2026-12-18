@@ -64,7 +64,7 @@ impl std::fmt::Debug for Notifications {
 
 impl Notifications {
     /// The real operating system, with the switch saved in `<data_dir>/notifications.json`
-    /// (the shell's `lifecycle::data_dir()`, where the Tauri app kept it).
+    /// (the shell's `lifecycle::data_dir()`).
     pub fn local(data_dir: &Path) -> Self {
         Self::new(data_dir, Arc::new(RuneOs), PLATFORM)
     }

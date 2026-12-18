@@ -1,4 +1,4 @@
-//! The app's icons, ported path for path from `src/ui/icons.tsx`. Tint them with `.color()`.
+//! The app's icons. Tint them with `.color()`.
 
 use rune::Icon;
 

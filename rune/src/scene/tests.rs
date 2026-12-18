@@ -1,6 +1,5 @@
 //! Scene in the joined app: the real composition over the shell's one timer, a temp profile
-//! and a test clock (ported from the isolated host in NAU-428's `tests/scene.rs`). With
-//! `SCENE_RENDERS=<dir>` the tests also write the real Rune captures.
+//! and a test clock. With `SCENE_RENDERS=<dir>` the tests also write the real Rune captures.
 
 use std::sync::atomic::Ordering;
 

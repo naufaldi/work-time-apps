@@ -111,7 +111,7 @@ fn save_number<S: Host>(s: &mut S, field: &str, v: i64) {
 }
 
 /// Saves what a field holds, on Return or when focus leaves it. Blank or unreadable text goes
-/// back to the saved value, as main's fields do; numbers are kept inside their range.
+/// back to the saved value; numbers are kept inside their range.
 fn commit<S: Host>(s: &mut S, field: &str, tx: &mut Tx) {
     let Some(d) = s.water().draft(field) else {
         return;
@@ -547,7 +547,7 @@ fn steady(key: &str, ghost: String, shown: String, style: rune::TextStyle, color
         )
 }
 
-/// The Today summary (`WaterSummary`): one motion drives glass, amount, count and bar.
+/// The Today summary: one motion drives glass, amount, count and bar.
 fn summary<S: Host>(s: &S, ui: &Ui, narrow: bool) -> El {
     let w = &s.snapshot().water;
     let goal = Goal::of(w);
@@ -922,7 +922,7 @@ fn pick_for_header<S: Host>(s: &mut S, amount: i64, tx: &mut Tx) {
     );
 }
 
-/// Today's drinks (`WaterLog`), newest first. A removed row leaves with a fade while the rows
+/// Today's drinks, newest first. A removed row leaves with a fade while the rows
 /// below close up; the toast's Undo brings it back.
 fn drinks<S: Host>(s: &S, ui: &Ui) -> El {
     let w = &s.snapshot().water;
@@ -1574,7 +1574,7 @@ fn guide(ui: &Ui, avail: f32) -> El {
 }
 
 /// The inner width of the right column, its share of the two-column grid, for content that
-/// picks its own column count (main's auto-fit guide).
+/// picks its own column count.
 fn right_width(ui: &Ui, stacked: bool) -> f32 {
     let px = if stacked { 24.0 } else { 32.0 };
     let inner = ui.width.min(1080.0 + 2.0 * px) - 2.0 * px;

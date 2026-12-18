@@ -1,5 +1,5 @@
-//! The header bell and its panel (main's `Notifications.tsx`: `.mini-open.notify-open`,
-//! `.notify-dot`, `.panel`, `.panel-msg`/`.panel-warn`, `.notify-list` in `src/styles.css`).
+//! The header bell and its panel, with the notification dot, message and warning tones, and the
+//! list.
 
 use rune::{El, Family, LiveRegion, TextStyle, col, el, icon, row, text};
 use rune_headless::{self as hl, Acts, Placement, Popover};
@@ -12,7 +12,7 @@ use super::live::Panel;
 use super::{Host, act, close_panel, flip, toggle_panel};
 
 const PANEL_KEY: &str = "notify/panel";
-/// `.panel-warn`: `#fde6df` paper, `#8a2a17` ink.
+/// The warning panel: `#fde6df` paper, `#8a2a17` ink.
 const WARN_FILL: u32 = 0xFDE6DF;
 const WARN_INK: u32 = 0x8A2A17;
 
@@ -181,7 +181,7 @@ fn body<S: Host>(ui: &Ui, panel: Option<&Panel>) -> El {
     p.child(el().w_full().h(1.0).fill(c.line)).child(list)
 }
 
-/// The bell for the header bar, beside "Mini window" (main's order). The open panel goes on
+/// The bell for the header bar, beside "Mini window". The open panel goes on
 /// `layer`. A red dot and the name "Notifications: blocked" show while the system blocks
 /// alerts or hasn't been asked.
 pub fn bell<S: Host>(s: &S, ui: &Ui, layer: &mut Vec<El>) -> El {

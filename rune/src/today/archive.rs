@@ -1,5 +1,5 @@
 //! The Archive panel: to-dos set aside with Start fresh, grouped by the day they were archived,
-//! each with Restore (main's archive `SidePanel`, NAU-387). A right-hand panel, or a bottom
+//! each with Restore (the archive side panel, NAU-387). A right-hand panel, or a bottom
 //! sheet under 720pt.
 
 use rune::icon;

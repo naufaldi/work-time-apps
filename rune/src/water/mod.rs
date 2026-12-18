@@ -10,9 +10,6 @@
 //! or removed and its Undo acts on that drink. This screen keeps only what a person is in the
 //! middle of in [`WaterState`]: the amount being picked, open folds, field drafts, a toast and
 //! the glass's motion.
-//!
-//! Ported from main's `src/views/Water.tsx`, `WaterLog.tsx`, `WaterSummary.tsx`,
-//! `src/lib/water.ts`, `water-motion.ts` and `water-log.ts` (b0015af).
 
 pub mod copy;
 mod header;
@@ -38,7 +35,7 @@ pub use header::{header, nudge};
 use copy::{drink_label, drink_time, format_ml, water_summary};
 use motion::{Motion, levels_of, retarget, still};
 
-/// The amount stepper and slider's range and step, in ml (main's `SLIDER_*`).
+/// The amount stepper and slider's range and step, in ml.
 pub const AMOUNT_MIN: i64 = 10;
 pub const AMOUNT_MAX: i64 = 1000;
 pub const AMOUNT_STEP: i64 = 10;
@@ -486,7 +483,7 @@ fn request<S: Host>(s: &mut S, action: WaterAction, purpose: Purpose) {
     });
 }
 
-/// Logs a drink and offers Undo on it; one at a time, as main's `useLogDrink`.
+/// Logs a drink and offers Undo on it; one at a time.
 fn log<S: Host>(s: &mut S, serving_id: Option<String>, ml: Option<i64>) {
     if s.water().busy(&Purpose::Log) {
         return;

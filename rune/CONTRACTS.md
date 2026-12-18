@@ -1,4 +1,4 @@
-# Rune rewrite contracts
+# Rune contracts
 
 Short and binding for every crate under `rune/`. Change this file only through the root owner (NAU-420, then the root integration owner NAU-434).
 
@@ -41,7 +41,7 @@ The root owns `rune/Cargo.toml`, `rune/Cargo.lock`, `rune/rust-toolchain.toml`, 
   - An idle snapshot whose only change is the clock doesn't redraw; every running phase redraws on each tick.
 - `rune/src/harness.rs` is the test rig: the real `assemble` on a temp profile with a test clock and a recorded notification centre. It is never compiled into the app. The `e2e-clock` feature (test only, never in a shipped build) lets the Linux real flow move the clock through `<data dir>/clock-offset-ms`.
 
-## Keys (from main's App.tsx)
+## Keys
 
 | Key                           | Where                 | Does                                                                                                                           |
 | ----------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------ |

@@ -1,4 +1,4 @@
-//! Scene & Ledger colours and type the shell's own surfaces use (main's `styles.css` tokens).
+//! Scene & Ledger colours and type the shell's own surfaces use.
 //! Family names match `wt_ui::typography`, which registers the fonts app-wide.
 
 use rune::{Color, Family, TextStyle, hex};

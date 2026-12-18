@@ -3,8 +3,7 @@
 //! service. A running timer never syncs (P14), and every result is dropped if the account or
 //! profile changed while it was in flight (TRD §6.4).
 //!
-//! Ported from main's `src-tauri/src/sync/mod.rs` (b0015af); the wire protocol with
-//! `sync-service/` is unchanged.
+//! The wire protocol with `sync-service/` stays compatible with existing computers and records.
 
 pub mod store;
 

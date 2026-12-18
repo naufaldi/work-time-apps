@@ -306,7 +306,7 @@ pub fn view<S: Host>(s: &S, cx: &mut Cx<S>) -> El {
     )
 }
 
-// Main's `src/ui/icons.tsx` paths, the same ones `wt_ui::icons` ports.
+// The same icon paths `wt_ui::icons` uses.
 static PLAY: Icon = Icon::svg(
     "wt-shell-play",
     r#"<svg viewBox="0 0 14 14" xmlns="http://www.w3.org/2000/svg"><path d="M3.5 1.5v11l9-5.5z" fill="currentColor"/></svg>"#,

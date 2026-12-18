@@ -1,5 +1,4 @@
-//! Words and time rules from main's `src/lib/calendar.ts` and `src/views/Calendar.tsx`
-//! (b0015af), so the native strip says exactly what the Tauri app says.
+//! Words and time rules for Calendar's strip and panel.
 
 use chrono::{Local, LocalResult, TimeZone};
 

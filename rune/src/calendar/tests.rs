@@ -1,7 +1,6 @@
-//! Read-only Google Calendar meetings against a local stand-in for Google, ported unchanged in
-//! intent from main's `src-tauri/tests/calendar.rs` (b0015af, NAU-28). The expected outcomes
-//! come from that suite and the spec rules it cites (P16, P19, P20, US-130), not from this
-//! port. The keep-data sign-out cleanup case moves with sign-out to NAU-427.
+//! Read-only Google Calendar meetings against a local stand-in for Google. The expected
+//! outcomes come from the spec rules (P16, P19, P20, US-130), not from this implementation.
+//! The keep-data sign-out cleanup case moves with sign-out to NAU-427.
 
 use std::cell::Cell;
 use std::collections::HashMap;

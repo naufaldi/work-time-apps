@@ -1,5 +1,5 @@
 //! The tray (menu bar) icon: the running clock as its title and tooltip, the two timer items
-//! from `work_time_core::tray::tray_text`, then Show Work Time, Mini window and Quit, as on main.
+//! from `work_time_core::tray::tray_text`, then Show Work Time, Mini window and Quit.
 //! Picks run on the tray's own thread and go straight to the timer or the windows, so the tray
 //! answers while every window is hidden.
 
@@ -18,7 +18,7 @@ pub const SHOW: &str = "show";
 pub const MINI: &str = "mini";
 pub const QUIT: &str = "quit";
 
-/// The menu for one view, in main's order.
+/// The menu for one view.
 pub fn menu(view: &TrayView) -> Vec<TrayItem> {
     vec![
         TrayItem::Action {
@@ -156,7 +156,7 @@ const PIP: [u8; 3] = [0xEF, 0x4F, 0x35];
 const WHITE: [u8; 3] = [0xFF, 0xFF, 0xFF];
 
 /// The tomato pip from the window's brand mark. The badge kind adds the break-waiting mark in
-/// the top-right corner (main shows it on Windows, where the tray has no title).
+/// the top-right corner (shown on Windows, where the tray has no title).
 pub fn icon(kind: TrayIconKind) -> TrayIcon {
     TrayIcon::rgba(SIDE, SIDE, icon_pixels(kind))
 }

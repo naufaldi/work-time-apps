@@ -6,9 +6,6 @@
 //! answer comes back later as a [`HistoryReply`] through [`receive`]. The owner runs
 //! [`execute`] inside its one command funnel. This screen keeps only what a person is looking at
 //! or typing in [`HistoryState`].
-//!
-//! Ported from main's `src/views/History.tsx`, `HistorySummary.tsx`, `src/ui/DayStrip.tsx`,
-//! `src/lib/format.ts`, `src/lib/edits.ts` and `src/lib/history.ts` (b0015af).
 
 mod copy;
 mod edit;
@@ -26,8 +23,7 @@ use wt_ui::{SelectState, Ui, with_layer};
 
 pub use copy::*;
 
-/// How long a load runs before the loading art shows, so quick loads never flash (main's
-/// `LOADING_DELAY_MS`).
+/// How long a load runs before the loading art shows, so quick loads never flash.
 pub const LOADING_DELAY_S: f64 = 0.2;
 
 /// How many weeks in a row may come back for another profile or day before History says so.
@@ -161,7 +157,7 @@ pub trait Host: 'static {
     /// Hands a request to the engine's owner. Its reply comes back through [`receive`].
     fn send(&mut self, request: HistoryRequest);
     /// When sync last brought this profile's data up to date, if it has: a sync can change
-    /// finished work the snapshot's own fields don't show (main's `sync?.lastSyncedAt`).
+    /// finished work the snapshot's own fields don't show.
     fn synced_at(&self) -> Option<i64> {
         None
     }
@@ -313,7 +309,7 @@ fn selected<S: Host>(s: &S) -> String {
         .unwrap_or_else(|| local_day(s.now_ms()))
 }
 
-/// What changes when finished work may have changed (main's `revision`).
+/// What changes when finished work may have changed.
 fn revision(s: &Snapshot, synced_at: Option<i64>) -> String {
     [
         s.phase.to_owned(),

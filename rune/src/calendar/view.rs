@@ -1,6 +1,5 @@
-//! The strip and panel from main's `src/views/Calendar.tsx` (`UpNext`, `CalendarPanel`)
-//! and Scene's meeting line, drawn with the Scene & Ledger tokens from `src/styles.css`
-//! (`.upnext`, `.mtg`, `.panel`, `.meeting`).
+//! Calendar's Today strip and panel, and Scene's meeting line, drawn with the Scene & Ledger
+//! tokens.
 
 use rune::{Color, El, Family, Span, TextStyle, col, el, rich, row, text};
 use rune_headless::{self as hl, Acts, Placement, Popover};
@@ -245,9 +244,9 @@ fn trigger<S: Host>(ui: &Ui, view: &CalendarView, quiet: bool, open: bool) -> El
     hl::Button::new(face).label(name).with_acts(acts).build()
 }
 
-/// Where Today places Calendar, as main's `.ledger-tools` does.
+/// Where Today places Calendar, beside the tools row.
 pub enum UpNext {
-    /// Nothing to show yet but the panel's trigger (`.upnext.quiet`): a bare control at the
+    /// Nothing to show yet but the panel's trigger: a bare control at the
     /// end of the tools row, after "Start focus without a task".
     Quiet(El),
     /// The full-width strip (status, meetings or a message), on its own line under the tools

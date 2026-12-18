@@ -1,5 +1,5 @@
 //! The Calendar connection state for the active profile, with no window or threads so it can be
-//! tested. Ported from main's `src-tauri/src/calendar/service.rs` (b0015af).
+//! tested.
 //! Every connect, cancel, disconnect, revoke and profile change bumps a generation; a browser
 //! round trip or fetch that started under an older generation, or for another profile, is
 //! dropped before it touches the token store or the cache.

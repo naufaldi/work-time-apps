@@ -1,9 +1,9 @@
 //! Root composition: the Work Time window, its bar, the surface switch, the screens and the
 //! window-wide questions (away, extra focus, quit).
 //!
-//! Each surface body is a [`ScreenView`] in [`SCREENS`]. The bar mirrors main's `App.tsx`:
-//! brand, switch (with the running clock beside Scene off Today), day count, Mini window,
-//! notifications, Water and the account.
+//! Each surface body is a [`ScreenView`] in [`SCREENS`]. The bar holds the brand, the switch
+//! (with the running clock beside Scene off Today), day count, Mini window, notifications, Water
+//! and the account.
 
 use rune::{AppSpec, Color, Cx, El, KeyEvent, Tx, Waker, col, el, icon, row, text};
 use rune_headless::{self as hl, Acts};
@@ -19,8 +19,8 @@ pub const TITLE: &str = "Work Time";
 pub const SIZE: (f32, f32) = (1100.0, 720.0);
 pub const MIN_SIZE: (f32, f32) = (720.0, 520.0);
 pub const BAR_HEIGHT: f32 = 56.0;
-/// At this width and below the bar takes two rows, the switch across the top (main's
-/// `max-width: 720px` bar), so every control stays on screen at the minimum window size.
+/// At this width and below the bar takes two rows, the switch across the top, so every control
+/// stays on screen at the minimum window size.
 pub const NARROW: f32 = 720.0;
 
 /// The bar's height at this window width.
@@ -51,8 +51,8 @@ fn scene_body(s: &AppState, cx: &mut Cx<AppState>) -> El {
     scene::view(s, &ui)
 }
 
-/// Scene and Water fill the whole window and the bar floats over them, as on main; Today and
-/// History sit below it.
+/// Scene and Water fill the whole window and the bar floats over them; Today and History sit
+/// below it.
 fn under_bar(s: &AppState) -> bool {
     s.snapshot().is_some() && matches!(s.surface, Surface::Scene | Surface::Water)
 }
@@ -153,7 +153,7 @@ fn notice_bar(notice: &str, ui: &Ui) -> El {
         )
 }
 
-/// The running clock beside "Scene" while another surface is shown (main's `navClock`).
+/// The running clock beside "Scene" while another surface is shown.
 fn nav_clock(s: &Snapshot) -> Option<String> {
     let live = today::live(s, s.now_ms);
     match s.phase {
@@ -279,7 +279,7 @@ fn header(s: &AppState, cx: &mut Cx<AppState>, ui: &Ui, on_scene: bool, layer: &
     toolbar(bar)
 }
 
-/// Main's header button that opens the mini window (US-122).
+/// The header button that opens the mini window (US-122).
 fn mini_button(ui: &Ui, on_scene: bool) -> El {
     let c = ui.c;
     let labelled = ui.width > 1100.0;
@@ -399,7 +399,7 @@ fn scrim(key: &str, card: El) -> El {
 }
 
 /// Away past the gap threshold during a focus: keep the time as focus or discard it. The clock
-/// waits for the answer, so the question can't be dismissed (main's `GapPrompt`).
+/// waits for the answer, so the question can't be dismissed.
 fn gap_prompt(snap: &Snapshot, ui: &Ui) -> El {
     let away = ((snap.away_ms.unwrap_or(0) as f64 / 60_000.0).round() as i64).max(1);
     let title = format!("Away {away} min: keep or discard?");
@@ -447,8 +447,8 @@ fn gap_prompt(snap: &Snapshot, ui: &Ui) -> El {
     scrim("gap", card)
 }
 
-/// Right after Start break, add some of the Outside-cycle time as focus (main's
-/// `ExtraFocusSheet`). Escape or Skip closes it; the break is already running.
+/// Right after Start break, add some of the Outside-cycle time as focus. Escape or Skip closes
+/// it; the break is already running.
 fn extra_sheet(s: &AppState, ui: &Ui) -> Option<El> {
     let open = s.extra.open_for.as_ref()?;
     let subject = open.task_title.as_deref().unwrap_or("Untitled");

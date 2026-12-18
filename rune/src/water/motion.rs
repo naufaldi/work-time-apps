@@ -1,6 +1,6 @@
-//! One motion for the whole Water summary, ported from main's `src/lib/water-motion.ts`
-//! (b0015af): the glass, the amount, the drink count and the target bar all sit at the same
-//! point of a change, along one critically damped spring that never overshoots.
+//! One motion for the whole Water summary: the glass, the amount, the drink count and the
+//! target bar all sit at the same point of a change, along one critically damped spring that
+//! never overshoots.
 
 use work_time_core::water::WaterView;
 
