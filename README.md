@@ -27,17 +27,7 @@ cargo fmt --all --check
 
 `rune/Cargo.lock` is committed, so pass `--locked`. Release builds use `cargo build --locked --release`. Never ship a build with the test-only `e2e-clock` feature. See [`rune/README.md`](rune/README.md) for headless renders and the Linux real flow.
 
-### Legacy Tauri app
-
-The Tauri 2 app in `src/` and `src-tauri/` stays available explicitly as reference. You need [Bun](https://bun.sh), Rust (stable), and the [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS.
-
-```sh
-bun install --frozen-lockfile
-bun tauri dev            # run the Tauri desktop app
-bun run check            # Biome lint, TypeScript, Bun tests, rustfmt, Clippy and cargo tests
-```
-
-To see the legacy UI in a browser without the desktop shell, run `bun run preview:bridge` in one terminal and `bun run preview:ui` in another. This browser preview runs the real timer engine behind a local HTTP bridge. It has no tray, notifications or sign-in.
+The shared sync service in `sync-service/` and its test fixture run on Bun. See [`AGENTS.md`](AGENTS.md) for the sync-service checks and environment variables.
 
 ## Sign-in configuration (public values only)
 
@@ -53,4 +43,4 @@ Never put a Clerk secret key in this app or this repository. The desktop app is 
 
 ## License
 
-[Apache License 2.0](LICENSE). The bundled fonts are under the SIL Open Font License; see [src/fonts/README.md](src/fonts/README.md).
+[Apache License 2.0](LICENSE). The bundled fonts are under the SIL Open Font License; see [rune/ui/assets/fonts/README.md](rune/ui/assets/fonts/README.md) and [`OFL.txt`](rune/ui/assets/fonts/OFL.txt).
