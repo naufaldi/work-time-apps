@@ -1,6 +1,6 @@
 # Work Time native (Rune)
 
-The native Rust rewrite of Work Time, built on [Rune](https://github.com/anomalyco/rune): one GPU-rendered window, no webview. It lives beside the Tauri app (`src/`, `src-tauri/`), which stays the shipping baseline until the rewrite reaches parity.
+The native Rust build of Work Time, built on [Rune](https://github.com/anomalyco/rune): one GPU-rendered window, no webview.
 
 ## Build and run
 

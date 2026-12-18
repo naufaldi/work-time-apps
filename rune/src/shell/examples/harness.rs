@@ -37,9 +37,9 @@ impl AlertSink for LogAlerts {
 }
 
 const FONTS: &[&[u8]] = &[
-    include_bytes!("../../../../src/fonts/figtree.woff2"),
-    include_bytes!("../../../../src/fonts/bricolage-grotesque.woff2"),
-    include_bytes!("../../../../src/fonts/fredoka.woff2"),
+    include_bytes!("../../../ui/assets/fonts/figtree.woff2"),
+    include_bytes!("../../../ui/assets/fonts/bricolage-grotesque.woff2"),
+    include_bytes!("../../../ui/assets/fonts/fredoka.woff2"),
 ];
 
 fn view(s: &State, cx: &mut Cx<State>) -> El {

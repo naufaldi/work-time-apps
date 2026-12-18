@@ -21,8 +21,7 @@ root crate. The root plugs it in through the small `Host` trait.
   returns the alerts that reconcile claimed, and the timer delivers them to the `AlertSink` first,
   exactly once, before its first tick. If the data can't be opened, the windows still come up and
   show the failure.
-- **Identity and one instance.** `identity::claim()` sets the app id `dev.naufaldi.worktime` (the
-  Tauri identifier) and calls `rune::single_instance`. A second launch returns false and exits. The
+- **Identity and one instance.** `identity::claim()` sets the app id `dev.naufaldi.worktime` (unchanged from the Tauri baseline, so existing data folders keep working) and calls `rune::single_instance`. A second launch returns false and exits. The
   running copy gets `on_reopen` and shows its main window, never the mini window alone.
 - **Hide and reopen.** `App::keep_running`: closing the main or mini window hides it. The tray's Show
   Work Time, a second launch, Answer in app and Open app bring the main window back.
