@@ -2,18 +2,32 @@
 
 ## Stack
 
-- Tauri 2 desktop app for macOS and Windows. Rust in `src-tauri/` owns all timer, counting, storage, tray, notification and sign-in state. The renderer is React 19 + TypeScript in `src/`.
+- Primary desktop app: the native Rust build on Rune in `rune/` (`work-time` binary; build and run docs in `rune/README.md`). It is pinned to the Rune git revision in `rune/Cargo.toml` and the Rust toolchain in `rune/rust-toolchain.toml`; pass `--locked` to Cargo.
+- Legacy Tauri 2 app (reference): Rust in `src-tauri/` owns all timer, counting, storage, tray, notification and sign-in state. The renderer is React 19 + TypeScript in `src/`.
 - Bun is the only package manager and script runner (`bun.lock`). Never add npm, pnpm or yarn lockfiles.
 - UI SDK (`@ui-sdk/react`, `@ui-sdk/core`) is pinned to an exact beta. Screens import the wrappers in `src/ui/`, never `@ui-sdk/*` directly. Don't use its agent bridge or WebMCP.
 - Before using UI SDK, read `node_modules/@ui-sdk/react/docs/llms.txt` and the page for the component you need.
 
 ## Checks
 
+Primary (Rune):
+
+```sh
+cd rune
+cargo fmt --all --check
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo test --locked --workspace
+```
+
+To run the Rune real flow on Linux, build with the test-only clock: `cargo build --locked --release --features e2e-clock` (from `rune/`), then `bash e2e/linux-real-flow.sh target/release/work-time <work dir> <screens dir>`. Its test clock reads `<data dir>/clock-offset-ms`. The `e2e-clock` feature is test-only; never enable it in a release build.
+
+Legacy Tauri:
+
 ```sh
 bun run check   # biome check, tsc --noEmit, bun test, cargo fmt --check, clippy -D warnings, cargo test
 ```
 
-To run the real flow on Linux, build with the test-only clock: `bun tauri build --debug --no-bundle --features e2e-clock`. Then run `bun e2e/flow.ts <binary> <data dir> <screens dir>` (and `bun e2e/calendar.ts` with the same arguments for Calendar) under Xvfb with `tauri-driver` and `WebKitWebDriver` installed. `bun e2e/mini.ts` (same arguments) checks the mini window in real windows; it also needs a window manager such as openbox, plus `wmctrl`, `xdotool`, `xprop` and ImageMagick `import`. The `e2e-clock` and `preview` cargo features are test and preview tools. Never enable them in a release build.
+To run the Tauri real flow on Linux, build with the test-only clock: `bun tauri build --debug --no-bundle --features e2e-clock`. Then run `bun e2e/flow.ts <binary> <data dir> <screens dir>` (and `bun e2e/calendar.ts` with the same arguments for Calendar) under Xvfb with `tauri-driver` and `WebKitWebDriver` installed. `bun e2e/mini.ts` (same arguments) checks the mini window in real windows; it also needs a window manager such as openbox, plus `wmctrl`, `xdotool`, `xprop` and ImageMagick `import`. The `e2e-clock` and `preview` cargo features are test and preview tools. Never enable them in a release build.
 
 ## Environment variables
 

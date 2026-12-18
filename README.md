@@ -15,15 +15,29 @@ Work Time is a desktop focus timer for Mac and Windows, with an honest task ledg
 
 ## Develop
 
-You need [Bun](https://bun.sh), Rust (stable), and the [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS.
+The default desktop app is the native Rust build in [`rune/`](rune/README.md), built on [Rune](https://github.com/anomalyco/rune). You need Rust (the pinned toolchain in `rune/rust-toolchain.toml`, installed by rustup on first use) and the platform packages listed in [`rune/README.md`](rune/README.md#platform-notes).
+
+```sh
+cd rune
+cargo run --locked                          # run the native desktop app
+cargo test --locked --workspace             # root, core and ui tests
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo fmt --all --check
+```
+
+`rune/Cargo.lock` is committed, so pass `--locked`. Release builds use `cargo build --locked --release`. Never ship a build with the test-only `e2e-clock` feature. See [`rune/README.md`](rune/README.md) for headless renders and the Linux real flow.
+
+### Legacy Tauri app
+
+The Tauri 2 app in `src/` and `src-tauri/` stays available explicitly as reference. You need [Bun](https://bun.sh), Rust (stable), and the [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS.
 
 ```sh
 bun install --frozen-lockfile
-bun tauri dev            # run the desktop app
+bun tauri dev            # run the Tauri desktop app
 bun run check            # Biome lint, TypeScript, Bun tests, rustfmt, Clippy and cargo tests
 ```
 
-To see the UI in a browser without the desktop shell, run `bun run preview:bridge` in one terminal and `bun run preview:ui` in another. This browser preview runs the real timer engine behind a local HTTP bridge. It has no tray, notifications or sign-in.
+To see the legacy UI in a browser without the desktop shell, run `bun run preview:bridge` in one terminal and `bun run preview:ui` in another. This browser preview runs the real timer engine behind a local HTTP bridge. It has no tray, notifications or sign-in.
 
 ## Sign-in configuration (public values only)
 
