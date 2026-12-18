@@ -43,7 +43,7 @@ jobs:
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/rune-cli-target
         run: |
-          cargo install --git https://github.com/anomalyco/rune --rev ee8292efbc2fae95cba793cdda7db67c8221f25f --locked --debug rune-cli
+          cargo +1.99.1 install --git https://github.com/anomalyco/rune --rev ee8292efbc2fae95cba793cdda7db67c8221f25f --locked --debug rune-cli
           rm -rf "$CARGO_TARGET_DIR"
 
       - name: Package portable zip
@@ -59,7 +59,8 @@ jobs:
         run: |
           $exe = "rune-bundle-out/work-time-windows-x86_64/work-time.exe"
           if (-not (Test-Path $exe)) { throw "portable exe missing" }
-          $lic = & $exe --licenses
+          $lic = (& $exe --licenses) -join "`n"
+          if ($LASTEXITCODE -ne 0) { throw "work-time --licenses exited $LASTEXITCODE" }
           if ($lic -notmatch "SIL OPEN FONT LICENSE") { throw "work-time --licenses did not print the OFL text" }
           Set-Content -Path rune-bundle-out/licenses-output.txt -Value $lic
           $sig = Get-AuthenticodeSignature $exe
@@ -130,7 +131,7 @@ jobs:
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/rune-cli-target
         run: |
-          cargo install --git https://github.com/anomalyco/rune --rev ee8292efbc2fae95cba793cdda7db67c8221f25f --locked --debug rune-cli
+          cargo +1.99.1 install --git https://github.com/anomalyco/rune --rev ee8292efbc2fae95cba793cdda7db67c8221f25f --locked --debug rune-cli
           rm -rf "$CARGO_TARGET_DIR"
 
       - name: Package ad hoc signed app zip
