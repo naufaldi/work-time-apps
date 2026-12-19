@@ -1,4 +1,4 @@
-name: Rune test packages
+name: Rune desktop packages
 
 on:
   pull_request:
@@ -8,21 +8,72 @@ on:
       - "rune/**"
       - "LICENSE"
   workflow_dispatch:
+    inputs:
+      production:
+        description: Build production candidates from main (does not publish)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 env:
-  WORK_TIME_CLERK_ISSUER: ${{ vars.WORK_TIME_CLERK_ISSUER }}
-  WORK_TIME_CLERK_CLIENT_ID: ${{ vars.WORK_TIME_CLERK_CLIENT_ID }}
-  WORK_TIME_CLERK_SIGN_UP_URL: ${{ vars.WORK_TIME_CLERK_SIGN_UP_URL }}
-  WORK_TIME_SYNC_URL: ${{ vars.WORK_TIME_SYNC_URL }}
+  WORK_TIME_CLERK_ISSUER: ${{ inputs.production && vars.WORK_TIME_CLERK_ISSUER || '' }}
+  WORK_TIME_CLERK_CLIENT_ID: ${{ inputs.production && vars.WORK_TIME_CLERK_CLIENT_ID || '' }}
+  WORK_TIME_CLERK_SIGN_UP_URL: ${{ inputs.production && vars.WORK_TIME_CLERK_SIGN_UP_URL || '' }}
+  WORK_TIME_SYNC_URL: ${{ inputs.production && vars.WORK_TIME_SYNC_URL || '' }}
 
 concurrency:
-  group: rune-package-${{ github.ref }}
+  group: rune-package-${{ github.ref }}-${{ inputs.production || 'test' }}
   cancel-in-progress: true
 
 jobs:
+  linux-x64:
+    name: Linux x64 archive
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out source
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Verify production guard
+        run: python3 -B -m unittest discover -s packaging/rune
+      - name: Check account routing with stale desktop settings
+        working-directory: rune
+        env:
+          WORK_TIME_CLERK_ISSUER: https://clerk.example.invalid
+          WORK_TIME_CLERK_CLIENT_ID: fixture
+          WORK_TIME_CLERK_SIGN_UP_URL: https://accounts.example.invalid/sign-up
+          WORK_TIME_SYNC_URL: https://sync.example.invalid
+          CARGO_PROFILE_RELEASE_OPT_LEVEL: "0"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+          CARGO_PROFILE_RELEASE_LTO: "false"
+        run: cargo test --locked --release --lib packaged_accounts_ignore_stale_login_and_sync_settings
+      - name: Build work-time release
+        run: python3 packaging/rune/build.py ${{ inputs.production && '--production' || '' }}
+      - name: Package and verify Linux archive
+        run: |
+          python3 packaging/rune/linux.py rune-bundle-out
+          cd rune-bundle-out
+          tar -xzf work-time-linux-x64.tar.gz -C "$RUNNER_TEMP"
+          root="$RUNNER_TEMP/work-time-linux-x64"
+          cmp "$root/work-time" ../rune/target/release/work-time
+          "$root/work-time" --licenses > licenses-output.txt
+          grep -q "SIL OPEN FONT LICENSE" licenses-output.txt
+          test -s "$root/LICENSES/THIRD-PARTY-LICENSES/ring-0.17.14/src/polyfill/once_cell/LICENSE-MIT"
+          grep -q x11rb "$root/LICENSES/THIRD-PARTY-NOTICES.md"
+          sha256sum work-time-linux-x64.tar.gz > SHA256SUMS.txt
+      - name: Upload Linux package
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: rune-linux-x64-${{ inputs.production && 'production' || 'test' }}
+          path: |
+            rune-bundle-out/work-time-linux-x64.tar.gz
+            rune-bundle-out/SHA256SUMS.txt
+          if-no-files-found: error
+
   windows-x64:
     name: Windows x64 portable
     runs-on: windows-latest
@@ -40,11 +91,10 @@ jobs:
         run: rustup show active-toolchain
 
       - name: Build work-time release
-        working-directory: rune
         shell: bash
         env:
           RUSTFLAGS: "-C target-feature=+crt-static"
-        run: cargo build --locked --release -p work-time-rune --bin work-time
+        run: python packaging/rune/build.py ${{ inputs.production && '--production' || '' }}
 
       - name: Run core engine tests on this host
         working-directory: rune
@@ -141,7 +191,7 @@ jobs:
       - name: Upload Windows package
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: rune-windows-x64
+          name: rune-windows-x64-${{ inputs.production && 'production' || 'test' }}
           path: |
             rune-bundle-out/work-time-windows-x86_64.zip
             rune-bundle-out/work-time-windows-x86_64/work-time.exe
@@ -176,10 +226,7 @@ jobs:
           rustup show active-toolchain
 
       - name: Build work-time release
-        working-directory: rune
-        run: |
-          uname -m
-          cargo build --locked --release -p work-time-rune --bin work-time
+        run: python3 packaging/rune/build.py ${{ inputs.production && '--production' || '' }}
 
       - name: Run core engine tests on this host
         working-directory: rune
@@ -233,7 +280,7 @@ jobs:
       - name: Upload macOS package
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: rune-macos-arm64
+          name: rune-macos-arm64-${{ inputs.production && 'production' || 'test' }}
           path: |
             rune-bundle-out/work-time-macos-aarch64.app.zip
             rune-bundle-out/work-time.bundle.json

@@ -35,8 +35,7 @@ pub struct SyncConfig {
 
 impl SyncConfig {
     pub fn from_env() -> Result<Option<Self>, String> {
-        let v = std::env::var("WORK_TIME_SYNC_URL")
-            .ok()
+        let v = super::runtime_setting("WORK_TIME_SYNC_URL")
             .or_else(|| option_env!("WORK_TIME_SYNC_URL").map(str::to_string));
         Self::parse(v)
     }

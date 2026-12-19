@@ -24,3 +24,14 @@ pub use service::{
     Revoke,
 };
 pub use view::{AccountUi, Host, receive, view};
+
+fn runtime_setting(key: &str) -> Option<String> {
+    let packaged = option_env!("WORK_TIME_CLERK_ISSUER").is_some()
+        || option_env!("WORK_TIME_CLERK_CLIENT_ID").is_some()
+        || option_env!("WORK_TIME_CLERK_SIGN_UP_URL").is_some()
+        || option_env!("WORK_TIME_SYNC_URL").is_some();
+    if packaged && !cfg!(debug_assertions) {
+        return None;
+    }
+    std::env::var_os(key).map(|value| value.into_string().unwrap_or_default())
+}
