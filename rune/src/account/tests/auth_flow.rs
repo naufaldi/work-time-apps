@@ -323,6 +323,51 @@ fn desktop_overrides_never_mix_providers_or_enable_development_in_release() {
     assert!(cfg.sign_up_url.is_none());
 }
 
+#[cfg(not(debug_assertions))]
+#[test]
+fn packaged_accounts_ignore_stale_login_and_sync_settings() {
+    use crate::account::sync::SyncConfig;
+
+    let Some(issuer) = option_env!("WORK_TIME_CLERK_ISSUER") else {
+        return;
+    };
+    if std::env::var("WORK_TIME_CLERK_ISSUER").as_deref() != Ok("https://stale.invalid") {
+        for complete in [false, true] {
+            let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+            child
+                .args(["--exact", std::thread::current().name().unwrap()])
+                .env("WORK_TIME_CLERK_ISSUER", "https://stale.invalid")
+                .env_remove("WORK_TIME_CLERK_CLIENT_ID")
+                .env_remove("WORK_TIME_CLERK_SIGN_UP_URL")
+                .env("WORK_TIME_SYNC_URL", "https://stale.invalid");
+            if complete {
+                child.env("WORK_TIME_CLERK_CLIENT_ID", "stale");
+            }
+            assert!(child.status().unwrap().success());
+        }
+        return;
+    }
+    let client = option_env!("WORK_TIME_CLERK_CLIENT_ID").unwrap_or_default();
+    if issuer.is_empty() || client.is_empty() {
+        assert!(AuthConfig::from_env().is_err());
+    } else {
+        let login = AuthConfig::from_env().unwrap();
+        assert_eq!(
+            login.issuer.as_str().trim_end_matches('/'),
+            issuer.trim_end_matches('/')
+        );
+        assert_eq!(login.client_id, client);
+        assert_eq!(
+            login.sign_up_url.as_ref().map(|url| url.as_str()),
+            option_env!("WORK_TIME_CLERK_SIGN_UP_URL").filter(|s| !s.is_empty())
+        );
+    }
+    assert_eq!(
+        SyncConfig::from_env().unwrap(),
+        SyncConfig::parse(option_env!("WORK_TIME_SYNC_URL").map(String::from)).unwrap()
+    );
+}
+
 #[test]
 fn desktop_reconfiguration_does_not_send_the_previous_providers_tokens() {
     let (base, store, s) = session_at("provider-change");

@@ -31,6 +31,8 @@ Rune's account tests run two devices against the sync service through `e2e/sync-
 
 This repository is public. It holds no secrets and no encrypted env file. Every variable below is public or local-only.
 
+The four Clerk and sync settings form one package configuration. Debug and unconfigured local builds accept runtime settings. In release builds, setting any of the four at compile time locks the group, including blank values for offline test packages. The desktop packaging workflow takes production settings only on explicit manual dispatch from `main`.
+
 | Variable                         | Scope                         | Purpose                                                                                                             |
 | -------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | `WORK_TIME_CLERK_ISSUER`         | public, runtime or build time | Clerk Frontend API URL (https). Debug defaults to Work Time development only when no Clerk settings exist.          |

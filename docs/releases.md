@@ -1,6 +1,6 @@
 # Release Work Time for desktop
 
-For a public alpha, build against [production](environments.md). Use staging only for private tests. The [Rune packaging workflow](../.github/workflows/rune-package.yml) produces test artifacts. A successful run doesn't publish a release or prove that sign-in works.
+For a public alpha, build against [production](environments.md). Use staging only for private tests. The [Rune packaging workflow](../.github/workflows/rune-package.yml) builds offline test packages by default. A successful run doesn't publish a release or prove that sign-in works.
 
 ## Build from a reviewed commit
 
@@ -13,17 +13,19 @@ Complete the [hosted checks](deployment.md#verify-before-distribution) with a ca
 | `WORK_TIME_CLERK_SIGN_UP_URL` | Hosted Account Portal HTTPS `/sign-up` URL for direct registration |
 | `WORK_TIME_SYNC_URL` | Production Worker HTTPS origin, without `/v1` |
 
-At `4e28085`, the workflow reads matching GitHub Actions variables for both pull requests and manual runs. Production values are unconfirmed. The planned workflow isolates PR test builds from production settings and validates all four variables on a manual production dispatch. Before dispatch, check that the selected commit implements those safeguards. Compare the values with the approved provider and Worker settings. Reject missing or mixed settings. Don't distribute a PR artifact.
+1. Confirm the four public values with the production Clerk and Worker owners. Set the matching GitHub Actions variables. Use HTTPS origins without a trailing slash for issuer and sync.
+2. Pin the [reviewed fingerprint](../packaging/rune/README.md) in `packaging/rune/build.py` once per configuration. The production build stops if the pin is missing or any value changes.
+3. Run the [repository checks](../AGENTS.md#checks). In GitHub Actions, select **Rune desktop packages → Run workflow**, choose `main` and check **production**. Confirm the Linux, Windows and macOS jobs checked out the intended SHA. Only use artifacts ending in `-production` as candidates.
 
-Release builds have no development default. A runtime Clerk override replaces the build-time Clerk group, so test without overrides. Never ship an env file, a staging launcher, a secret or the `e2e-clock` feature.
+Packaged apps ignore runtime Clerk and sync overrides, even on computers previously used for staging. PR builds and manual test builds have these settings locked off. Debug builds and local builds without compiled settings still accept runtime overrides. Never ship an env file, a staging launcher, a secret or the `e2e-clock` feature.
 
-Run the [repository checks](../AGENTS.md#checks) and the native packaging workflow. Confirm both platform jobs checked out the intended SHA. The underlying build command from `rune/` is:
+The underlying build command from `rune/` is:
 
 ```sh
 cargo build --locked --release -p work-time-rune --bin work-time
 ```
 
-The command alone doesn't bundle the app. Keep the [platform notices](../packaging/rune/README.md) and check the package contents, signatures and SHA-256 sums against the exact files users will download.
+The command alone doesn't check the pin or bundle the app. Keep the [platform notices](../packaging/rune/README.md) and check the package contents, signatures and SHA-256 sums against the exact files users will download.
 
 ## Test the download
 
@@ -31,6 +33,7 @@ Use clean OS profiles without developer tools or inherited app settings. Test ea
 
 - Windows x64: double-click `work-time.exe`. For the portable ZIP, extract it fully first.
 - Apple Silicon, macOS 13 or later: unzip and double-click `Work Time.app`.
+- Linux x64: extract `work-time-linux-x64.tar.gz` and open `work-time` from the extracted folder. Check the [runtime libraries](../rune/README.md) on the target distribution.
 
 The baseline Windows build is unsigned. The Mac app uses an ad hoc signature and isn't notarized. If the OS blocks launch, record the blocker and hold that package. Don't tell users to bypass security controls. A runner smoke test doesn't verify a downloaded app.
 

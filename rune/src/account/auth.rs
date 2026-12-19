@@ -67,7 +67,7 @@ impl AuthConfig {
             "WORK_TIME_CLERK_CLIENT_ID",
             "WORK_TIME_CLERK_SIGN_UP_URL",
         ]
-        .map(|key| std::env::var_os(key).map(|v| v.into_string().unwrap_or_default()));
+        .map(super::runtime_setting);
         Self::resolve(
             runtime.each_ref().map(|v| v.as_deref()),
             [
