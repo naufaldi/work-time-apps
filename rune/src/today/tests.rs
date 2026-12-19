@@ -492,6 +492,50 @@ fn play_starts_a_focus_on_that_to_do_and_opens_scene() {
 }
 
 #[test]
+fn in_focus_tracks_the_selected_tasks_saved_estimate_even_with_duplicate_titles() {
+    let mut app = App::new(at(17, 9, 0));
+    app.add("Sketch", 2);
+    let second = app.add("Sketch", 3);
+    app.cmd(TodayCommand::StartFocus {
+        task_id: Some(second.clone()),
+    });
+    let mut rt = window(app, (390.0, 844.0));
+    assert!(says(&rt, "0 / 3 Pomodoros"));
+    advance(&mut rt, 25 * MIN);
+    rt.state.cmd(TodayCommand::StartFocus {
+        task_id: Some(second),
+    });
+    settle(&mut rt);
+    click(&mut rt, "button", "Pause focus");
+    assert!(says(&rt, "1 / 3 Pomodoros"));
+    assert!(shown(&rt, "label", "1 of 3 pomodoros done"));
+    click(&mut rt, "button", "Start focus on Sketch");
+    assert!(says(&rt, "0 / 2 Pomodoros"));
+    assert!(!says(&rt, "1 / 3 Pomodoros"));
+}
+
+#[test]
+fn naming_an_untitled_focus_without_an_estimate_does_not_borrow_one() {
+    let mut app = App::new(at(17, 9, 0));
+    app.snapshot = commands::task_create(
+        &mut app.engine,
+        app.now,
+        commands::TaskCreateArgs {
+            title: "Sketch".into(),
+            estimate: None,
+        },
+    )
+    .unwrap()
+    .snapshot;
+    let mut rt = window(app, (1100.0, 720.0));
+    click(&mut rt, "button", "Start focus without a task");
+    assert!(!says(&rt, "No estimate"));
+    click(&mut rt, "button", "Start focus on Sketch");
+    assert!(says(&rt, "No estimate"));
+    assert!(!shown(&rt, "label", "0 of 2 pomodoros done"));
+}
+
+#[test]
 fn pause_freezes_the_row_clock_and_resume_carries_on() {
     let mut app = four();
     let first = app.snapshot.tasks[0].id.clone();
