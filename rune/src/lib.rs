@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 pub mod account;
+mod activity;
 pub mod app;
 pub mod calendar;
 pub mod engine;

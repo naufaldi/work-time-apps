@@ -77,6 +77,32 @@ fn clocks(rt: &Runtime<AppState>, value: &str) -> usize {
         .count()
 }
 
+#[test]
+fn activity_review_keeps_a_game_inside_focus_separate_and_stops_when_paused() {
+    let mut rig = launch();
+    click(&mut rig, "radio", "Scene");
+    click(&mut rig, "button", "Start focus");
+    click(&mut rig, "radio", "History");
+    click(&mut rig, "button", "Weekly activity");
+    assert!(says(&rig.rt, "Tracking off"));
+    click(&mut rig, "button", "Enable tracking");
+    rig.advance(10 * MIN);
+    click(&mut rig, "button", "Pause tracking");
+    rig.advance(15 * MIN);
+    assert!(says(&rig.rt, "10 min active"));
+    assert!(says(&rig.rt, "25 min focus"));
+    assert!(says(&rig.rt, "1 Pomodoro"));
+    assert!(says(&rig.rt, "Games · 10 min"));
+    click(&mut rig, "button", "By app");
+    assert!(says(&rig.rt, "Minecraft · 10 min"));
+    click(&mut rig, "button", "By category");
+    click(&mut rig, "button", "Edit Minecraft");
+    click(&mut rig, "button", "Learning");
+    assert!(says(&rig.rt, "Learning · 10 min"));
+    assert!(!says(&rig.rt, "Games · 10 min"));
+    assert!(says(&rig.rt, "10 min active"));
+}
+
 fn region(rt: &Runtime<AppState>) -> Option<String> {
     for surface in Surface::ALL {
         if shown(rt, "region", surface.label()) {

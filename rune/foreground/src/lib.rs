@@ -1,0 +1,38 @@
+use work_time_core::activity::Sample;
+
+#[cfg(target_os = "linux")]
+mod x11;
+
+#[cfg(target_os = "linux")]
+pub fn sample() -> Sample {
+    if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        return Sample::Unavailable;
+    }
+    x11::sample().unwrap_or(Sample::Unavailable)
+}
+
+#[cfg(any(target_os = "macos", windows))]
+pub fn sample() -> Sample {
+    unsafe extern "C" {
+        fn foreground(name: *mut u8, capacity: u32, idle: *mut u32) -> i32;
+    }
+    let mut name = [0u8; 512];
+    let mut idle = 0;
+    match unsafe { foreground(name.as_mut_ptr(), name.len() as u32, &mut idle) } {
+        1 => Sample::Locked,
+        2 => Sample::Unknown,
+        0 => match std::ffi::CStr::from_bytes_until_nul(&name)
+            .ok()
+            .and_then(|s| s.to_str().ok())
+        {
+            Some(app) => Sample::App(app.to_owned(), idle.into()),
+            None => Sample::Unknown,
+        },
+        _ => Sample::Unavailable,
+    }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+pub fn sample() -> Sample {
+    Sample::Unavailable
+}
