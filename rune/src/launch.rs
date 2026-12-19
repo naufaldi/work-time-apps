@@ -36,8 +36,7 @@ pub struct Launch {
 
 impl Launch {
     /// The real system: the app data folder, the wall clock, the OS notification centre, the
-    /// keychain and the configured Clerk, Google and sync service (each "isn't set up" when its
-    /// variable is unset).
+    /// keychain and the configured Clerk, Google and sync service.
     pub fn system() -> Self {
         let data_dir = wt_shell::lifecycle::data_dir();
         let clock = wall_clock(&data_dir);

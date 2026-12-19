@@ -251,6 +251,98 @@ fn register_opens_the_hosted_sign_up_page_that_returns_to_the_same_authorize_req
 }
 
 #[test]
+fn desktop_defaults_open_work_time_registration_and_identity_only_sign_in() {
+    let cfg = AuthConfig::resolve([None; 3], [None; 3], true).unwrap();
+    let issuer = "https://climbing-lark-9208.clerk.accounts.dev";
+    assert_eq!(cfg.issuer.origin().ascii_serialization(), issuer);
+    let disc = auth::Discovery {
+        issuer: issuer.into(),
+        authorization_endpoint: format!("{issuer}/oauth/authorize"),
+        token_endpoint: format!("{issuer}/oauth/token"),
+        userinfo_endpoint: None,
+        revocation_endpoint: None,
+    };
+    for mode in [AuthMode::Register, AuthMode::SignIn] {
+        let login = auth::begin(&cfg, &disc, mode).unwrap();
+        let url = if mode == AuthMode::Register {
+            assert_eq!(
+                login.browser_url.host_str(),
+                Some("climbing-lark-9208.accounts.dev")
+            );
+            assert_eq!(login.browser_url.path(), "/sign-up");
+            let portal: HashMap<_, _> = login.browser_url.query_pairs().collect();
+            Url::parse(&portal["redirect_url"]).unwrap()
+        } else {
+            login.browser_url
+        };
+        assert_eq!(url.origin(), cfg.issuer.origin());
+        let params: HashMap<_, _> = url.query_pairs().collect();
+        assert_eq!(params["client_id"], "jsHTSI7po9JUD9FO");
+        assert_eq!(params["scope"], "openid email profile");
+        assert_eq!(params["code_challenge_method"], "S256");
+        assert_eq!(params["redirect_uri"], login.redirect_uri);
+        assert!(!params.contains_key("client_secret"));
+    }
+}
+
+#[test]
+fn desktop_overrides_never_mix_providers_or_enable_development_in_release() {
+    let built = [
+        Some("https://built.example.com"),
+        Some("desktop"),
+        Some("https://portal.example.com/sign-up"),
+    ];
+    assert!(AuthConfig::resolve([None; 3], [None; 3], false).is_err());
+    assert!(
+        AuthConfig::resolve([None; 3], built, false)
+            .unwrap()
+            .sign_up_url
+            .is_some()
+    );
+    assert!(
+        AuthConfig::resolve([Some("https://other.example.com"), None, None], built, true).is_err()
+    );
+    assert!(AuthConfig::resolve([None; 3], [None, Some(""), None], true).is_err());
+    let cfg = AuthConfig::resolve(
+        [Some("https://other.example.com"), Some("other"), None],
+        built,
+        true,
+    )
+    .unwrap();
+    assert_eq!(cfg.issuer.host_str(), Some("other.example.com"));
+    assert_eq!(cfg.client_id, "other");
+    assert!(cfg.sign_up_url.is_none());
+}
+
+#[test]
+fn desktop_reconfiguration_does_not_send_the_previous_providers_tokens() {
+    let (base, store, s) = session_at("provider-change");
+    let generation = s.begin_pending(AuthMode::SignIn).unwrap();
+    let (account, tokens) = ana();
+    s.commit_sign_in(generation, account, &tokens, &|_| Ok(()))
+        .unwrap();
+    let (reopened, _) = crate::account::session::Session::load(
+        base.clone(),
+        AuthConfig::parse(
+            Some("https://other.example.com".into()),
+            Some("client".into()),
+            None,
+        ),
+        Box::new(SharedStore(store.clone(), Default::default())),
+        no_calendar(),
+    );
+    assert_eq!(reopened.view().status, AuthStatus::NeedsSignIn);
+    assert!(reopened.sync_target().is_none());
+    let (result, ()) = reopened
+        .sign_out(false, None, |_| Ok(()), |_| Ok(()), &|_| Ok(()))
+        .unwrap()
+        .unwrap();
+    assert!(result.revoke.is_none());
+    assert_eq!(store.load("user_ana").unwrap(), None);
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
 fn missing_or_unsafe_configuration_is_reported_not_faked() {
     assert!(matches!(
         AuthConfig::parse(None, None, None),

@@ -322,6 +322,33 @@ fn a_refused_deletion_of_this_computers_copy_says_why_beside_the_question() {
 }
 
 #[test]
+fn desktop_registration_without_sync_keeps_work_local_and_allows_sign_out() {
+    let f = fixture();
+    let c = computer(temp_base("local-registration"), Some(&f.issuer), None);
+    let mut rt = window(c.accounts.view());
+    rt.state.service = Some(c.accounts.clone());
+    click(&mut rt, "button", "Account: Sign in");
+    click(&mut rt, "button", "Register");
+    until("registration returns to the local account", || {
+        c.accounts.step();
+        for u in c.updates.lock().unwrap().drain(..) {
+            receive(&mut rt.state.account, u);
+        }
+        settle(&mut rt);
+        says(&rt, "Sync isn't set up")
+    });
+    assert!(says(
+        &rt,
+        "Signed in as ana@example.com. Work stays on this computer, separate from other accounts."
+    ));
+    assert!(!shown(&rt, "button", "Sync now"));
+    click(&mut rt, "button", "Sign out");
+    until("back to local use", || {
+        c.accounts.view().auth.status == AuthStatus::SignedOut
+    });
+}
+
+#[test]
 fn signing_in_through_the_panel_reaches_the_account_on_the_real_service() {
     let f = fixture();
     let c = computer(temp_base("panel"), Some(&f.issuer), Some(&f.sync));

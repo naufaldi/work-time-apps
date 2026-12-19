@@ -31,15 +31,18 @@ The shared sync service in `sync-service/` and its test fixture run on Bun. See 
 
 ## Sign-in configuration (public values only)
 
-Sign-in is off until a Clerk instance exists. The app reads three **public** values, either from the environment at runtime or baked in at build time:
+In a debug build, open **Account → Sign in** or **Register** to use Work Time's Clerk development instance. Use test identities only. Google sign-in there requests basic identity, not Calendar access. You can also keep working without an account.
+
+Release builds have no development default. Set the public values below when building or running the app. The Windows and macOS packaging workflow reads matching GitHub Actions **variables**, not secrets. Set the issuer and client ID together: any runtime Clerk setting replaces the entire build-time group. A blank issuer disables sign-in. Changing issuers or upgrading from a saved session without an issuer requires signing in again; local work is retained.
 
 | Variable                      | What it is                                                                          |
 | ----------------------------- | ----------------------------------------------------------------------------------- |
 | `WORK_TIME_CLERK_ISSUER`      | The Clerk Frontend API URL, e.g. `https://your-app.clerk.accounts.dev`              |
 | `WORK_TIME_CLERK_CLIENT_ID`   | The client id of a Clerk OAuth application of the **public** type (PKCE, no secret) |
 | `WORK_TIME_CLERK_SIGN_UP_URL` | Optional. The hosted Account Portal sign-up page, used by Register                  |
+| `WORK_TIME_SYNC_URL`          | Optional HTTPS base URL of the matching sync service. Without it, work stays local. |
 
-Never put a Clerk secret key in this app or this repository. The desktop app is a public client.
+Register `http://127.0.0.1/callback` for the public client with PKCE required. The app selects an available loopback port and requests `openid email profile`. Without a separate sign-up URL, choose registration on the hosted sign-in page. Never put a Clerk secret key in this app or this repository.
 
 ## License
 
