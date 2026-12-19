@@ -208,6 +208,18 @@ describe("Clerk verifier", () => {
     expect(await verify("at")).toEqual({ ok: true, accountId: "user_ana" });
   });
 
+  test("a token for another OAuth client cannot access this app's records", async () => {
+    const verify = clerkVerifier({
+      apiUrl: "https://api.clerk.test/v1",
+      secretKey: "fixture",
+      clientId: "desktop",
+      fetch: backend(
+        Response.json({ subject: "user_ana", client_id: "other", revoked: false, expired: false }),
+      ),
+    });
+    expect(await verify("at")).toMatchObject({ ok: false, status: 401 });
+  });
+
   test("a revoked token is refused, and an unreachable Clerk is not mistaken for revocation", async () => {
     const revoked = clerkVerifier({
       apiUrl: "https://api.clerk.test/v1",

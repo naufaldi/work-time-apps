@@ -149,6 +149,7 @@ export function startFakeClerk(port = 4555) {
         if (!g) return json({ errors: [{ code: "resource_not_found" }] }, 404);
         return json({
           object: "clerk_idp_oauth_access_token",
+          client_id: "desktop",
           subject: g.user.sub,
           revoked: g.revoked,
           expired: false,

@@ -12,6 +12,7 @@ export type Verifier = (accessToken: string) => Promise<Verdict>;
 export function clerkVerifier(options: {
   apiUrl: string;
   secretKey: string;
+  clientId?: string;
   fetch?: typeof fetch;
 }): Verifier {
   const doFetch = options.fetch ?? fetch;
@@ -21,6 +22,7 @@ export function clerkVerifier(options: {
     try {
       res = await doFetch(endpoint, {
         method: "POST",
+        redirect: "manual",
         headers: {
           authorization: `Bearer ${options.secretKey}`,
           "content-type": "application/json",
@@ -37,13 +39,17 @@ export function clerkVerifier(options: {
     if (!res.ok) return { ok: false, status: 401, reason: "token not accepted" };
     const body = (await res.json().catch(() => null)) as {
       subject?: unknown;
+      client_id?: unknown;
       revoked?: unknown;
       expired?: unknown;
     } | null;
-    if (!body || typeof body.subject !== "string" || body.subject.length === 0) {
+    if (!body || typeof body.subject !== "string" || !/^user_[\w-]+$/.test(body.subject)) {
       return { ok: false, status: 401, reason: "no subject" };
     }
-    if (body.revoked === true || body.expired === true) {
+    if (options.clientId !== undefined && body.client_id !== options.clientId) {
+      return { ok: false, status: 401, reason: "wrong OAuth application" };
+    }
+    if (body.revoked !== false || body.expired !== false) {
       return { ok: false, status: 401, reason: "token revoked or expired" };
     }
     return { ok: true, accountId: body.subject };
