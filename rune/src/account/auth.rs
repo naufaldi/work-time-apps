@@ -266,9 +266,13 @@ pub fn begin(
         .append_pair("code_challenge_method", "S256");
     let browser_url = match (mode, &cfg.sign_up_url) {
         (AuthMode::Register, Some(sign_up)) => {
+            let mut consent = sign_up.clone();
+            consent.set_path("/oauth-consent");
+            consent.set_query(authorize.query());
+            consent.set_fragment(None);
             let mut u = sign_up.clone();
             u.query_pairs_mut()
-                .append_pair("redirect_url", authorize.as_str());
+                .append_pair("redirect_url", consent.as_str());
             u
         }
         _ => authorize,

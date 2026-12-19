@@ -240,14 +240,19 @@ fn register_opens_the_hosted_sign_up_page_that_returns_to_the_same_authorize_req
     let pending = auth::begin(&cfg, &disc, AuthMode::Register).unwrap();
     assert_eq!(pending.browser_url.host_str(), Some("accounts.example.com"));
     let back: HashMap<String, String> = pending.browser_url.query_pairs().into_owned().collect();
-    let authorize = Url::parse(&back["redirect_url"]).unwrap();
-    assert!(
-        authorize
-            .as_str()
-            .starts_with(&format!("{}/oauth/authorize", f.issuer))
-    );
-    let q: HashMap<String, String> = authorize.query_pairs().into_owned().collect();
+    let consent = Url::parse(&back["redirect_url"]).unwrap();
+    assert_eq!(consent.origin(), pending.browser_url.origin());
+    assert_eq!(consent.path(), "/oauth-consent");
+    let q: HashMap<String, String> = consent.query_pairs().into_owned().collect();
     assert_eq!(q["state"], pending.state);
+    assert_eq!(q["nonce"], pending.nonce);
+    assert_eq!(q["redirect_uri"], pending.redirect_uri);
+    assert_eq!(q["response_type"], "code");
+    assert_eq!(q["code_challenge"], auth::pkce_challenge(&pending.verifier));
+    browser_approves(&f, &consent, None);
+    let code = pending.wait(NEVER, Duration::from_secs(5)).unwrap();
+    let (_, account) = auth::exchange(&cfg, &disc, &pending, &code, 1_797_238_800_000).unwrap();
+    assert_eq!(account.email.as_deref(), Some("ana@example.com"));
 }
 
 #[test]
@@ -271,11 +276,15 @@ fn desktop_defaults_open_work_time_registration_and_identity_only_sign_in() {
             );
             assert_eq!(login.browser_url.path(), "/sign-up");
             let portal: HashMap<_, _> = login.browser_url.query_pairs().collect();
-            Url::parse(&portal["redirect_url"]).unwrap()
+            let consent = Url::parse(&portal["redirect_url"]).unwrap();
+            assert_eq!(consent.origin(), login.browser_url.origin());
+            assert_eq!(consent.path(), "/oauth-consent");
+            consent
         } else {
+            assert_eq!(login.browser_url.origin(), cfg.issuer.origin());
+            assert_eq!(login.browser_url.path(), "/oauth/authorize");
             login.browser_url
         };
-        assert_eq!(url.origin(), cfg.issuer.origin());
         let params: HashMap<_, _> = url.query_pairs().collect();
         assert_eq!(params["client_id"], "jsHTSI7po9JUD9FO");
         assert_eq!(params["scope"], "openid email profile");

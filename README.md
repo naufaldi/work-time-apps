@@ -42,7 +42,7 @@ Release builds have no development default. Set the public values below when bui
 | `WORK_TIME_CLERK_SIGN_UP_URL` | Optional. The hosted Account Portal sign-up page, used by Register                  |
 | `WORK_TIME_SYNC_URL`          | Optional HTTPS base URL of the matching sync service. Without it, work stays local. |
 
-Register `http://127.0.0.1/callback` for the public client with PKCE required. The app selects an available loopback port and requests `openid email profile`. Without a separate sign-up URL, choose registration on the hosted sign-in page. Never put a Clerk secret key in this app or this repository.
+Register `http://127.0.0.1/callback` for the public client with PKCE required. The app selects an available loopback port and requests `openid email profile`. For direct registration, use the hosted Account Portal `/sign-up` URL with its default `/oauth-consent` page on the same origin. If you host consent elsewhere, omit the sign-up URL and choose **Sign up** on Clerk's sign-in page. Never put a Clerk secret key in this app or this repository.
 
 ## License
 
