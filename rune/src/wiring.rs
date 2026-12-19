@@ -92,6 +92,7 @@ pub struct AppState {
     pub today: TodayState,
     pub scene: Scene,
     pub history: HistoryState,
+    pub(crate) activity: Option<crate::activity::Pane>,
     pub water: WaterState,
     pub calendar: CalendarState,
     pub notifications: NotifyState,
@@ -124,6 +125,7 @@ impl AppState {
             today: TodayState::default(),
             scene: Scene::default(),
             history: HistoryState::default(),
+            activity: None,
             water: WaterState::default(),
             calendar: CalendarState::new(services.calendar),
             notifications: NotifyState::new(services.notifications),
@@ -201,6 +203,7 @@ impl AppState {
         let mut changed = false;
         if prev.is_none_or(|p| p.profile != snap.profile) {
             if prev.is_some() {
+                self.activity = None;
                 self.scene = Scene::default();
                 self.today = TodayState::default();
                 self.extra = ExtraSheet::default();
@@ -276,7 +279,10 @@ impl AppState {
     fn leave(&mut self, from: Surface) {
         match from {
             Surface::Scene => self.scene.leave(),
-            Surface::History => history::hide(&mut self.history),
+            Surface::History => {
+                self.activity = None;
+                history::hide(&mut self.history)
+            }
             _ => {}
         }
     }
@@ -376,6 +382,9 @@ impl scene::Host for AppState {
 }
 
 impl history::Host for AppState {
+    fn open_activity(&mut self) {
+        crate::activity::open(self);
+    }
     fn snapshot(&self) -> &Snapshot {
         self.shell
             .snapshot
@@ -574,6 +583,7 @@ pub fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
                 true
             }
             Update::History(reply) => receive_history(state, reply, tx),
+            Update::Activity(reply) => crate::activity::receive(state, reply),
             Update::Water(reply) => state.snapshot().is_some() && water::receive(state, reply, tx),
         };
     }
@@ -581,7 +591,11 @@ pub fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
         changed |= water::poll(state, tx);
     }
     if state.surface == Surface::History && state.snapshot().is_some() {
-        changed |= history::poll(state, tx);
+        if state.activity.is_some() {
+            crate::activity::poll(state)
+        } else {
+            changed |= history::poll(state, tx);
+        }
     }
     changed |= calendar::sync(&mut state.calendar);
     changed |= notifications::sync(&mut state.notifications);

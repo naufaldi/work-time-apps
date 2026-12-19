@@ -10,6 +10,7 @@
 //! - [`notify`], [`mini`] and [`tray`]: alert words and delivery boundary, the mini window's
 //!   one action, and the tray's text, each without the operating system.
 //! - [`commands`]: the typed boundary every surface calls.
+pub mod activity;
 pub mod commands;
 pub mod db;
 pub mod engine;

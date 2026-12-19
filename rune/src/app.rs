@@ -40,7 +40,10 @@ pub type ScreenView = fn(&AppState, &mut Cx<AppState>) -> El;
 pub const SCREENS: [(Surface, ScreenView); 4] = [
     (Surface::Today, today::view),
     (Surface::Scene, scene_body),
-    (Surface::History, history::view),
+    (Surface::History, |s, cx| match &s.activity {
+        Some(pane) => crate::activity::view(pane, &Ui::install(cx)),
+        None => history::view(s, cx),
+    }),
     (Surface::Water, water::view),
 ];
 

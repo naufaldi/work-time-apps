@@ -8,6 +8,7 @@ use crate::model::*;
 /// The single owner of the timer phase. Every input runs `reconcile` first (TRD §3.1),
 /// except `resolve_gap`, and every state change commits in one transaction.
 pub struct Engine {
+    pub(crate) activity: crate::activity::Tracker,
     conn: Connection,
     device_id: String,
     /// Last moment the process is known to have been alive and ticking.
@@ -166,6 +167,7 @@ impl Engine {
                 r.get(0)
             })?;
         Ok(Self {
+            activity: Default::default(),
             conn,
             device_id,
             last_alive: heartbeat,
@@ -277,6 +279,7 @@ impl Engine {
             tx.commit()?;
         }
         self.mark_alive(now)?;
+        self.activity.tick(now);
         Ok(alerts)
     }
 

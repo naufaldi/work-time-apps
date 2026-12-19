@@ -19,6 +19,7 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "ee8292efbc2fae95cba79
 rune-headless = { git = "https://github.com/anomalyco/rune", rev = "ee8292efbc2fae95cba793cdda7db67c8221f25f" }
 rune-notify = { git = "https://github.com/anomalyco/rune", rev = "ee8292efbc2fae95cba793cdda7db67c8221f25f" }
 work-time-core = { path = "core" }
+work-time-foreground = { path = "foreground" }
 work-time-ui = { path = "ui" }
 work-time-shell = { path = "src/shell" }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
@@ -42,7 +43,7 @@ winresource = { version = "0.1.34", default-features = false }
 rune = { git = "https://github.com/anomalyco/rune", rev = "ee8292efbc2fae95cba793cdda7db67c8221f25f", features = ["test-support", "woff2"] }
 
 [workspace]
-members = ["ui", "core", "src/shell"]
+members = ["ui", "core", "foreground", "src/shell"]
 
 [profile.release]
 lto = "thin"

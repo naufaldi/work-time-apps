@@ -123,6 +123,7 @@ pub enum Update {
     },
     /// History's answer to one of its requests.
     History(crate::history::HistoryReply),
+    Activity(crate::activity::Reply),
     /// Water's answer to one of its requests.
     Water(crate::water::WaterReply),
 }
