@@ -8,5 +8,7 @@ fn main() {
         print!("{}", wt_ui::typography::FONT_LICENSE);
         return;
     }
+    #[cfg(windows)]
+    rune::set_app_icon_resource(1);
     work_time_rune::launch::launch();
 }

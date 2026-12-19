@@ -43,7 +43,7 @@ foreach ($path in $standalone, $portable) {
         [NativeIcon]::PrintWindow($window, $dc, 2)
         $graphics.ReleaseHdc($dc)
         $graphics.Dispose()
-        $image.Save("$PWD/title.png", [Drawing.Imaging.ImageFormat]::Png)
+        $image.Save("$PWD/rune-bundle-out/title.png", [Drawing.Imaging.ImageFormat]::Png)
         $image.Dispose()
 
         $large = $small = [IntPtr]::Zero
@@ -53,6 +53,17 @@ foreach ($path in $standalone, $portable) {
         Write-Output "${path}: extracted=$count caption=$caption taskbar=$taskbar"
         if (!$count -or $caption -eq [IntPtr]::Zero -or $taskbar -eq [IntPtr]::Zero) {
             throw "Missing Work Time icon"
+        }
+        foreach ($handle in $large, $small, $caption, $taskbar) {
+            $bitmap = [Drawing.Icon]::FromHandle($handle).ToBitmap()
+            $middle = $bitmap.Width / 2
+            $yellow = $bitmap.GetPixel($bitmap.Width * 10 / 32, $middle)
+            $tomato = $bitmap.GetPixel($bitmap.Width * 12 / 32, $middle)
+            $bitmap.Dispose()
+            if ($yellow.R -lt 220 -or $yellow.G -lt 170 -or $yellow.B -gt 120 -or
+                $tomato.R -lt 200 -or $tomato.G -gt 140 -or $tomato.B -gt 110) {
+                throw "Expected Work Time's yellow ring and tomato center: $yellow $tomato"
+            }
         }
     } finally {
         if (!$app.HasExited) { $app.Kill(); $app.WaitForExit() }
