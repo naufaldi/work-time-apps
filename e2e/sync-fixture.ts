@@ -9,12 +9,19 @@ import { startFakeClerk } from "./fake-clerk";
 // Port 0 on both servers: each fixture gets a port the system picks, so fixtures started at
 // the same moment can never be handed the same one.
 const clerk = startFakeClerk(0);
-const { server } = startFromEnv({
-  CLERK_SECRET_KEY: clerk.secret,
-  CLERK_API_URL: clerk.apiUrl,
-  SYNC_PORT: "0",
-  SYNC_HOST: "127.0.0.1",
-});
+const worker =
+  process.env.WORK_TIME_TEST_D1 === "1"
+    ? await (await import("./local-worker")).localWorker(clerk)
+    : null;
+const sync =
+  worker?.url ??
+  startFromEnv({
+    CLERK_SECRET_KEY: clerk.secret,
+    WORK_TIME_CLERK_CLIENT_ID: "desktop",
+    CLERK_API_URL: clerk.apiUrl,
+    SYNC_PORT: "0",
+    SYNC_HOST: "127.0.0.1",
+  }).server.url.toString();
 const control = Bun.serve({
   port: 0,
   hostname: "127.0.0.1",
@@ -38,10 +45,11 @@ const control = Bun.serve({
 console.log(
   JSON.stringify({
     issuer: clerk.issuer,
-    sync: server.url.toString(),
+    sync,
     control: control.url.toString(),
   }),
 );
 for await (const _ of Bun.stdin.stream()) {
 }
+await worker?.close();
 process.exit(0);

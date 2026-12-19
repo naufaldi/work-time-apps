@@ -44,7 +44,7 @@ This repository is public. It holds no secrets and no encrypted env file. Every 
 
 The Clerk secret key never belongs in this app.
 
-The sync service in `sync-service/` (Bun, `bun run sync-service`) reads its own variables. They are set where the service runs, never committed and never given to the desktop app:
+The [sync service](sync-service/README.md) runs on a Cloudflare Worker with the `DB` D1 binding, or locally on Bun (`bun run sync-service`). Both require `WORK_TIME_CLERK_CLIENT_ID` matching the desktop OAuth client and the **server-only** `CLERK_SECRET_KEY`. Only Bun accepts the API URL, SQLite path and listener overrides:
 
 | Variable                 | Scope                | Purpose                                                                 |
 | ------------------------ | -------------------- | ----------------------------------------------------------------------- |
@@ -53,4 +53,4 @@ The sync service in `sync-service/` (Bun, `bun run sync-service`) reads its own 
 | `SYNC_DB`                | local, service only  | SQLite file for synced records. Defaults to in-memory (tests only).     |
 | `SYNC_HOST`, `SYNC_PORT` | local, service only  | Listen address. Default `127.0.0.1:8787`.                               |
 
-`bun run test` (or `bun test sync-service`) covers the service. Rune's account tests, including `cargo test --locked --workspace` from `rune/`, run two devices against it through `e2e/sync-fixture.ts`, so they need `bun` on the PATH.
+`bun run test` covers both storage backends. `WORK_TIME_TEST_D1=1` (test only) runs the Rune sync fixture against isolated local workerd/D1 instead of Bun SQLite. Install the frozen Bun dependencies first. No live Clerk or Cloudflare credentials are needed for either fixture.
