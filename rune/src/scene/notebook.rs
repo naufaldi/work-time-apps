@@ -181,7 +181,7 @@ pub(super) fn view<S: Host>(ui: &Ui, state: &Scene, s: &Snapshot) -> El {
                         if let Some(s) = h.snapshot() {
                             let action = h.scene().start(Some(id.clone()), s.phase);
                             h.dispatch(Event::Engine(action));
-                            tx.focus("scene/tasks", true);
+                            tx.focus("scene/tasks", tx.focus_visible());
                         }
                     })
                     .build(ui),

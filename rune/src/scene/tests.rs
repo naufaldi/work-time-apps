@@ -164,6 +164,45 @@ fn quick_add_does_not_retime_focus_and_pause_holds_until_resume() {
 }
 
 #[test]
+fn notebook_play_preserves_pointer_and_keyboard_focus_visibility() {
+    let (mut rt, f) = start((1100., 700.));
+    for title in ["Read notes", "Draft outline"] {
+        rt.state.dispatch(Event::Engine(Command::TaskCreate(
+            work_time_core::commands::TaskCreateArgs {
+                title: title.into(),
+                estimate: None,
+            },
+        )));
+    }
+    sync(&mut rt, &f);
+    rt.click_by_role("button", "Show list");
+    sync(&mut rt, &f);
+    rt.click_by_role("button", "Play Read notes");
+    sync(&mut rt, &f);
+    assert_eq!(
+        rt.state.snapshot().unwrap().task_title.as_deref(),
+        Some("Read notes")
+    );
+    assert!(!rt.elements().iter().any(|e| e.focus_visible));
+
+    key(&mut rt, rune::Key::Tab);
+    assert!(rt.elements().iter().any(|e| {
+        e.focus_visible && e.accessible_name.as_deref() == Some("Play Draft outline")
+    }));
+    key(&mut rt, rune::Key::Enter);
+    sync(&mut rt, &f);
+    assert_eq!(
+        rt.state.snapshot().unwrap().task_title.as_deref(),
+        Some("Draft outline")
+    );
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|e| e.role == "list" && e.focus_visible)
+    );
+}
+
+#[test]
 fn notebook_play_uses_the_next_category_then_waits_for_a_manual_break() {
     let (mut rt, f) = start((1100., 660.));
     capture(&mut rt, "ready");
