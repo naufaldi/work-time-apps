@@ -304,11 +304,14 @@ fn mini_button(ui: &Ui, on_scene: bool) -> El {
     };
     face = if on_scene {
         face.fill(Color::WHITE.alpha(0.55))
+            .hover_fill(c.surface)
+            .press_fill(c.line2)
     } else {
-        face.fill(c.surface)
-            .border(1.5, c.line2)
-            .box_shadow(shadow::lip(0.1))
-            .hover_fill(c.paper)
+        ui.paper_button(
+            face.fill(c.surface)
+                .border(1.5, c.line2)
+                .box_shadow(shadow::lip(0.1)),
+        )
     };
     let mut acts = Acts::default();
     acts.press(|s: &mut AppState| s.shell.open_mini());

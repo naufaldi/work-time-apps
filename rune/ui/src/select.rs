@@ -95,7 +95,6 @@ impl<S: 'static> PickList<S> {
             .center_y()
             .radius(radius::ROUND)
             .fill(c.quiet)
-            .hover_fill(c.quiet.mix(c.line2, 0.35))
             .opacity(if self.disabled { 0.5 } else { 1.0 })
             .child(
                 text(current_label)
@@ -122,7 +121,11 @@ impl<S: 'static> PickList<S> {
             .options(&options)
             .current(self.current.as_deref())
             .disabled(self.disabled)
-            .trigger(trigger)
+            .trigger(if self.disabled {
+                trigger
+            } else {
+                ui.paper_button(trigger)
+            })
             .surface(surface)
             .transition(
                 rune::Transition::scale(motion::ENTER_SCALE).combined(rune::Transition::opacity()),

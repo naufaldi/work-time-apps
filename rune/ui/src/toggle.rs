@@ -299,6 +299,8 @@ impl ViewSwitch {
                     .h(height)
                     .px(if stack { 0.0 } else { 16.0 })
                     .radius(radius::ROUND)
+                    .hover_fill(ink.alpha(0.18))
+                    .press_fill(ink.alpha(0.30))
                     .center()
                     .gap(8.0)
                     .child(

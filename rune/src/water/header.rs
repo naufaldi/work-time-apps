@@ -75,8 +75,6 @@ pub fn header<S: Host>(s: &S, ui: &Ui) -> El {
         .gap(6.0)
         .items_center()
         .corners([999.0, 0.0, 0.0, 999.0])
-        .hover_fill(rgb(0x78643C).alpha(0.08))
-        .press_fill(rgb(0x78643C).alpha(0.16))
         .opacity(if busy { 0.6 } else { 1.0 })
         .help(format!("Log {usual_text}"))
         .child(drop(20.0))
@@ -90,7 +88,7 @@ pub fn header<S: Host>(s: &S, ui: &Ui) -> El {
                 .a11y_hidden(),
         );
     let log_button = pressable(
-        face,
+        if busy { face } else { ui.paper_button(face) },
         format!("Log {usual_text}. {}", water_summary(w)),
         busy,
         |s: &mut S, _| log(s, None, None),
@@ -107,16 +105,18 @@ pub fn header<S: Host>(s: &S, ui: &Ui) -> El {
         } else {
             Color::TRANSPARENT
         })
-        .hover_fill(rgb(0x78643C).alpha(0.08))
         .help("Water tab")
         .child(
             icon(&icons::CHEVRON_RIGHT, 14.0)
                 .color(if s.water_shown() { c.ink } else { c.soft })
                 .a11y_hidden(),
         );
-    let open = pressable(open_face, "Open the Water tab", false, |s: &mut S, _| {
-        s.open_water()
-    });
+    let open = pressable(
+        ui.paper_button(open_face),
+        "Open the Water tab",
+        false,
+        |s: &mut S, _| s.open_water(),
+    );
     row()
         .key("water/header")
         .role("group")

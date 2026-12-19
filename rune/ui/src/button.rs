@@ -12,6 +12,17 @@ use crate::tokens::{motion, radius, shadow};
 use crate::typography as ty;
 use crate::ui::Ui;
 
+impl Ui {
+    pub fn paper_button(&self, face: El) -> El {
+        face.hover_fill(self.c.quiet.mix(self.c.line2, 0.55))
+            .press_fill(self.c.line2)
+    }
+
+    fn dark_button(&self, face: El, fill: Color) -> El {
+        face.hover_fill(fill.mix(self.c.soft, 0.4)).press_fill(fill)
+    }
+}
+
 /// One of the three tactile sizes from the design: `.pill`, `.go` and `.play`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tactile {
@@ -180,10 +191,12 @@ impl TactileButton {
         if let Some(k) = self.hint {
             face = face.child(kbd_on_dark(&k));
         }
-        let press = m.lip - 1.0;
-        let face = face
-            .press_offset(0.0, press)
-            .press_motion(motion::PRESS, motion::PRESS);
+        if !self.disabled {
+            face = ui
+                .dark_button(face, c.pill)
+                .press_offset(0.0, m.lip - 1.0)
+                .press_motion(motion::PRESS, motion::PRESS);
+        }
         let face = hl::Button::new(face)
             .label(self.name)
             .disabled(self.disabled)
@@ -349,24 +362,24 @@ impl Button {
                 .color(ink)
                 .a11y_hidden(),
         );
-        face = match self.variant {
-            _ if lip.is_none() && !ghost => face.hover_fill(c.quiet.mix(c.line2, 0.35)),
-            Variant::Ghost => face.border(1.5, c.line2).hover_fill(c.ink.alpha(0.04)),
-            _ => face.box_shadow(shadow::top_light(0.18)),
-        };
-        if lip.is_some() {
-            face = face
-                .press_offset(0.0, 2.0)
-                .press_motion(motion::PRESS, motion::PRESS);
-        } else {
-            face = face.press_fill(if ghost {
-                c.ink.alpha(0.08)
-            } else {
-                c.quiet.mix(c.line2, 0.6)
-            });
+        if ghost {
+            face = face.border(1.5, c.line2);
+        } else if lip.is_some() {
+            face = face.box_shadow(shadow::top_light(0.18));
         }
         if self.disabled {
             face = face.opacity(0.45);
+        } else if lip.is_some() {
+            face = if self.variant == Variant::Danger {
+                face.hover_fill(c.danger.mix(c.danger_edge, 0.5))
+                    .press_fill(c.danger_edge)
+            } else {
+                ui.dark_button(face, fill)
+            }
+            .press_offset(0.0, 2.0)
+            .press_motion(motion::PRESS, motion::PRESS);
+        } else {
+            face = ui.paper_button(face);
         }
         if self.autofocus {
             face = face.autofocus();
@@ -411,7 +424,6 @@ pub fn icon_button<S: 'static>(
         .fill(c.surface)
         .border(1.5, c.line2)
         .box_shadow(shadow::lip(0.12))
-        .hover_fill(c.paper)
         .press_scale(0.96)
         .press_motion(motion::PRESS, motion::PRESS)
         .center()
@@ -419,7 +431,10 @@ pub fn icon_button<S: 'static>(
         .child(icon(glyph, 16.0).color(c.ink).a11y_hidden());
     let mut acts = Acts::default();
     acts.press(on_press);
-    hl::Button::new(face).label(label).with_acts(acts).build()
+    hl::Button::new(ui.paper_button(face))
+        .label(label)
+        .with_acts(acts)
+        .build()
 }
 
 /// A keycap on paper (`kbd`).

@@ -296,7 +296,6 @@ pub fn view<S: Host>(s: &S, cx: &mut Cx<S>, layer: &mut Vec<El>) -> Option<El> {
         .fill(ui.c.surface)
         .border(1.5, ui.c.line2)
         .box_shadow(shadow::lip(0.1))
-        .hover_fill(ui.c.quiet)
         .child(dot(&ui, chip.tone))
         .child(
             text(chip.text.clone())
@@ -314,7 +313,7 @@ pub fn view<S: Host>(s: &S, cx: &mut Cx<S>, layer: &mut Vec<El>) -> Option<El> {
             s.account_mut().open = true;
         }
     });
-    let trigger = hl::Button::new(trigger)
+    let trigger = hl::Button::new(ui.paper_button(trigger))
         .label(format!("Account: {}", chip.text))
         .with_acts(acts)
         .build();
