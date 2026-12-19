@@ -164,6 +164,51 @@ fn quick_add_does_not_retime_focus_and_pause_holds_until_resume() {
 }
 
 #[test]
+fn quick_entry_keeps_the_chosen_list_state_and_active_focus() {
+    let (mut rt, f) = start((720., 464.));
+    let jot = |rt: &mut Runtime<Window>, title: &str| {
+        rt.click_by_role("textbox", "Quick add");
+        key(rt, rune::Key::Text(title.into()));
+        key(rt, rune::Key::Enter);
+        sync(rt, &f);
+    };
+    jot(&mut rt, "Draft outline");
+    rt.click_by_role("button", "Show list");
+    sync(&mut rt, &f);
+    rt.click_by_role("button", "Play Draft outline");
+    sync(&mut rt, &f);
+    let deadline = rt.state.snapshot().unwrap().deadline_ms.unwrap();
+    rt.click_by_role("button", "Hide list");
+    sync(&mut rt, &f);
+
+    jot(&mut rt, "Read notes");
+    assert!(!rt.elements().iter().any(|e| e.role == "list"));
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|e| e.text.as_deref() == Some("2 open"))
+    );
+    rt.focus_by_role("button", "Show list");
+    key(&mut rt, rune::Key::Enter);
+    sync(&mut rt, &f);
+    rt.find_by_role("button", "Play Read notes").unwrap();
+    jot(&mut rt, "Check references");
+    advance(&f, 4000);
+    sync(&mut rt, &f);
+    rt.find_by_role("button", "Hide list").unwrap();
+    rt.find_by_role("button", "Play Check references").unwrap();
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|e| e.text.as_deref() == Some("Focusing"))
+    );
+    let s = rt.state.snapshot().unwrap();
+    assert_eq!(s.task_title.as_deref(), Some("Draft outline"));
+    assert_eq!(s.deadline_ms, Some(deadline));
+    assert!(!s.paused);
+}
+
+#[test]
 fn notebook_play_preserves_pointer_and_keyboard_focus_visibility() {
     let (mut rt, f) = start((1100., 700.));
     for title in ["Read notes", "Draft outline"] {
