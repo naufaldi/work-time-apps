@@ -61,29 +61,46 @@ pub(crate) fn secure_url(url: &Url) -> bool {
 }
 
 impl AuthConfig {
-    /// Runtime environment first, then values baked in at build time.
     pub fn from_env() -> Result<Self, AuthError> {
-        let read = |runtime: &str, built: Option<&'static str>| {
-            std::env::var(runtime)
-                .ok()
-                .or_else(|| built.map(str::to_string))
-                .map(|v| v.trim().to_string())
-                .filter(|v| !v.is_empty())
-        };
-        Self::parse(
-            read(
-                "WORK_TIME_CLERK_ISSUER",
+        let runtime = [
+            "WORK_TIME_CLERK_ISSUER",
+            "WORK_TIME_CLERK_CLIENT_ID",
+            "WORK_TIME_CLERK_SIGN_UP_URL",
+        ]
+        .map(|key| std::env::var_os(key).map(|v| v.into_string().unwrap_or_default()));
+        Self::resolve(
+            runtime.each_ref().map(|v| v.as_deref()),
+            [
                 option_env!("WORK_TIME_CLERK_ISSUER"),
-            ),
-            read(
-                "WORK_TIME_CLERK_CLIENT_ID",
                 option_env!("WORK_TIME_CLERK_CLIENT_ID"),
-            ),
-            read(
-                "WORK_TIME_CLERK_SIGN_UP_URL",
                 option_env!("WORK_TIME_CLERK_SIGN_UP_URL"),
-            ),
+            ],
+            cfg!(debug_assertions),
         )
+    }
+
+    pub(super) fn resolve(
+        runtime: [Option<&str>; 3],
+        built: [Option<&str>; 3],
+        development: bool,
+    ) -> Result<Self, AuthError> {
+        let values = if runtime.iter().any(Option::is_some) {
+            runtime
+        } else if built.iter().any(Option::is_some) || !development {
+            built
+        } else {
+            [
+                Some("https://climbing-lark-9208.clerk.accounts.dev"),
+                Some("jsHTSI7po9JUD9FO"),
+                Some("https://climbing-lark-9208.accounts.dev/sign-up"),
+            ]
+        };
+        let [issuer, client, sign_up] = values.map(|v| {
+            v.map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+        });
+        Self::parse(issuer, client, sign_up)
     }
 
     pub fn parse(
@@ -98,9 +115,14 @@ impl AuthConfig {
         };
         let issuer = Url::parse(&issuer)
             .map_err(|_| AuthError::Unconfigured("The Clerk issuer isn't a valid URL.".into()))?;
-        if !secure_url(&issuer) {
+        if !secure_url(&issuer)
+            || !issuer.username().is_empty()
+            || issuer.password().is_some()
+            || issuer.query().is_some()
+            || issuer.fragment().is_some()
+        {
             return Err(AuthError::Unconfigured(
-                "The Clerk issuer must use https.".into(),
+                "Use the Clerk HTTPS issuer without credentials, a query or a fragment.".into(),
             ));
         }
         let sign_up_url = match sign_up {

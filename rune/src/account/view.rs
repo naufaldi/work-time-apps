@@ -537,7 +537,14 @@ fn signed_in<S: Host>(ui: &Ui, v: &AccountView, a: &AccountUi, blocker: Option<&
         matches!(a.stage, Stage::DeleteAccount { .. }) && blocker.is_none() && can_remove;
     let mut out = Vec::new();
     if !removing {
-        out.push(note(ui, "account/note", copy::signed_in_note(&who)));
+        let message = if syncing {
+            copy::signed_in_note(&who)
+        } else {
+            format!(
+                "Signed in as {who}. Work stays on this computer, separate from other accounts."
+            )
+        };
+        out.push(note(ui, "account/note", message));
     }
     if let Some(l) = copy::sync_label(sync) {
         let mut line = row()

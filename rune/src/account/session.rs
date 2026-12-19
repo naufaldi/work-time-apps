@@ -44,6 +44,7 @@ pub struct Session {
 #[derive(Serialize, Deserialize)]
 struct Saved {
     account: Account,
+    issuer: Option<String>,
 }
 
 /// Same file `work_time_core::profile` reads when it cleans up.
@@ -161,7 +162,10 @@ impl Session {
             (Some(s), _) => {
                 let has_tokens = matches!(store.load(&s.account.id), Ok(Some(_)));
                 let dir = account_profile(&base, &s.account.id);
-                let status = if has_tokens && config.is_ok() {
+                let same_issuer = config
+                    .as_ref()
+                    .is_ok_and(|cfg| s.issuer.as_deref() == Some(cfg.issuer.as_str()));
+                let status = if has_tokens && same_issuer {
                     AuthStatus::SignedIn
                 } else {
                     AuthStatus::NeedsSignIn
@@ -361,6 +365,7 @@ impl Session {
         };
         let saved = serde_json::to_vec(&Saved {
             account: account.clone(),
+            issuer: self.config.as_ref().ok().map(|cfg| cfg.issuer.to_string()),
         })
         .map_err(|e| e.to_string())
         .and_then(|b| write_atomic(&saved_path(&self.base), &b));
@@ -508,7 +513,9 @@ impl Session {
             return Err(e);
         }
         self.generation.fetch_add(1, Ordering::SeqCst);
-        let tokens = self.store.load(&account.id).ok().flatten();
+        let revoke = self
+            .sync_target()
+            .and_then(|_| self.load_tokens(&account.id));
         let cleaned = finish_sign_out(
             &self.base,
             self.store.as_ref(),
@@ -527,7 +534,6 @@ impl Session {
             Err(_) => UNFINISHED_CLEANUP,
         }
         .to_string();
-        let revoke = tokens.filter(|_| self.config.is_ok());
         let message = if revoke.is_some() {
             done.clone()
         } else {

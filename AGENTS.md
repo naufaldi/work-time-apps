@@ -33,7 +33,7 @@ This repository is public. It holds no secrets and no encrypted env file. Every 
 
 | Variable                         | Scope                         | Purpose                                                                                                             |
 | -------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `WORK_TIME_CLERK_ISSUER`         | public, runtime or build time | Clerk Frontend API URL (https). Unset means sign-in shows "isn't set up".                                           |
+| `WORK_TIME_CLERK_ISSUER`         | public, runtime or build time | Clerk Frontend API URL (https). Debug defaults to Work Time development only when no Clerk settings exist.          |
 | `WORK_TIME_CLERK_CLIENT_ID`      | public, runtime or build time | Client id of the Clerk OAuth application (public client, PKCE).                                                     |
 | `WORK_TIME_CLERK_SIGN_UP_URL`    | public, optional              | Hosted sign-up page for Register.                                                                                   |
 | `WORK_TIME_GOOGLE_CLIENT_ID`     | public, runtime or build time | App-owned Google OAuth desktop client for the read-only Calendar grant. Unset means Calendar shows "isn't set up".  |

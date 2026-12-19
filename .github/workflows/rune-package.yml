@@ -12,6 +12,12 @@ on:
 permissions:
   contents: read
 
+env:
+  WORK_TIME_CLERK_ISSUER: ${{ vars.WORK_TIME_CLERK_ISSUER }}
+  WORK_TIME_CLERK_CLIENT_ID: ${{ vars.WORK_TIME_CLERK_CLIENT_ID }}
+  WORK_TIME_CLERK_SIGN_UP_URL: ${{ vars.WORK_TIME_CLERK_SIGN_UP_URL }}
+  WORK_TIME_SYNC_URL: ${{ vars.WORK_TIME_SYNC_URL }}
+
 concurrency:
   group: rune-package-${{ github.ref }}
   cancel-in-progress: true
