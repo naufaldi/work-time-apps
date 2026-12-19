@@ -697,7 +697,9 @@ impl Rows<'_> {
             meta = meta.child(pips(ui, done_n, planned));
         }
         if t.estimate.is_some() {
-            meta = meta.child(est_chip(ui, done_n, planned));
+            meta = meta.child(est_chip(ui, done_n, planned, active));
+        } else if active {
+            meta = meta.child(text("No estimate").font(ty::SMALL).color(c.soft));
         }
         if !active || t.focus_ms > 0 {
             meta = meta.child(
@@ -998,7 +1000,12 @@ fn fuse(ui: &Ui, progress: f32) -> El {
 }
 
 /// The estimate chip `1 / 2 🍅` beside the pips (`.est`): 12pt bold in a line-coloured pill.
-fn est_chip(ui: &Ui, done: u32, planned: u32) -> El {
+fn est_chip(ui: &Ui, done: u32, planned: u32, active: bool) -> El {
+    let unit = match (active, planned) {
+        (false, _) => "🍅",
+        (true, 1) => "Pomodoro",
+        (true, _) => "Pomodoros",
+    };
     row()
         .px(8.0)
         .py(1.0)
@@ -1007,7 +1014,7 @@ fn est_chip(ui: &Ui, done: u32, planned: u32) -> El {
         .role("label")
         .label(format!("{done} of {planned} pomodoros done"))
         .child(
-            text(format!("{done} / {planned} 🍅"))
+            text(format!("{done} / {planned} {unit}"))
                 .font(TextStyle::new(12.0, 700.0).family(Family::Named(ty::UI_FAMILY)))
                 .color(ui.c.ink)
                 .a11y_hidden(),
