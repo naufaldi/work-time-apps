@@ -203,6 +203,57 @@ fn notebook_play_preserves_pointer_and_keyboard_focus_visibility() {
 }
 
 #[test]
+fn compact_notebook_keeps_the_focused_duplicate_clear_of_the_scroll_edges() {
+    let (mut rt, f) = start((720., 464.));
+    for _ in 0..5 {
+        rt.state.dispatch(Event::Engine(Command::TaskCreate(
+            work_time_core::commands::TaskCreateArgs {
+                title: "Read notes".into(),
+                estimate: Some(3),
+            },
+        )));
+    }
+    sync(&mut rt, &f);
+    rt.click_by_role("button", "Show list");
+    sync(&mut rt, &f);
+    key(&mut rt, rune::Key::Tab);
+    for _ in 0..5 {
+        key(&mut rt, rune::Key::Tab);
+        sync(&mut rt, &f);
+        let play = rt.elements().into_iter().find(|e| e.focus_visible).unwrap();
+        assert_eq!(play.accessible_name.as_deref(), Some("Play Read notes"));
+        let [_, top, _, height] = rect(&rt, "scene/tasks");
+        let [_, y, width, h] = play.rect;
+        assert!(width >= 44. && h >= 44.);
+        assert!(
+            y >= top + 2. && y + h <= top + height - 2.,
+            "Play {y}..{} crowds the list edges {top}..{}",
+            y + h,
+            top + height
+        );
+    }
+    let expected = rt
+        .state
+        .snapshot()
+        .unwrap()
+        .tasks
+        .last()
+        .unwrap()
+        .id
+        .clone();
+    key(&mut rt, rune::Key::Enter);
+    sync(&mut rt, &f);
+    assert_eq!(rt.state.snapshot().unwrap().task_id, Some(expected));
+    assert_eq!(
+        rt.elements()
+            .iter()
+            .filter(|e| e.accessible_name.as_deref() == Some("Play Read notes"))
+            .count(),
+        4
+    );
+}
+
+#[test]
 fn notebook_play_uses_the_next_category_then_waits_for_a_manual_break() {
     let (mut rt, f) = start((1100., 660.));
     capture(&mut rt, "ready");
