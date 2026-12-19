@@ -152,57 +152,71 @@ pub fn publish(port: &dyn TrayPort, snap: &Snapshot) {
 }
 
 const SIDE: u32 = 32;
+const INK: [u8; 3] = [0x1D, 0x17, 0x12];
+const YELLOW: [u8; 3] = [0xFF, 0xD4, 0x52];
 const PIP: [u8; 3] = [0xEF, 0x4F, 0x35];
 const WHITE: [u8; 3] = [0xFF, 0xFF, 0xFF];
 
-/// The tomato pip from the window's brand mark. The badge kind adds the break-waiting mark in
+/// The Work Time play mark. The badge kind adds the break-waiting mark in
 /// the top-right corner (shown on Windows, where the tray has no title).
 pub fn icon(kind: TrayIconKind) -> TrayIcon {
-    TrayIcon::rgba(SIDE, SIDE, icon_pixels(kind))
+    let mut icon = TrayIcon::rgba(SIDE, SIDE, icon_pixels(kind));
+    for side in [16, 20, 22, 24, 44] {
+        icon = icon.with_rgba(side, side, render(side, kind));
+    }
+    icon
 }
 
 pub fn icon_pixels(kind: TrayIconKind) -> Vec<u8> {
-    let mut rgba = vec![0u8; (SIDE * SIDE * 4) as usize];
-    let c = SIDE as f32 / 2.0;
-    paint_disc(&mut rgba, c, c, SIDE as f32 * 0.40, PIP);
+    render(SIDE, kind)
+}
+
+fn render(side: u32, kind: TrayIconKind) -> Vec<u8> {
+    let mut rgba = vec![0u8; (side * side * 4) as usize];
+    let size = side as f32;
+    let c = size / 2.0;
+    let corner = (size * 0.25).round();
+    let play_left = (size * 0.10).round();
+    for y in 0..side {
+        for x in 0..side {
+            let i = ((y * side + x) * 4) as usize;
+            let dx = x as f32 + 0.5 - c;
+            let dy = (y as f32 + 0.5 - c).abs();
+            let edge = (dx.abs() - corner).max(0.0).hypot((dy - corner).max(0.0));
+            blend(&mut rgba, i, INK, coverage(edge, c - corner));
+            let radius = dx.hypot(dy);
+            blend(&mut rgba, i, YELLOW, coverage(radius, size * 0.375));
+            blend(&mut rgba, i, PIP, coverage(radius, size * 0.23));
+            let play = coverage(-dx, play_left).min(coverage(dy + dx * 0.6, size * 0.10));
+            blend(&mut rgba, i, INK, play);
+        }
+    }
     if kind == TrayIconKind::Badge && cfg!(target_os = "windows") {
-        badge(&mut rgba);
+        badge(&mut rgba, side);
     }
     rgba
 }
 
-fn badge(rgba: &mut [u8]) {
-    let short = SIDE as f32;
-    let radius = (short * 0.24).max(3.0);
+fn badge(rgba: &mut [u8], side: u32) {
+    let short = side as f32;
+    let radius = (short * 0.19).max(3.0);
     let ring = (short * 0.055).max(1.0);
-    let margin = (short * 0.02).max(0.5);
     let outer = radius + ring;
-    let cx = short - outer - margin;
-    let cy = outer + margin;
-    paint_disc(rgba, cx, cy, outer, WHITE);
-    paint_disc(rgba, cx, cy, radius, PIP);
-    for y in 0..SIDE {
-        for x in 0..SIDE {
+    let cy = outer.round() + 0.5;
+    let cx = short - cy;
+    let stroke = (radius * 0.15).max(0.5);
+    for y in 0..side {
+        for x in 0..side {
             let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
-            let bar_y = py.clamp(cy - radius * 0.38, cy + radius * 0.04);
-            let bar = coverage((px - cx).hypot(py - bar_y), radius * 0.14);
-            let dot = coverage((px - cx).hypot(py - (cy + radius * 0.43)), radius * 0.15);
-            let a = bar.max(dot);
-            if a > 0.0 {
-                blend(rgba, ((y * SIDE + x) * 4) as usize, WHITE, a);
-            }
-        }
-    }
-}
-
-fn paint_disc(rgba: &mut [u8], cx: f32, cy: f32, r: f32, color: [u8; 3]) {
-    for y in 0..SIDE {
-        for x in 0..SIDE {
-            let d = (x as f32 + 0.5 - cx).hypot(y as f32 + 0.5 - cy);
-            let a = coverage(d, r);
-            if a > 0.0 {
-                blend(rgba, ((y * SIDE + x) * 4) as usize, color, a);
-            }
+            let i = ((y * side + x) * 4) as usize;
+            let d = (px - cx).hypot(py - cy);
+            blend(rgba, i, WHITE, coverage(d, outer));
+            blend(rgba, i, PIP, coverage(d, radius));
+            let bar_y = py.clamp(cy - (radius * 0.45).round(), cy);
+            let bar = coverage((px - cx).hypot(py - bar_y), stroke);
+            let dot_y = cy + (radius * 0.5).round();
+            let dot = coverage((px - cx).hypot(py - dot_y), stroke);
+            blend(rgba, i, WHITE, bar.max(dot));
         }
     }
 }
@@ -224,4 +238,24 @@ fn blend(out: &mut [u8], i: usize, color: [u8; 3], alpha: f32) {
         out[i + o] = (v.clamp(0.0, 1.0) * 255.0).round() as u8;
     }
     out[i + 3] = (out_a * 255.0).round() as u8;
+}
+
+#[test]
+fn tray_shows_the_play_mark_inside_the_tomato_and_yellow_ring() {
+    for side in [16, 32] {
+        let mut pixels = render(side, TrayIconKind::Base);
+        let scale = side as usize / 16;
+        let pixel = |x: usize, y: usize| {
+            let i = (y * side as usize + x) * scale * 4;
+            &pixels[i..i + 4]
+        };
+        assert_eq!(pixel(0, 0)[3], 0);
+        assert!(matches!(pixel(8, 8), [0..=60, 0..=60, 0..=60, 255]));
+        assert!(matches!(pixel(5, 8), [200..=255, 0..=120, 0..=100, 255]));
+        assert!(matches!(pixel(3, 8), [220..=255, 170..=255, 0..=120, 255]));
+        badge(&mut pixels, side);
+        assert!(pixels.as_chunks::<4>().0.contains(&[255; 4]));
+        let center = (side * side / 2 + side / 2) as usize * 4;
+        assert!(pixels[center] <= 60);
+    }
 }
