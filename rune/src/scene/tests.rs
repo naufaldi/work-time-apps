@@ -57,6 +57,49 @@ fn capture(rt: &mut Runtime<Window>, name: &str) {
 }
 
 #[test]
+fn hovering_scene_controls_highlights_only_until_leave_without_activating() {
+    let (mut rt, f) = start((1100., 820.));
+    rt.set_system_reduced_motion(true);
+    rt.click_by_role("button", "Start focus");
+    sync(&mut rt, &f);
+    rt.pointer_move(2., 400.);
+    sync(&mut rt, &f);
+    let deadline = rt.state.snapshot().unwrap().deadline_ms;
+    let mut missing = Vec::new();
+    for control in rt
+        .elements()
+        .into_iter()
+        .filter(|e| !e.exiting && matches!(e.role, "radio" | "button" | "combobox"))
+    {
+        let name = control.accessible_name.unwrap();
+        let [x, y, w, h] = control.rect;
+        rt.pointer_move(x + w / 2., y + h / 2.);
+        sync(&mut rt, &f);
+        let hovered = rt.find_by_role(control.role, &name).unwrap();
+        assert_eq!(hovered.rect, control.rect, "{name} moved");
+        if hovered.effective_fill == control.effective_fill {
+            missing.push(name.clone());
+        }
+        if matches!(
+            name.as_str(),
+            "Pause" | "History" | "Add to Today" | "Mini window"
+        ) {
+            capture(&mut rt, &name);
+        }
+        rt.pointer_move(2., 400.);
+        sync(&mut rt, &f);
+        let left = rt.find_by_role(control.role, &name).unwrap();
+        assert_eq!(
+            left.effective_fill, control.effective_fill,
+            "{name} stayed highlighted"
+        );
+    }
+    assert_eq!(rt.state.surface, Surface::Scene);
+    assert_eq!(rt.state.snapshot().unwrap().deadline_ms, deadline);
+    assert!(missing.is_empty(), "no hover feedback on {missing:?}");
+}
+
+#[test]
 fn every_landscape_shows_the_same_live_countdown() {
     let (mut rt, f) = start((1200., 700.));
     rt.state

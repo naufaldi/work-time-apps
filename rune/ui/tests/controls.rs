@@ -155,6 +155,29 @@ fn disabled_controls_ignore_clicks_but_stay_named() {
 }
 
 #[test]
+fn only_enabled_buttons_respond_visually_to_hover() {
+    let mut rt = runtime(Row::default(), row_view, (600.0, 400.0));
+    for name in [
+        "Start focus on Write the report",
+        "Start focus on Archive",
+        "Save",
+        "Sync now",
+    ] {
+        let rest = rt.find_by_role("button", name).unwrap();
+        let [x, y, w, h] = rest.rect;
+        rt.pointer_move(x + w / 2., y + h / 2.);
+        settle(&mut rt);
+        let hovered = rt.find_by_role("button", name).unwrap();
+        assert_eq!(
+            hovered.effective_fill != rest.effective_fill,
+            !rest.disabled,
+            "{name}"
+        );
+    }
+    assert_eq!((rt.state.starts, rt.state.saves), (0, 0));
+}
+
+#[test]
 fn a_pointer_press_does_not_show_the_keyboard_focus_ring() {
     let mut rt = runtime(Row::default(), row_view, (600.0, 400.0));
     click(&mut rt, "notify");

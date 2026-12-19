@@ -30,7 +30,6 @@ fn trigger<S: Host>(ui: &Ui, blocked: bool) -> El {
         .fill(c.surface)
         .border(1.5, c.line2)
         .box_shadow(shadow::lip(0.1))
-        .hover_fill(c.paper)
         .center()
         .help(if blocked {
             copy::TRIGGER_BLOCKED
@@ -51,7 +50,7 @@ fn trigger<S: Host>(ui: &Ui, blocked: bool) -> El {
     }
     let mut acts = Acts::default();
     acts.press_tx(toggle_panel::<S>);
-    hl::Button::new(face)
+    hl::Button::new(ui.paper_button(face))
         .label(if blocked {
             copy::TRIGGER_BLOCKED
         } else {
