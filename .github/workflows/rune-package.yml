@@ -59,7 +59,7 @@ jobs:
           $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
           $out = Join-Path $env:GITHUB_WORKSPACE "rune-bundle-out"
           New-Item -ItemType Directory -Force -Path $out | Out-Null
-          rune bundle --manifest-path rune/Cargo.toml --package work-time-rune --bin work-time --bin-path rune/target/release/work-time.exe --name "Work Time" --id dev.naufaldi.worktime --version 0.1.0 --icon packaging/rune/icons/icon.ico --format win-dir --format win-zip --out-dir $out --resource "LICENSE:LICENSES/LICENSE" --resource "rune/ui/assets/fonts/OFL.txt:LICENSES/FONT-LICENSES.txt" --resource "packaging/rune/Rune-LICENSE.txt:LICENSES/RUNE-LICENSE.txt" --resource "packaging/rune/Rune-THIRD_PARTY_NOTICES.md:LICENSES/RUNE-THIRD-PARTY-NOTICES.md" --resource "packaging/rune/notices/windows-x64/THIRD-PARTY-NOTICES.md:LICENSES/THIRD-PARTY-NOTICES.md" --resource "packaging/rune/notices/windows-x64/THIRD-PARTY-LICENSES:LICENSES/THIRD-PARTY-LICENSES"
+          rune bundle --manifest-path rune/Cargo.toml --package work-time-rune --bin work-time --bin-path rune/target/release/work-time.exe --name "Work Time" --id dev.naufaldi.worktime --version 0.1.0 --format win-dir --format win-zip --out-dir $out --resource "LICENSE:LICENSES/LICENSE" --resource "rune/ui/assets/fonts/OFL.txt:LICENSES/FONT-LICENSES.txt" --resource "packaging/rune/Rune-LICENSE.txt:LICENSES/RUNE-LICENSE.txt" --resource "packaging/rune/Rune-THIRD_PARTY_NOTICES.md:LICENSES/RUNE-THIRD-PARTY-NOTICES.md" --resource "packaging/rune/notices/windows-x64/THIRD-PARTY-NOTICES.md:LICENSES/THIRD-PARTY-NOTICES.md" --resource "packaging/rune/notices/windows-x64/THIRD-PARTY-LICENSES:LICENSES/THIRD-PARTY-LICENSES"
 
       - name: Verify package
         shell: pwsh
@@ -128,6 +128,10 @@ jobs:
           Write-Output $line
           Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "- Windows launch smoke: $line"
 
+      - name: Check standalone and portable Windows icons
+        shell: pwsh
+        run: ./rune/e2e/windows-icon.ps1 -Exe rune-bundle-out/work-time-windows-x86_64/work-time.exe -Zip rune-bundle-out/work-time-windows-x86_64.zip
+
       - name: Upload Windows package
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -140,6 +144,7 @@ jobs:
             rune-bundle-out/licenses-output.txt
             rune-bundle-out/signing-status.txt
             rune-bundle-out/launch-smoke.txt
+            rune-bundle-out/title.png
             rune-bundle-out/notices-check.txt
             rune-bundle-out/work-time-windows-x86_64/LICENSES
           if-no-files-found: error
