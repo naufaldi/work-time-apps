@@ -104,52 +104,35 @@ fn play<S: Host>(ui: &Ui, id: String, title: &str, disabled: bool) -> El {
 pub(super) fn view<S: Host>(ui: &Ui, state: &Scene, s: &Snapshot) -> El {
     let book = &state.notebook;
     let count = s.tasks.iter().filter(|t| t.done_at.is_none()).count();
-    let width = (ui.width - 32.).min(510.);
+    let width = (ui.width - 32.).min(520.);
+    let open_count = text(format!("{count} open"))
+        .key("scene/open-count")
+        .font(ty::CHIP)
+        .color(ui.c.ink)
+        .live_region(LiveRegion::Polite);
     let toggle_label = if book.open { "Hide list" } else { "Show list" };
     let mut acts = Acts::default();
     acts.press(|h: &mut S| {
         let b = &mut h.scene_mut().notebook;
         b.open = !b.open;
     });
-    let toggle = hl::Button::new(
-        ui.paper_button(
-            row()
-                .key("scene/list-toggle")
-                .h(ui.target(38.))
-                .px(8.)
-                .radius(10.)
-                .center()
-                .gap(6.)
-                .child(text(toggle_label).font(ty::SETTING).color(ui.c.soft))
-                .child(
-                    icon(
-                        if book.open {
-                            &icons::CHEVRON_DOWN
-                        } else {
-                            &icons::CHEVRON_RIGHT
-                        },
-                        14.,
-                    )
-                    .color(ui.c.soft)
-                    .a11y_hidden(),
-                ),
-        ),
-    )
-    .label(toggle_label)
-    .with_acts(acts)
-    .build();
-    let status = if let Some(error) = &book.error {
-        text(error).font(ty::ERROR).color(ui.c.error)
-    } else if book.added_until.is_some() {
-        text("Added to Today · timer untouched")
-            .font(ty::CHIP)
-            .color(ui.c.ink)
-    } else {
-        text(format!("{count} open"))
-            .font(ty::CHIP)
-            .color(ui.c.soft)
+    let toggle = |face| {
+        hl::Button::new(ui.paper_button(face))
+            .label(toggle_label)
+            .expanded(book.open)
+            .with_acts(acts)
+            .build()
+            .described_by("scene/open-count")
     };
-    let mut slip = col()
+    let face = row()
+        .key("scene/list-toggle")
+        .px(10.)
+        .radius(10.)
+        .center()
+        .gap(6.)
+        .focus_ring(2., -2., ui.c.ink)
+        .child(text(toggle_label).font(ty::SETTING).color(ui.c.ink));
+    let slip = col()
         .key("scene/notebook")
         .role("group")
         .label("Today notebook")
@@ -160,7 +143,7 @@ pub(super) fn view<S: Host>(ui: &Ui, state: &Scene, s: &Snapshot) -> El {
             Some(if ui.height < 620. { 10. } else { 24. }),
         )
         .w(width)
-        .padding(8.)
+        .padding(if book.open { 8. } else { 14. })
         .gap(5.)
         .radius(16.)
         .fill(ui.c.surface)
@@ -170,86 +153,122 @@ pub(super) fn view<S: Host>(ui: &Ui, state: &Scene, s: &Snapshot) -> El {
                 .size(72., 18.)
                 .rotate(0.025)
                 .fill(ui.c.marker.alpha(0.68)),
-        )
-        .child(
+        );
+    let entry = quick_entry::<S>(ui, book);
+    let error = book.error.as_ref().map(|message| {
+        text(message)
+            .key("scene/validation")
+            .font(ty::ERROR)
+            .color(ui.c.error)
+            .live_region(LiveRegion::Assertive)
+    });
+    if !book.open {
+        return slip.children(error).child(
             row()
                 .w_full()
                 .center_y()
                 .gap(10.)
-                .pl(6.)
-                .child(text("Today").font(ty::BRAND))
-                .child(status.live_region(LiveRegion::Polite).shrink().truncate())
-                .child(el().grow(1.))
-                .child(toggle),
+                .child(toggle(
+                    face.h(ui.target(50.))
+                        .fill(ui.c.marker_tint)
+                        .child(text("·").font(ty::CHIP).a11y_hidden())
+                        .child(open_count)
+                        .child(text("+").font(ty::BUTTON).a11y_hidden()),
+                ))
+                .child(entry.grow(1.).min_w(0.)),
         );
-    if book.open {
-        let max = (ui.height * 0.34 - 115.).clamp(ROW_HEIGHT, 166.);
-        let mut list = col()
-            .key("scene/tasks")
-            .role("list")
-            .label("Open tasks in Today")
-            .focusable(true)
-            .focus_ring(2., -2., ui.c.soft)
-            .focus_ring_radius(12.)
-            .w_full()
-            .h((count.max(1) as f32 * ROW_HEIGHT).min(max))
-            .min_h(0.)
-            .scroll_margin(3.)
-            .scroll(ScrollSpec::default());
-        if count == 0 {
-            list = list.child(
-                text("Nothing open in Today. Jot a to-do below.")
-                    .font(ty::BODY)
-                    .px(8.)
-                    .py(6.),
-            );
-        }
-        for task in s.tasks.iter().filter(|t| t.done_at.is_none()) {
-            let active = s.phase == "focus" && s.task_id.as_ref() == Some(&task.id);
-            let id = task.id.clone();
-            let mut item = row()
-                .key(format!("scene/task/{id}"))
-                .w_full()
-                .center_y()
-                .gap(8.)
-                .px(8.)
-                .h(ROW_HEIGHT)
-                .min_h(ROW_HEIGHT)
-                .child(
-                    text(&task.title)
-                        .font(if active { ty::BUTTON } else { ty::BODY })
-                        .grow(1.)
-                        .min_w(0.)
-                        .truncate(),
-                );
-            if active {
-                item = item.child(
-                    text("Focusing")
-                        .font(ty::SMALL)
-                        .px(10.)
-                        .py(5.)
-                        .radius(14.)
-                        .fill(ui.c.marker_tint),
-                );
-            } else {
-                if let Some(plan) = task.estimate {
-                    item = item.child(
-                        text(format!("{} / {plan}", task.pomodoros))
-                            .font(ty::SMALL)
-                            .color(ui.c.soft),
-                    );
-                }
-                item = item.child(play::<S>(
-                    ui,
-                    id,
-                    &task.title,
-                    matches!(s.phase, "break" | "gapPending"),
-                ));
-            }
-            list = list.child(item);
-        }
-        slip = slip.child(list);
     }
+    let header = row()
+        .w_full()
+        .center_y()
+        .gap(10.)
+        .pl(6.)
+        .child(text("Today").font(ty::BRAND))
+        .child(open_count)
+        .children(error.map(|e| e.shrink().truncate()))
+        .child(el().grow(1.))
+        .child(toggle(
+            face.h(ui.target(38.)).child(
+                icon(&icons::CHEVRON_DOWN, 14.)
+                    .color(ui.c.soft)
+                    .a11y_hidden(),
+            ),
+        ));
+    slip.child(header)
+        .child(task_list::<S>(ui, s, count))
+        .child(entry.w_full())
+}
+
+fn task_list<S: Host>(ui: &Ui, s: &Snapshot, count: usize) -> El {
+    let max = (ui.height * 0.34 - 115.).clamp(ROW_HEIGHT, 166.);
+    let mut list = col()
+        .key("scene/tasks")
+        .role("list")
+        .label("Open tasks in Today")
+        .focusable(true)
+        .focus_ring(2., -2., ui.c.soft)
+        .focus_ring_radius(12.)
+        .w_full()
+        .h((count.max(1) as f32 * ROW_HEIGHT).min(max))
+        .min_h(0.)
+        .scroll_margin(3.)
+        .scroll(ScrollSpec::default());
+    if count == 0 {
+        list = list.child(
+            text("Nothing open in Today. Jot a to-do below.")
+                .font(ty::BODY)
+                .px(8.)
+                .py(6.),
+        );
+    }
+    for task in s.tasks.iter().filter(|t| t.done_at.is_none()) {
+        let active = s.phase == "focus" && s.task_id.as_ref() == Some(&task.id);
+        let id = task.id.clone();
+        let mut item = row()
+            .key(format!("scene/task/{id}"))
+            .w_full()
+            .center_y()
+            .gap(8.)
+            .px(8.)
+            .h(ROW_HEIGHT)
+            .min_h(ROW_HEIGHT)
+            .child(
+                text(&task.title)
+                    .font(if active { ty::BUTTON } else { ty::BODY })
+                    .grow(1.)
+                    .min_w(0.)
+                    .truncate(),
+            );
+        if active {
+            item = item.child(
+                text("Focusing")
+                    .font(ty::SMALL)
+                    .px(10.)
+                    .py(5.)
+                    .radius(14.)
+                    .fill(ui.c.marker_tint),
+            );
+        } else {
+            if let Some(plan) = task.estimate {
+                item = item.child(
+                    text(format!("{} / {plan}", task.pomodoros))
+                        .font(ty::SMALL)
+                        .color(ui.c.soft),
+                );
+            }
+            item = item.child(play::<S>(
+                ui,
+                id,
+                &task.title,
+                matches!(s.phase, "break" | "gapPending"),
+            ));
+        }
+        list = list.child(item);
+    }
+    list
+}
+
+fn quick_entry<S: Host>(ui: &Ui, book: &Notebook) -> El {
     let button = Button::new("scene/add", "Add to Today")
         .compact()
         .dimmed(book.jot.text.trim().is_empty())
@@ -261,15 +280,17 @@ pub(super) fn view<S: Host>(ui: &Ui, state: &Scene, s: &Snapshot) -> El {
     let jot = TextField::new("scene/jot", "Quick add", |h: &mut S| {
         &mut h.scene_mut().notebook.jot
     })
-    .placeholder("Jot a to-do — the timer keeps running")
+    .placeholder(if book.added_until.is_some() {
+        "Added to Today"
+    } else {
+        "Jot a to-do…"
+    })
     .on_submit(add::<S>)
     .build(&field_ui, &book.jot);
-    slip.child(
-        row()
-            .w_full()
-            .center_y()
-            .gap(10.)
-            .child(el().grow(1.).min_w(0.).child(jot))
-            .child(button),
-    )
+    row()
+        .key("scene/entry")
+        .center_y()
+        .gap(10.)
+        .child(el().grow(1.).min_w(0.).child(jot))
+        .child(button)
 }
