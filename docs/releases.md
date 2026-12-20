@@ -25,6 +25,8 @@ The underlying build command from `rune/` is:
 cargo build --locked --release -p work-time-rune --bin work-time
 ```
 
+On Windows, release builds use the GUI subsystem (`work-time.exe` PE subsystem `windows-gui`, 2) so opening Work Time shows only its desktop window and never a console or terminal. Debug builds (`cargo run` or `cargo build` without `--release`) keep the console subsystem and its diagnostics. A release executable launched without inherited standard handles routes missing stdout/stderr to `NUL` so Rune's startup diagnostics do not panic, while redirected output (such as `--licenses` capture) still works. The packaging build and workflow check the PE subsystem and exercise an isolated no-handle launch on Windows.
+
 The command alone doesn't check the pin or bundle the app. Keep the [platform notices](../packaging/rune/README.md) and check the package contents, signatures and SHA-256 sums against the exact files users will download.
 
 ## Test the download

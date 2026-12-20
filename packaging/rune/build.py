@@ -6,6 +6,15 @@ import subprocess
 from pathlib import Path
 
 PRODUCTION_SHA256 = "e2a1a078615fe16dc50aac4850168f8f03642a6fb3e4782a623586e757d7573e"
+PE_SUBSYSTEM_OFFSET = 68
+PE32_MAGIC = 0x10B
+PE32_PLUS_MAGIC = 0x20B
+WINDOWS_GUI_SUBSYSTEM = 2
+WINDOWS_CONSOLE_SUBSYSTEM = 3
+SUBSYSTEM_NAMES = {
+    WINDOWS_GUI_SUBSYSTEM: "windows-gui",
+    WINDOWS_CONSOLE_SUBSYSTEM: "windows-console",
+}
 KEYS = (
     "WORK_TIME_CLERK_ISSUER",
     "WORK_TIME_CLERK_CLIENT_ID",
@@ -79,10 +88,60 @@ def verify_payload(payload, settings):
             raise SystemExit(f"Unexpected release marker: {marker.decode('ascii')}")
 
 
+def windows_pe_subsystem(payload):
+    if len(payload) < 0x40 or payload[:2] != b"MZ":
+        raise SystemExit("Not a Windows PE image: missing DOS header")
+    pe_offset = int.from_bytes(payload[0x3C:0x40], "little")
+    header_end = pe_offset + 24 + PE_SUBSYSTEM_OFFSET + 2
+    if pe_offset < 0x40 or header_end > len(payload):
+        raise SystemExit("Truncated Windows PE header")
+    if payload[pe_offset : pe_offset + 4] != b"PE\0\0":
+        raise SystemExit("Not a Windows PE image: missing PE signature")
+    optional_magic = int.from_bytes(payload[pe_offset + 24 : pe_offset + 26], "little")
+    if optional_magic not in (PE32_MAGIC, PE32_PLUS_MAGIC):
+        raise SystemExit(
+            f"Unsupported Windows optional header magic: {optional_magic:#x}"
+        )
+    subsystem_offset = pe_offset + 24 + PE_SUBSYSTEM_OFFSET
+    return int.from_bytes(payload[subsystem_offset : subsystem_offset + 2], "little")
+
+
+def verify_windows_subsystem(payload, expected=WINDOWS_GUI_SUBSYSTEM):
+    subsystem = windows_pe_subsystem(payload)
+    if subsystem != expected:
+        expected_name = SUBSYSTEM_NAMES.get(expected, str(expected))
+        actual_name = SUBSYSTEM_NAMES.get(subsystem, "unknown")
+        raise SystemExit(
+            f"Windows executable must use the {expected_name} subsystem, "
+            f"found {subsystem} ({actual_name})"
+        )
+    return subsystem
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--production", action="store_true")
+    parser.add_argument("--verify-windows-exe", metavar="PATH")
+    parser.add_argument(
+        "--expect-subsystem",
+        choices=["gui", "console"],
+        default="gui",
+    )
     args = parser.parse_args()
+    if args.verify_windows_exe:
+        path = Path(args.verify_windows_exe)
+        if not path.is_file() or path.stat().st_size == 0:
+            raise SystemExit(f"Missing or empty Windows executable: {path}")
+        payload = path.read_bytes()
+        expected = (
+            WINDOWS_GUI_SUBSYSTEM
+            if args.expect_subsystem == "gui"
+            else WINDOWS_CONSOLE_SUBSYSTEM
+        )
+        subsystem = verify_windows_subsystem(payload, expected)
+        print(f"windows_subsystem={subsystem} ({SUBSYSTEM_NAMES[subsystem]})")
+        print(f"sha256={hashlib.sha256(payload).hexdigest()}")
+        return
     env = build_environment(os.environ, args.production)
     subprocess.run(
         [
@@ -102,6 +161,9 @@ def main():
     binary = "work-time.exe" if os.name == "nt" else "work-time"
     payload = (Path("rune/target/release") / binary).read_bytes()
     verify_payload(payload, env)
+    if os.name == "nt":
+        subsystem = verify_windows_subsystem(payload)
+        print(f"windows_subsystem={subsystem} ({SUBSYSTEM_NAMES[subsystem]})")
 
 
 if __name__ == "__main__":

@@ -41,7 +41,7 @@ It checks the tray-driven timer, notifications sent once (a launch alert include
 
 ### Platform notes
 
-- **Windows:** the MSVC toolchain needs only the Visual Studio C++ build tools. For the GNU toolchain see Rune's README (MinGW binutils on `PATH`).
+- **Windows:** the MSVC toolchain needs only the Visual Studio C++ build tools. For the GNU toolchain see Rune's README (MinGW binutils on `PATH`). Release builds use the Windows GUI subsystem and open only the Work Time window; debug builds keep the console subsystem and diagnostics. Capture `--licenses` output with redirected stdout (for example `Start-Process ... -RedirectStandardOutput`).
 - **macOS:** Xcode command line tools.
 - **Linux:** runtime libraries `libxkbcommon0`, `libwayland-client0`, plus `libxkbcommon-x11-0` under X11/Xvfb. Without a Vulkan driver the window falls back to Rune's CPU painter.
 
