@@ -18,10 +18,10 @@ permissions:
   contents: read
 
 env:
-  WORK_TIME_CLERK_ISSUER: ${{ inputs.production && vars.WORK_TIME_CLERK_ISSUER || '' }}
-  WORK_TIME_CLERK_CLIENT_ID: ${{ inputs.production && vars.WORK_TIME_CLERK_CLIENT_ID || '' }}
-  WORK_TIME_CLERK_SIGN_UP_URL: ${{ inputs.production && vars.WORK_TIME_CLERK_SIGN_UP_URL || '' }}
-  WORK_TIME_SYNC_URL: ${{ inputs.production && vars.WORK_TIME_SYNC_URL || '' }}
+  WORK_TIME_CLERK_ISSUER: ${{ inputs.production && 'https://clerk.worktime.naufaldi.com' || '' }}
+  WORK_TIME_CLERK_CLIENT_ID: ${{ inputs.production && 'nBtxlJOyDJf1kzsM' || '' }}
+  WORK_TIME_CLERK_SIGN_UP_URL: ${{ inputs.production && 'https://accounts.worktime.naufaldi.com/sign-up' || '' }}
+  WORK_TIME_SYNC_URL: ${{ inputs.production && 'https://work-time-sync-production.naufaldi-rafif.workers.dev' || '' }}
 
 concurrency:
   group: rune-package-${{ github.ref }}-${{ inputs.production || 'test' }}

@@ -13,7 +13,7 @@ Complete the [hosted checks](deployment.md#verify-before-distribution) with a ca
 | `WORK_TIME_CLERK_SIGN_UP_URL` | Hosted Account Portal HTTPS `/sign-up` URL for direct registration |
 | `WORK_TIME_SYNC_URL` | Production Worker HTTPS origin, without `/v1` |
 
-1. Confirm the four public values with the production Clerk and Worker owners. Set the matching GitHub Actions variables. Use HTTPS origins without a trailing slash for issuer and sync.
+1. Confirm the four public values in the packaging workflow with the production Clerk and Worker owners. Use HTTPS origins without a trailing slash for issuer and sync. The workflow doesn't read repository variables.
 2. Pin the [reviewed fingerprint](../packaging/rune/README.md) in `packaging/rune/build.py` once per configuration. The production build stops if the pin is missing or any value changes.
 3. Run the [repository checks](../AGENTS.md#checks). In GitHub Actions, select **Rune desktop packages → Run workflow**, choose `main` and check **production**. Confirm the Linux, Windows and macOS jobs checked out the intended SHA. Only use artifacts ending in `-production` as candidates.
 
@@ -45,4 +45,4 @@ The baseline Windows build is unsigned. The Mac app uses an ad hoc signature and
 
 Publish only with release approval. Tag the tested commit, attach the verified files, notices and checksums, and state platform requirements, signing status and known limits. Verify the public downloads against the recorded hashes.
 
-For a bad build, stop offering it and notify users. Changing Actions variables won't change installed copies. Offer a previous verified production build only if it can read the current local profiles and use the current service. Otherwise ship a corrected build after testing. Never ask users to clear app data or switch to staging. For a service incident, follow the [Worker rollback](deployment.md#roll-back-without-losing-work).
+For a bad build, stop offering it and notify users. Changing the workflow won't change installed copies. Offer a previous verified production build only if it can read the current local profiles and use the current service. Otherwise ship a corrected build after testing. Never ask users to clear app data or switch to staging. For a service incident, follow the [Worker rollback](deployment.md#roll-back-without-losing-work).

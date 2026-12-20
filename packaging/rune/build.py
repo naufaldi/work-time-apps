@@ -5,7 +5,7 @@ import re
 import subprocess
 from pathlib import Path
 
-PRODUCTION_SHA256 = None
+PRODUCTION_SHA256 = "e2a1a078615fe16dc50aac4850168f8f03642a6fb3e4782a623586e757d7573e"
 KEYS = (
     "WORK_TIME_CLERK_ISSUER",
     "WORK_TIME_CLERK_CLIENT_ID",
