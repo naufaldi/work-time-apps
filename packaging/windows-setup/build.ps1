@@ -96,7 +96,6 @@ $info = [ordered]@{
     source_exe_sha256    = (Get-FileHash -Algorithm SHA256 -LiteralPath $exePath).Hash.ToLowerInvariant()
     work_time_subsystem  = $subsystem
     setup_subsystem      = $setupSubsystem
-    inno_setup           = (Get-Item -LiteralPath $iscc).VersionInfo.ProductVersion
     built_at             = (Get-Date).ToUniversalTime().ToString("o")
 }
 $infoPath = Join-Path $output "build-info.json"

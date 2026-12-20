@@ -212,13 +212,27 @@ function Save-FolderScreenshot {
         [string]$OutputPath
     )
     $leaf = Split-Path -Leaf $Folder
+    $shellApp = New-Object -ComObject Shell.Application
     Start-Process -FilePath "explorer.exe" -ArgumentList "`"$Folder`"" | Out-Null
     $hwnd = [IntPtr]::Zero
-    $deadline = (Get-Date).AddSeconds(25)
+    $deadline = (Get-Date).AddSeconds(30)
+    $fallbackAt = (Get-Date).AddSeconds(12)
     while ((Get-Date) -lt $deadline) {
-        $hwnd = [SetupWin32]::FindWindowByClassAndTitle("CabinetWClass", $leaf)
+        foreach ($window in @($shellApp.Windows())) {
+            try {
+                $location = ([System.Uri]$window.LocationURL).LocalPath
+                if ($location -and ($location.TrimEnd('\') -ieq $Folder.TrimEnd('\'))) {
+                    $hwnd = [IntPtr]$window.HWND
+                    break
+                }
+            }
+            catch {}
+        }
+        if ($hwnd -eq [IntPtr]::Zero -and (Get-Date) -gt $fallbackAt) {
+            $hwnd = [SetupWin32]::FindWindowByClassAndTitle("CabinetWClass", $leaf)
+        }
         if ($hwnd -ne [IntPtr]::Zero) { break }
-        Start-Sleep -Milliseconds 250
+        Start-Sleep -Milliseconds 300
     }
     if ($hwnd -eq [IntPtr]::Zero) {
         throw "Explorer window not found for $Folder"
@@ -226,7 +240,7 @@ function Save-FolderScreenshot {
     try {
         [SetupWin32]::ShowWindow($hwnd, 9) | Out-Null
         [SetupWin32]::SetForegroundWindow($hwnd) | Out-Null
-        Start-Sleep -Milliseconds 1500
+        Start-Sleep -Milliseconds 3500
         $rect = New-Object "SetupWin32+RECT"
         [SetupWin32]::GetWindowRect($hwnd, [ref]$rect) | Out-Null
         $width = [Math]::Max(1, $rect.Right - $rect.Left)
