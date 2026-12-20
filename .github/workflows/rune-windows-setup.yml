@@ -1,0 +1,160 @@
+name: Rune Windows setup
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/rune-windows-setup.yml"
+      - "packaging/windows-setup/**"
+      - "packaging/rune/build.py"
+      - "packaging/rune/Rune-LICENSE.txt"
+      - "packaging/rune/Rune-THIRD_PARTY_NOTICES.md"
+      - "packaging/rune/icons/icon.ico"
+      - "packaging/rune/notices/windows-x64/**"
+      - "rune/ui/assets/fonts/OFL.txt"
+      - "LICENSE"
+  workflow_dispatch:
+    inputs:
+      production:
+        description: Build a production setup candidate from main (does not publish)
+        type: boolean
+        default: false
+      release_version:
+        description: Release version for the setup name and version info
+        type: string
+        default: 0.1.0-alpha.3
+
+permissions:
+  contents: read
+
+env:
+  WORK_TIME_CLERK_ISSUER: ${{ inputs.production && 'https://clerk.worktime.naufaldi.com' || '' }}
+  WORK_TIME_CLERK_CLIENT_ID: ${{ inputs.production && 'nBtxlJOyDJf1kzsM' || '' }}
+  WORK_TIME_CLERK_SIGN_UP_URL: ${{ inputs.production && 'https://accounts.worktime.naufaldi.com/sign-up' || '' }}
+  WORK_TIME_SYNC_URL: ${{ inputs.production && 'https://work-time-sync-production.naufaldi-rafif.workers.dev' || '' }}
+
+concurrency:
+  group: rune-windows-setup-${{ github.ref }}-${{ inputs.production || 'test' }}
+  cancel-in-progress: true
+
+jobs:
+  windows-x64-setup:
+    name: Windows x64 per-user setup
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out source
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Install pinned Rust toolchain
+        working-directory: rune
+        shell: bash
+        run: rustup show active-toolchain
+
+      - name: Verify installer policy tests
+        shell: pwsh
+        run: python -B -m unittest discover -s packaging/windows-setup -p "test_*.py"
+
+      - name: Verify packaging guard tests
+        shell: pwsh
+        run: python -B -m unittest discover -s packaging/rune
+
+      - name: Build Work Time release
+        shell: bash
+        env:
+          RUSTFLAGS: "-C target-feature=+crt-static"
+        run: python packaging/rune/build.py ${{ inputs.production && '--production' || '' }}
+
+      - name: Build per-user setup
+        shell: pwsh
+        env:
+          REQUIRE_GUI: ${{ inputs.production && '1' || '0' }}
+          RELEASE_VERSION: ${{ inputs.release_version || '0.1.0-alpha.3' }}
+        run: |
+          $params = @{
+            Version = $env:RELEASE_VERSION
+            Exe = "rune/target/release/work-time.exe"
+            OutputDir = "windows-setup-out"
+          }
+          if ($env:REQUIRE_GUI -eq "1") { $params.RequireGuiSubsystem = $true }
+          ./packaging/windows-setup/build.ps1 @params
+
+      - name: Check console-free production guard
+        shell: pwsh
+        env:
+          REQUIRE_GUI: ${{ inputs.production && '1' || '0' }}
+        run: |
+          $info = Get-Content windows-setup-out/build-info.json -Raw | ConvertFrom-Json
+          if ($env:REQUIRE_GUI -eq "1") {
+            if ($info.work_time_subsystem -ne 2) { throw "production setup must wrap the console-free GUI executable" }
+            "console-free production guard: GUI subsystem verified" | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+          }
+          elseif ($info.work_time_subsystem -ne 2) {
+            $guardOut = Join-Path $env:RUNNER_TEMP ("work-time-guard-" + [guid]::NewGuid().ToString("N"))
+            $rejected = $false
+            try {
+              ./packaging/windows-setup/build.ps1 -Version $info.version -Exe rune/target/release/work-time.exe -OutputDir $guardOut -RequireGuiSubsystem
+            }
+            catch {
+              if ($_.Exception.Message -match "console-free Windows GUI executable") { $rejected = $true } else { throw }
+            }
+            if (-not $rejected) { throw "production guard did not reject the console-subsystem executable" }
+            if (Test-Path -LiteralPath $guardOut) {
+              if (@(Get-ChildItem -LiteralPath $guardOut -Filter "*.exe" -ErrorAction SilentlyContinue).Count -ne 0) { throw "rejected guard still produced a setup executable" }
+            }
+            "console-free production guard rejected the console-subsystem build: ok" | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+          }
+
+      - name: Run isolated Windows install test
+        shell: pwsh
+        env:
+          REQUIRE_GUI: ${{ inputs.production && '1' || '0' }}
+        run: |
+          $info = Get-Content windows-setup-out/build-info.json -Raw | ConvertFrom-Json
+          $params = @{
+            SetupExe = $info.setup_exe
+            PortableExe = (Resolve-Path "rune/target/release/work-time.exe").Path
+            Version = $info.version
+            EvidenceDir = "windows-setup-evidence"
+          }
+          if ($env:REQUIRE_GUI -eq "1") { $params.RequireGuiSubsystem = $true }
+          ./packaging/windows-setup/test-install.ps1 @params
+
+      - name: Write setup checksums
+        shell: pwsh
+        run: |
+          $info = Get-Content windows-setup-out/build-info.json -Raw | ConvertFrom-Json
+          $setupHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $info.setup_exe).Hash.ToLowerInvariant()
+          if ($setupHash -ne $info.setup_exe_sha256) { throw "setup hash changed after build" }
+          $exePath = (Resolve-Path "rune/target/release/work-time.exe").Path
+          $exeHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $exePath).Hash.ToLowerInvariant()
+          $lines = @(
+            "$setupHash  $(Split-Path -Leaf $info.setup_exe)"
+            "$exeHash  work-time.exe"
+          )
+          Set-Content -LiteralPath windows-setup-out/SHA256SUMS.txt -Value $lines -Encoding ascii
+          Get-Content windows-setup-out/SHA256SUMS.txt
+
+      - name: Upload setup evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: rune-windows-x64-setup-evidence
+          path: windows-setup-evidence
+          if-no-files-found: ignore
+
+      - name: Upload Windows setup package
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: rune-windows-x64-setup-${{ inputs.production && 'production' || 'test' }}
+          path: |
+            windows-setup-out/WorkTime-*-windows-x64-setup.exe
+            windows-setup-out/SHA256SUMS.txt
+            windows-setup-out/build-info.json
+            windows-setup-evidence/evidence.json
+            windows-setup-evidence/before-start-menu.png
+            windows-setup-evidence/after-start-menu.png
+            windows-setup-evidence/setup-install.log
+          if-no-files-found: error
