@@ -13,6 +13,10 @@ on:
         description: Build production candidates from main (does not publish)
         type: boolean
         default: false
+      release_version:
+        description: Release version for asset names and install notes (no leading v)
+        type: string
+        default: 0.1.0-alpha.3
 
 permissions:
   contents: read
@@ -29,7 +33,7 @@ concurrency:
 
 jobs:
   linux-x64:
-    name: Linux x64 archive
+    name: Linux x64 AppImage
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -53,25 +57,81 @@ jobs:
         run: cargo test --locked --release --lib packaged_accounts_ignore_stale_login_and_sync_settings
       - name: Build work-time release
         run: python3 packaging/rune/build.py ${{ inputs.production && '--production' || '' }}
-      - name: Package and verify Linux archive
+      - name: Build pinned rune CLI
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/rune-cli-target
         run: |
-          python3 packaging/rune/linux.py rune-bundle-out
-          cd rune-bundle-out
-          tar -xzf work-time-linux-x64.tar.gz -C "$RUNNER_TEMP"
-          root="$RUNNER_TEMP/work-time-linux-x64"
-          cmp "$root/work-time" ../rune/target/release/work-time
-          "$root/work-time" --licenses > licenses-output.txt
-          grep -q "SIL OPEN FONT LICENSE" licenses-output.txt
-          test -s "$root/LICENSES/THIRD-PARTY-LICENSES/ring-0.17.14/src/polyfill/once_cell/LICENSE-MIT"
-          grep -q x11rb "$root/LICENSES/THIRD-PARTY-NOTICES.md"
-          sha256sum work-time-linux-x64.tar.gz > SHA256SUMS.txt
+          cargo +1.99.1 install --git https://github.com/anomalyco/rune --rev ee8292efbc2fae95cba793cdda7db67c8221f25f --locked --debug rune-cli
+          rm -rf "$CARGO_TARGET_DIR"
+      - name: Install AppImage tooling
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y squashfs-tools xvfb openbox dbus-x11 dunst wmctrl xdotool imagemagick sqlite3 libxkbcommon0 libwayland-client0 libxkbcommon-x11-0 libvulkan1
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSL -o "$RUNNER_TEMP/bin/appimagetool" https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
+          echo "ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  $RUNNER_TEMP/bin/appimagetool" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/bin/appimagetool"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Package and verify Linux AppImage
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+          ARCH: x86_64
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.cargo/bin:$PATH"
+          python3 packaging/rune/linux.py rune-bundle-out/linux-notices
+          rune bundle --manifest-path rune/Cargo.toml --package work-time-rune --bin work-time --bin-path rune/target/release/work-time --name "Work Time" --id dev.naufaldi.worktime --version 0.1.0 --icon packaging/rune/icons/icon.png --category Utility --format appimage --out-dir rune-bundle-out --resource "rune-bundle-out/linux-notices/LICENSES:LICENSES"
+          appimage="$(realpath rune-bundle-out/work-time-linux-x86_64.AppImage)"
+          test -x "$appimage"
+          python3 - "$appimage" <<'PY'
+          from pathlib import Path
+          import sys
+          header = Path(sys.argv[1]).read_bytes()[:12]
+          if header[:4] != b"\x7fELF" or header[8:11] != b"AI\x02":
+              raise SystemExit(f"not a type 2 AppImage: {header!r}")
+          print("appimage=type2")
+          PY
+          extract="$RUNNER_TEMP/appimage-extract"
+          rm -rf "$extract"
+          mkdir -p "$extract"
+          (cd "$extract" && "$appimage" --appimage-extract >/dev/null)
+          root="$extract/squashfs-root"
+          cmp "$root/usr/bin/work-time" rune/target/release/work-time
+          test -x "$root/usr/bin/work-time"
+          "$root/usr/bin/work-time" --licenses > rune-bundle-out/licenses-output.txt
+          grep -q "SIL OPEN FONT LICENSE" rune-bundle-out/licenses-output.txt
+          test -x "$root/AppRun"
+          test -s "$root/dev.naufaldi.worktime.desktop"
+          grep -qx "Exec=work-time" "$root/dev.naufaldi.worktime.desktop"
+          grep -qx "Name=Work Time" "$root/dev.naufaldi.worktime.desktop"
+          grep -qx "Icon=dev.naufaldi.worktime" "$root/dev.naufaldi.worktime.desktop"
+          test -s "$root/dev.naufaldi.worktime.png"
+          test -s "$root/usr/share/icons/hicolor/256x256/apps/dev.naufaldi.worktime.png"
+          licdir="$root/usr/share/work-time-rune/LICENSES"
+          for rel in LICENSE FONT-LICENSES.txt RUNE-LICENSE.txt RUNE-THIRD-PARTY-NOTICES.md THIRD-PARTY-NOTICES.md THIRD-PARTY-LICENSES/ring-0.17.14/src/polyfill/once_cell/LICENSE-MIT; do
+            test -s "$licdir/$rel" || { echo "missing notice $rel"; exit 1; }
+          done
+          grep -q x11rb "$licdir/THIRD-PARTY-NOTICES.md"
+          grep -q "x86_64-unknown-linux-gnu" "$licdir/THIRD-PARTY-NOTICES.md"
+          if [ -n "$(find "$licdir" -type f -empty -print -quit)" ]; then echo "empty notice files"; exit 1; fi
+          find "$licdir" -type f | wc -l | tr -d ' ' | sed 's/^/notices_files=/' | tee rune-bundle-out/notices-check.txt
+          rm -rf rune-bundle-out/LICENSES
+          cp -R "$licdir" rune-bundle-out/LICENSES
+          bash packaging/rune/linux-smoke.sh "$appimage" "$RUNNER_TEMP/appimage-smoke" | tee rune-bundle-out/launch-smoke.txt
+          sha256sum "$appimage" > rune-bundle-out/SHA256SUMS.txt
+          cat rune-bundle-out/SHA256SUMS.txt
       - name: Upload Linux package
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: rune-linux-x64-${{ inputs.production && 'production' || 'test' }}
           path: |
-            rune-bundle-out/work-time-linux-x64.tar.gz
+            rune-bundle-out/work-time-linux-x86_64.AppImage
+            rune-bundle-out/work-time.bundle.json
             rune-bundle-out/SHA256SUMS.txt
+            rune-bundle-out/licenses-output.txt
+            rune-bundle-out/launch-smoke.txt
+            rune-bundle-out/notices-check.txt
+            rune-bundle-out/LICENSES
           if-no-files-found: error
 
   windows-x64:
@@ -239,28 +299,27 @@ jobs:
           cargo +1.99.1 install --git https://github.com/anomalyco/rune --rev ee8292efbc2fae95cba793cdda7db67c8221f25f --locked --debug rune-cli
           rm -rf "$CARGO_TARGET_DIR"
 
-      - name: Package ad hoc signed app zip
+      - name: Package ad hoc signed app bundle
         run: |
           export PATH="$HOME/.cargo/bin:$PATH"
           mkdir -p rune-bundle-out
-          rune bundle --manifest-path rune/Cargo.toml --package work-time-rune --bin work-time --bin-path rune/target/release/work-time --name "Work Time" --id dev.naufaldi.worktime --version 0.1.0 --icon packaging/rune/icons/icon.icns --min-macos 13.0 --sign-identity - --format app-zip --out-dir rune-bundle-out --resource "LICENSE:LICENSES/LICENSE" --resource "rune/ui/assets/fonts/OFL.txt:LICENSES/FONT-LICENSES.txt" --resource "packaging/rune/Rune-LICENSE.txt:LICENSES/RUNE-LICENSE.txt" --resource "packaging/rune/Rune-THIRD_PARTY_NOTICES.md:LICENSES/RUNE-THIRD-PARTY-NOTICES.md" --resource "packaging/rune/notices/macos-arm64/THIRD-PARTY-NOTICES.md:LICENSES/THIRD-PARTY-NOTICES.md" --resource "packaging/rune/notices/macos-arm64/THIRD-PARTY-LICENSES:LICENSES/THIRD-PARTY-LICENSES"
+          rune bundle --manifest-path rune/Cargo.toml --package work-time-rune --bin work-time --bin-path rune/target/release/work-time --name "Work Time" --id dev.naufaldi.worktime --version 0.1.0 --icon packaging/rune/icons/icon.icns --min-macos 13.0 --sign-identity - --format app --out-dir rune-bundle-out --resource "LICENSE:LICENSES/LICENSE" --resource "rune/ui/assets/fonts/OFL.txt:LICENSES/FONT-LICENSES.txt" --resource "packaging/rune/Rune-LICENSE.txt:LICENSES/RUNE-LICENSE.txt" --resource "packaging/rune/Rune-THIRD_PARTY_NOTICES.md:LICENSES/RUNE-THIRD-PARTY-NOTICES.md" --resource "packaging/rune/notices/macos-arm64/THIRD-PARTY-NOTICES.md:LICENSES/THIRD-PARTY-NOTICES.md" --resource "packaging/rune/notices/macos-arm64/THIRD-PARTY-LICENSES:LICENSES/THIRD-PARTY-LICENSES"
 
-      - name: Verify app zip and signature
+      - name: Verify app bundle and signature
         run: |
           set -euo pipefail
-          work="$RUNNER_TEMP/wt-app"
-          rm -rf "$work"
-          mkdir -p "$work"
-          ditto -x -k rune-bundle-out/work-time-macos-aarch64.app.zip "$work"
-          app="$(find "$work" -maxdepth 2 -name '*.app' -type d | head -n 1)"
-          test -n "$app"
+          app="rune-bundle-out/Work Time.app"
+          test -d "$app"
           lipo -archs "$app/Contents/MacOS/work-time" | tee rune-bundle-out/app-archs.txt
           grep -qx "arm64" rune-bundle-out/app-archs.txt
           /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$app/Contents/Info.plist" | tee rune-bundle-out/bundle-id.txt
           grep -qxF "dev.naufaldi.worktime" rune-bundle-out/bundle-id.txt
+          /usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" "$app/Contents/Info.plist" | tee rune-bundle-out/min-macos.txt
+          grep -qxF "13.0" rune-bundle-out/min-macos.txt
           codesign --verify --deep --strict --verbose=2 "$app" 2>&1 | tee rune-bundle-out/codesign-verify.txt
           codesign -dvv "$app" 2>&1 | tee rune-bundle-out/codesign-details.txt
           grep -q "Signature=adhoc" rune-bundle-out/codesign-details.txt
+          if grep -q "^Authority=" rune-bundle-out/codesign-details.txt; then echo "macOS app has unexpected signing authority"; exit 1; fi
           licdir="$app/Contents/Resources/LICENSES"
           for rel in LICENSE FONT-LICENSES.txt RUNE-LICENSE.txt RUNE-THIRD-PARTY-NOTICES.md THIRD-PARTY-NOTICES.md THIRD-PARTY-LICENSES/README.md THIRD-PARTY-LICENSES/ring-0.17.14/LICENSE-BoringSSL THIRD-PARTY-LICENSES/ring-0.17.14/src/polyfill/once_cell/LICENSE-MIT THIRD-PARTY-LICENSES/ring-0.17.14/third_party/fiat/LICENSE THIRD-PARTY-LICENSES/ureq-2.12.1/src/chunked/LICENSE-APACHE THIRD-PARTY-LICENSES/core-foundation-0.10.1/LICENSE-MIT; do
             test -s "$licdir/$rel" || { echo "missing notice $rel"; exit 1; }
@@ -273,7 +332,57 @@ jobs:
           find "$licdir" -type f | wc -l | tr -d ' ' | sed 's/^/notices_files=/' | tee rune-bundle-out/notices-check.txt
           "$app/Contents/MacOS/work-time" --licenses | tee rune-bundle-out/licenses-output.txt
           grep -q "SIL OPEN FONT LICENSE" rune-bundle-out/licenses-output.txt
-          shasum -a 256 rune-bundle-out/work-time-macos-aarch64.app.zip rune-bundle-out/work-time.bundle.json |
+          python3 - <<'PY' | tee rune-bundle-out/signing-status.txt
+          import json
+          receipt = json.load(open("rune-bundle-out/work-time.bundle.json"))
+          if receipt.get("signed") is not True or receipt.get("notarized") is not False:
+              raise SystemExit(f"unexpected bundle receipt: {receipt}")
+          print("receipt=signed_adhoc_not_notarized")
+          PY
+
+      - name: Stage and create drag-to-Applications DMG
+        run: |
+          set -euo pipefail
+          python3 packaging/rune/macos_dmg.py stage --app "rune-bundle-out/Work Time.app" --staging "$RUNNER_TEMP/dmg-stage"
+          python3 packaging/rune/macos_dmg.py build --staging "$RUNNER_TEMP/dmg-stage" --output rune-bundle-out/work-time-macos-aarch64.dmg | tee rune-bundle-out/dmg-build.txt
+
+      - name: Verify mounted drag-to-Applications DMG
+        run: |
+          set -euo pipefail
+          dmg="$(realpath rune-bundle-out/work-time-macos-aarch64.dmg)"
+          mnt="$RUNNER_TEMP/dmg-mount"
+          rm -rf "$mnt"
+          mkdir -p "$mnt"
+          hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$mnt" "$dmg" | tee rune-bundle-out/dmg-attach.txt
+          detach() { hdiutil detach "$mnt" >/dev/null 2>&1 || hdiutil detach "$mnt" -force >/dev/null 2>&1 || true; }
+          trap detach EXIT
+          ls -la "$mnt" | tee rune-bundle-out/dmg-layout.txt
+          test -d "$mnt/Work Time.app"
+          test -L "$mnt/Applications"
+          test "$(readlink "$mnt/Applications")" = "/Applications"
+          test -s "$mnt/INSTALL.txt"
+          test -d "$mnt/LICENSES"
+          diff -r "$mnt/LICENSES" "$mnt/Work Time.app/Contents/Resources/LICENSES"
+          app="$mnt/Work Time.app"
+          codesign --verify --deep --strict --verbose=2 "$app" 2>&1 | tee rune-bundle-out/dmg-codesign-verify.txt
+          codesign -dvv "$app" 2>&1 | tee rune-bundle-out/dmg-codesign-details.txt
+          grep -q "Signature=adhoc" rune-bundle-out/dmg-codesign-details.txt
+          lipo -archs "$app/Contents/MacOS/work-time" | tee rune-bundle-out/dmg-app-archs.txt
+          grep -qx "arm64" rune-bundle-out/dmg-app-archs.txt
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$app/Contents/Info.plist" | tee rune-bundle-out/dmg-bundle-id.txt
+          grep -qxF "dev.naufaldi.worktime" rune-bundle-out/dmg-bundle-id.txt
+          "$app/Contents/MacOS/work-time" --licenses | tee rune-bundle-out/dmg-licenses-output.txt
+          grep -q "SIL OPEN FONT LICENSE" rune-bundle-out/dmg-licenses-output.txt
+          install_sim="$RUNNER_TEMP/applications-sim"
+          rm -rf "$install_sim"
+          mkdir -p "$install_sim"
+          ditto "$app" "$install_sim/Work Time.app"
+          codesign --verify --deep --strict --verbose=2 "$install_sim/Work Time.app" 2>&1 | tee rune-bundle-out/drag-copy-codesign-verify.txt
+          "$install_sim/Work Time.app/Contents/MacOS/work-time" --licenses >/dev/null
+          echo "dmg=verified layout=app+Applications+symlink+LICENSES+INSTALL.txt signature=adhoc notarized=false" | tee rune-bundle-out/dmg-verify.txt
+          hdiutil detach "$mnt" | tee -a rune-bundle-out/dmg-verify.txt
+          trap - EXIT
+          shasum -a 256 rune-bundle-out/work-time-macos-aarch64.dmg rune-bundle-out/work-time.bundle.json |
             sed "s#  rune-bundle-out/#  #" > rune-bundle-out/SHA256SUMS.txt
           cat rune-bundle-out/SHA256SUMS.txt
 
@@ -282,14 +391,79 @@ jobs:
         with:
           name: rune-macos-arm64-${{ inputs.production && 'production' || 'test' }}
           path: |
-            rune-bundle-out/work-time-macos-aarch64.app.zip
+            rune-bundle-out/work-time-macos-aarch64.dmg
             rune-bundle-out/work-time.bundle.json
             rune-bundle-out/SHA256SUMS.txt
             rune-bundle-out/app-archs.txt
             rune-bundle-out/bundle-id.txt
+            rune-bundle-out/min-macos.txt
             rune-bundle-out/codesign-verify.txt
             rune-bundle-out/codesign-details.txt
+            rune-bundle-out/signing-status.txt
             rune-bundle-out/licenses-output.txt
             rune-bundle-out/notices-check.txt
+            rune-bundle-out/dmg-build.txt
+            rune-bundle-out/dmg-attach.txt
+            rune-bundle-out/dmg-layout.txt
+            rune-bundle-out/dmg-verify.txt
+            rune-bundle-out/dmg-codesign-verify.txt
+            rune-bundle-out/dmg-codesign-details.txt
+            rune-bundle-out/dmg-app-archs.txt
+            rune-bundle-out/dmg-bundle-id.txt
+            rune-bundle-out/dmg-licenses-output.txt
+            rune-bundle-out/drag-copy-codesign-verify.txt
             rune-bundle-out/LICENSES
+          if-no-files-found: error
+
+  release-assets:
+    name: Assemble release assets
+    if: ${{ inputs.production }}
+    needs: [linux-x64, windows-x64, macos-arm64]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Download Linux production package
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: rune-linux-x64-production
+          path: artifacts/linux
+      - name: Download Windows production package
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: rune-windows-x64-production
+          path: artifacts/windows
+      - name: Download macOS production package
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: rune-macos-arm64-production
+          path: artifacts/macos
+      - name: Assemble checksummed release assets
+        env:
+          RELEASE_VERSION: ${{ inputs.release_version }}
+        run: |
+          set -euo pipefail
+          python3 packaging/rune/release.py assemble \
+            --version "$RELEASE_VERSION" \
+            --output dist \
+            --linux-appimage artifacts/linux/work-time-linux-x86_64.AppImage \
+            --windows-exe artifacts/windows/work-time-windows-x86_64/work-time.exe \
+            --windows-licenses artifacts/windows/work-time-windows-x86_64/LICENSES \
+            --macos-dmg artifacts/macos/work-time-macos-aarch64.dmg
+          cd dist
+          sha256sum -c SHA256SUMS.txt
+          for rel in LICENSE FONT-LICENSES.txt RUNE-LICENSE.txt RUNE-THIRD-PARTY-NOTICES.md THIRD-PARTY-NOTICES.md THIRD-PARTY-LICENSES/ring-0.17.14/src/polyfill/once_cell/LICENSE-MIT; do
+            unzip -Z1 "WorkTime-$RELEASE_VERSION-windows-x64-LICENSES.zip" "LICENSES/$rel" | grep -qxF "LICENSES/$rel"
+          done
+          ls -l
+          cat SHA256SUMS.txt
+      - name: Upload release assets
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: work-time-release-assets
+          path: dist/
           if-no-files-found: error

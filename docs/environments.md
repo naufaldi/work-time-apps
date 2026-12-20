@@ -6,11 +6,11 @@ That's the release target. At `4e28085`, the desktop and sync service support th
 
 ## Which environment to use
 
-| Environment | Identity and storage | Who uses it |
-| --- | --- | --- |
-| Local, signed out | A SQLite profile on this computer. No account required. | Anyone, including users without a network connection. |
-| Staging | Clerk Development, a dedicated staging Worker and its own D1 database. | Testers with disposable identities and synthetic records only. |
-| Production, including public alphas | Clerk Production, a separate production Worker and a new production D1 database. | Public users with real accounts and data. |
+| Environment                         | Identity and storage                                                             | Who uses it                                                    |
+| ----------------------------------- | -------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| Local, signed out                   | A SQLite profile on this computer. No account required.                          | Anyone, including users without a network connection.          |
+| Staging                             | Clerk Development, a dedicated staging Worker and its own D1 database.           | Testers with disposable identities and synthetic records only. |
+| Production, including public alphas | Clerk Production, a separate production Worker and a new production D1 database. | Public users with real accounts and data.                      |
 
 Alpha describes the maturity of the app. A public alpha that offers sync must use production. Never promote a staging package, copy test accounts or records into production, or switch an existing database between environments.
 

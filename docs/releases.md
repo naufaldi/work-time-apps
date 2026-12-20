@@ -1,21 +1,21 @@
 # Release Work Time for desktop
 
-For a public alpha, build against [production](environments.md). Use staging only for private tests. The [Rune packaging workflow](../.github/workflows/rune-package.yml) builds offline test packages by default. A successful run doesn't publish a release or prove that sign-in works.
+For a public alpha, build against [production](environments.md). Use staging only for private tests. The [Rune packaging workflow](../.github/workflows/rune-package.yml) is the single desktop packaging workflow: it builds offline test packages by default, and a manual production run from `main` builds the production Windows standalone exe, macOS drag-to-Applications DMG and Linux AppImage and assembles them with checksums and install notes. A successful run doesn't publish a release or prove that sign-in works.
 
 ## Build from a reviewed commit
 
 Complete the [hosted checks](deployment.md#verify-before-distribution) with a candidate before publication. For the candidate, supply all four public values to the release build:
 
-| Build variable | Production value |
-| --- | --- |
-| `WORK_TIME_CLERK_ISSUER` | Clerk Production HTTPS Frontend API URL |
-| `WORK_TIME_CLERK_CLIENT_ID` | Public desktop PKCE client ID accepted by the production Worker |
+| Build variable                | Production value                                                   |
+| ----------------------------- | ------------------------------------------------------------------ |
+| `WORK_TIME_CLERK_ISSUER`      | Clerk Production HTTPS Frontend API URL                            |
+| `WORK_TIME_CLERK_CLIENT_ID`   | Public desktop PKCE client ID accepted by the production Worker    |
 | `WORK_TIME_CLERK_SIGN_UP_URL` | Hosted Account Portal HTTPS `/sign-up` URL for direct registration |
-| `WORK_TIME_SYNC_URL` | Production Worker HTTPS origin, without `/v1` |
+| `WORK_TIME_SYNC_URL`          | Production Worker HTTPS origin, without `/v1`                      |
 
 1. Confirm the four public values in the packaging workflow with the production Clerk and Worker owners. Use HTTPS origins without a trailing slash for issuer and sync. The workflow doesn't read repository variables.
-2. Pin the [reviewed fingerprint](../packaging/rune/README.md) in `packaging/rune/build.py` once per configuration. The production build stops if the pin is missing or any value changes.
-3. Run the [repository checks](../AGENTS.md#checks). In GitHub Actions, select **Rune desktop packages → Run workflow**, choose `main` and check **production**. Confirm the Linux, Windows and macOS jobs checked out the intended SHA. Only use artifacts ending in `-production` as candidates.
+2. Pin the [reviewed fingerprint](../packaging/rune/README.md) in `packaging/rune/build.py` once per configuration. The production build stops if the pin is missing, any value changes, or a packaged binary contains a staging, development, secret, preview or test-clock marker.
+3. Run the [repository checks](../AGENTS.md#checks). In GitHub Actions, select **Rune desktop packages → Run workflow**, choose `main`, check **production**, and set `release_version` (for example `0.1.0-alpha.3`). Confirm the Linux, Windows and macOS jobs checked out the intended SHA. Only use artifacts ending in `-production` or `work-time-release-assets` as candidates.
 
 Packaged apps ignore runtime Clerk and sync overrides, even on computers previously used for staging. PR builds and manual test builds have these settings locked off. Debug builds and local builds without compiled settings still accept runtime overrides. Never ship an env file, a staging launcher, a secret or the `e2e-clock` feature.
 
@@ -31,9 +31,9 @@ The command alone doesn't check the pin or bundle the app. Keep the [platform no
 
 Use clean OS profiles without developer tools or inherited app settings. Test each package you plan to offer:
 
-- Windows x64: double-click `work-time.exe`. For the portable ZIP, extract it fully first.
-- Apple Silicon, macOS 13 or later: unzip and double-click `Work Time.app`.
-- Linux x64: extract `work-time-linux-x64.tar.gz` and open `work-time` from the extracted folder. Check the [runtime libraries](../rune/README.md) on the target distribution.
+- Windows x64: download `WorkTime-<version>-windows-x64.exe` and run it directly. Extract `WorkTime-<version>-windows-x64-LICENSES.zip` beside it as `LICENSES\` for the companion notices.
+- Apple Silicon, macOS 13 or later: open `WorkTime-<version>-macos-arm64.dmg`, drag `Work Time.app` to Applications and open it from Applications.
+- Linux x64: download `WorkTime-<version>-linux-x64.AppImage`, make it executable and run it. Check the [runtime libraries](../rune/README.md) on the target distribution.
 
 The baseline Windows build is unsigned. The Mac app uses an ad hoc signature and isn't notarized. If the OS blocks launch, record the blocker and hold that package. Don't tell users to bypass security controls. A runner smoke test doesn't verify a downloaded app.
 
@@ -43,6 +43,6 @@ The baseline Windows build is unsigned. The Mac app uses an ad hoc signature and
 
 ## Publish or withdraw
 
-Publish only with release approval. Tag the tested commit, attach the verified files, notices and checksums, and state platform requirements, signing status and known limits. Verify the public downloads against the recorded hashes.
+Publish only with release approval. Tag the tested commit, attach the verified files, notices, install notes and checksums, and state platform requirements, signing status and known limits. Verify the public downloads against the recorded hashes. Don't change or replace an existing release's assets.
 
 For a bad build, stop offering it and notify users. Changing the workflow won't change installed copies. Offer a previous verified production build only if it can read the current local profiles and use the current service. Otherwise ship a corrected build after testing. Never ask users to clear app data or switch to staging. For a service incident, follow the [Worker rollback](deployment.md#roll-back-without-losing-work).

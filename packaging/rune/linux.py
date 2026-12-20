@@ -3,7 +3,6 @@ import re
 import shutil
 import subprocess
 import sys
-import tarfile
 from pathlib import Path
 
 
@@ -52,22 +51,21 @@ def notices(destination):
     (destination / "THIRD-PARTY-NOTICES.md").write_text("\n".join(inventory) + "\n")
 
 
-def package(output):
-    root = output / "work-time-linux-x64"
-    licenses = root / "LICENSES"
-    licenses.mkdir(parents=True)
-    shutil.copy("rune/target/release/work-time", root)
-    shutil.copy("LICENSE", licenses)
-    shutil.copy("rune/ui/assets/fonts/OFL.txt", licenses / "FONT-LICENSES.txt")
-    shutil.copy("packaging/rune/Rune-LICENSE.txt", licenses / "RUNE-LICENSE.txt")
+def stage_licenses(output):
+    root = Path(output) / "LICENSES"
+    if root.exists():
+        shutil.rmtree(root)
+    root.mkdir(parents=True)
+    shutil.copy("LICENSE", root / "LICENSE")
+    shutil.copy("rune/ui/assets/fonts/OFL.txt", root / "FONT-LICENSES.txt")
+    shutil.copy("packaging/rune/Rune-LICENSE.txt", root / "RUNE-LICENSE.txt")
     shutil.copy(
         "packaging/rune/Rune-THIRD_PARTY_NOTICES.md",
-        licenses / "RUNE-THIRD-PARTY-NOTICES.md",
+        root / "RUNE-THIRD-PARTY-NOTICES.md",
     )
-    notices(licenses)
-    with tarfile.open(output / f"{root.name}.tar.gz", "w:gz") as archive:
-        archive.add(root, arcname=root.name)
+    notices(root)
+    return root
 
 
 if __name__ == "__main__":
-    package(Path(sys.argv[1]))
+    stage_licenses(Path(sys.argv[1]))
