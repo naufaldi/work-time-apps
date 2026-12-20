@@ -2,7 +2,7 @@
 
 `.github/workflows/rune-package.yml` builds Work Time on GitHub-hosted runners. Pull requests and ordinary manual runs create offline test packages. Only manual runs from `main` with **production** checked can build production candidates. No run publishes a release.
 
-Production is blocked until the provider and Worker owners confirm all four public Actions variables. Review them together, including the Worker’s accepted client ID, then pin `PRODUCTION_SHA256` in `build.py` in a reviewed change. It is the SHA-256 hex digest of the four UTF-8 values in `KEYS` order, separated by one LF each, no trailing LF. Use bare HTTPS origins without a trailing slash for issuer and sync, and the hosted HTTPS `/sign-up` URL for registration. Any drift requires a fresh review. Never enter a secret in these settings.
+The workflow supplies four reviewed public values only for production candidates. To change them, confirm the values with the provider and Worker owners, including the Worker’s accepted public client ID. Update the workflow and `PRODUCTION_SHA256` in `build.py` together in a reviewed change. The pin is the SHA-256 hex digest of the four UTF-8 values in `KEYS` order, separated by one LF each, no trailing LF. Use bare HTTPS origins without a trailing slash for issuer and sync, and the hosted HTTPS `/sign-up` URL for registration. Never enter a secret in these settings.
 
 The Linux x64 tarball contains the executable and `LICENSES/`. `linux.py` collects the locked Linux dependency inventory and license files at packaging time, reusing the existing Rune notice tree for the same pinned revision. Windows and macOS stage these files under `LICENSES/`:
 
