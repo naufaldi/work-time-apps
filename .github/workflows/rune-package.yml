@@ -182,8 +182,16 @@ jobs:
         run: |
           $exe = "rune-bundle-out/work-time-windows-x86_64/work-time.exe"
           if (-not (Test-Path $exe)) { throw "portable exe missing" }
-          $lic = (& $exe --licenses) -join "`n"
-          if ($LASTEXITCODE -ne 0) { throw "work-time --licenses exited $LASTEXITCODE" }
+          $pe = python packaging/rune/build.py --verify-windows-exe $exe
+          if ($LASTEXITCODE -ne 0) { throw "Windows executable subsystem check failed" }
+          $pe = $pe -join "`n"
+          if ($pe -notmatch "windows_subsystem=2 \(windows-gui\)") { throw "Windows executable is not a GUI-subsystem release" }
+          Set-Content -Path rune-bundle-out/windows-subsystem.txt -Value $pe
+          $licFile = Join-Path $env:RUNNER_TEMP "work-time-licenses.txt"
+          $licErr = Join-Path $env:RUNNER_TEMP "work-time-licenses.err.txt"
+          $licProc = Start-Process -FilePath $exe -ArgumentList "--licenses" -Wait -PassThru -RedirectStandardOutput $licFile -RedirectStandardError $licErr
+          if ($licProc.ExitCode -ne 0) { throw "work-time --licenses exited $($licProc.ExitCode)" }
+          $lic = Get-Content -Raw -LiteralPath $licFile
           if ($lic -notmatch "SIL OPEN FONT LICENSE") { throw "work-time --licenses did not print the OFL text" }
           Set-Content -Path rune-bundle-out/licenses-output.txt -Value $lic
           $sig = Get-AuthenticodeSignature $exe
@@ -220,33 +228,33 @@ jobs:
             $zip.Dispose()
           }
           "notices=ok files=$((Get-ChildItem -LiteralPath $licDir -Recurse -File).Count)" | Set-Content -Path rune-bundle-out/notices-check.txt
-          "not run" | Set-Content -Path rune-bundle-out/launch-smoke.txt
           Get-FileHash -Algorithm SHA256 rune-bundle-out/work-time-windows-x86_64.zip, rune-bundle-out/work-time.bundle.json, $exe |
             ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } |
             Set-Content -Path rune-bundle-out/SHA256SUMS.txt
           Get-Content rune-bundle-out/SHA256SUMS.txt
 
-      - name: Native launch smoke (best effort on hosted runner)
-        continue-on-error: true
+      - name: Verify isolated Windows launch without inherited handles
         shell: pwsh
         run: |
           $exe = (Resolve-Path "rune-bundle-out/work-time-windows-x86_64/work-time.exe").Path
-          $data = Join-Path $env:RUNNER_TEMP "work-time-smoke"
-          Remove-Item -Recurse -Force $data -ErrorAction SilentlyContinue
-          $env:WORK_TIME_DATA_DIR = $data
-          $p = Start-Process -FilePath $exe -PassThru
-          Start-Sleep -Seconds 10
-          $alive = -not $p.HasExited
-          $db = Test-Path (Join-Path $data "profiles\local\work-time.db")
-          if ($alive) { Stop-Process -Id $p.Id -Force }
-          $line = "alive=$alive profile_db=$db data_dir=$data"
-          $line | Set-Content -Path rune-bundle-out/launch-smoke.txt
-          Write-Output $line
-          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "- Windows launch smoke: $line"
+          ./rune/e2e/windows-launch.ps1 -Exe $exe -OutputFile rune-bundle-out/launch-smoke.txt
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "- Windows launch: $(Get-Content -Raw rune-bundle-out/launch-smoke.txt)"
 
       - name: Check standalone and portable Windows icons
         shell: pwsh
         run: ./rune/e2e/windows-icon.ps1 -Exe rune-bundle-out/work-time-windows-x86_64/work-time.exe -Zip rune-bundle-out/work-time-windows-x86_64.zip
+
+      - name: Build debug binary and verify console diagnostics
+        shell: bash
+        env:
+          CARGO_PROFILE_DEV_DEBUG: "0"
+        run: |
+          set -euo pipefail
+          cd rune
+          cargo build --locked -p work-time-rune --bin work-time
+          python ../packaging/rune/build.py --verify-windows-exe target/debug/work-time.exe --expect-subsystem console | tee ../rune-bundle-out/debug-subsystem.txt
+          target/debug/work-time.exe --licenses > ../rune-bundle-out/debug-licenses-output.txt
+          grep -q "SIL OPEN FONT LICENSE" ../rune-bundle-out/debug-licenses-output.txt
 
       - name: Upload Windows package
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -259,6 +267,8 @@ jobs:
             rune-bundle-out/SHA256SUMS.txt
             rune-bundle-out/licenses-output.txt
             rune-bundle-out/signing-status.txt
+            rune-bundle-out/windows-subsystem.txt
+            rune-bundle-out/debug-subsystem.txt
             rune-bundle-out/launch-smoke.txt
             rune-bundle-out/title.png
             rune-bundle-out/notices-check.txt
