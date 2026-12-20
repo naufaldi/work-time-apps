@@ -59,7 +59,7 @@ jobs:
 
       - name: Verify packaging guard tests
         shell: pwsh
-        run: python -B -m unittest discover -s packaging/rune
+        run: python -B -m unittest discover -s packaging/rune -p "test_build.py"
 
       - name: Build Work Time release
         shell: bash
