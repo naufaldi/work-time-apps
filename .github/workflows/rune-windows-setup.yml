@@ -22,6 +22,10 @@ on:
         description: Release version for the setup name and version info
         type: string
         default: 0.1.0-alpha.3
+      handoff_public_key:
+        description: Base64 PEM RSA public key for the encrypted production handoff (required when production)
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -137,6 +141,52 @@ jobs:
           Set-Content -LiteralPath windows-setup-out/SHA256SUMS.txt -Value $lines -Encoding ascii
           Get-Content windows-setup-out/SHA256SUMS.txt
 
+      - name: Verify private handoff encryption roundtrip
+        if: ${{ !inputs.production }}
+        shell: pwsh
+        run: |
+          . ./packaging/windows-setup/handoff-crypto.ps1
+          $keys = New-HandoffKeyPair
+          $info = Get-Content windows-setup-out/build-info.json -Raw | ConvertFrom-Json
+          $temp = Join-Path $env:RUNNER_TEMP ("handoff-test-" + [guid]::NewGuid().ToString("N"))
+          New-Item -ItemType Directory -Force -Path $temp | Out-Null
+          $encrypted = Protect-HandoffFile -InputPath $info.setup_exe -OutputDir $temp -PublicKeyPem $keys.PublicKeyPem -Version $info.version
+          if ($encrypted.PlaintextSha256 -ne $info.setup_exe_sha256) { throw "handoff plaintext hash mismatch" }
+          $plainBytes = [System.IO.File]::ReadAllBytes($info.setup_exe)
+          $cipherBytes = [System.IO.File]::ReadAllBytes($encrypted.CiphertextPath)
+          if ([System.Convert]::ToBase64String($plainBytes) -eq [System.Convert]::ToBase64String($cipherBytes)) { throw "handoff ciphertext equals plaintext" }
+          $restored = Join-Path $temp "restored.exe"
+          $restoredHash = Unprotect-HandoffFile -EnvelopePath $encrypted.EnvelopePath -OutputPath $restored -PrivateKeyPem $keys.PrivateKeyPem
+          if ($restoredHash -ne $info.setup_exe_sha256) { throw "handoff roundtrip hash mismatch" }
+          if ((Get-FileHash -Algorithm SHA256 -LiteralPath $restored).Hash.ToLowerInvariant() -ne $info.setup_exe_sha256) { throw "handoff restored file hash mismatch" }
+          Remove-Item -LiteralPath $temp -Recurse -Force
+          "handoff_crypto=roundtrip_ok" | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+
+      - name: Encrypt production setup for private handoff
+        if: ${{ inputs.production }}
+        shell: pwsh
+        env:
+          HANDOFF_PUBLIC_KEY_B64: ${{ inputs.handoff_public_key }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:HANDOFF_PUBLIC_KEY_B64)) { throw "production dispatch requires handoff_public_key" }
+          $publicKeyPem = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($env:HANDOFF_PUBLIC_KEY_B64.Trim()))
+          if ($publicKeyPem -notmatch "BEGIN PUBLIC KEY") { throw "handoff_public_key must be a base64-encoded PEM public key" }
+          . ./packaging/windows-setup/handoff-crypto.ps1
+          $info = Get-Content windows-setup-out/build-info.json -Raw | ConvertFrom-Json
+          $encrypted = Protect-HandoffFile -InputPath $info.setup_exe -OutputDir "windows-setup-handoff" -PublicKeyPem $publicKeyPem -Version $info.version
+          if ($encrypted.PlaintextSha256 -ne $info.setup_exe_sha256) { throw "handoff plaintext hash mismatch" }
+          Remove-Item -LiteralPath $info.setup_exe -Force
+          if (Test-Path -LiteralPath $info.setup_exe) { throw "plaintext production setup was not removed" }
+          $cipherHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $encrypted.CiphertextPath).Hash.ToLowerInvariant()
+          $envelopeHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $encrypted.EnvelopePath).Hash.ToLowerInvariant()
+          $lines = @(
+            "$cipherHash  $(Split-Path -Leaf $encrypted.CiphertextPath)"
+            "$envelopeHash  $(Split-Path -Leaf $encrypted.EnvelopePath)"
+          )
+          Set-Content -LiteralPath windows-setup-handoff/SHA256SUMS.txt -Value $lines -Encoding ascii
+          Get-Content windows-setup-handoff/SHA256SUMS.txt
+          "handoff=encrypted plaintext_sha256=$($info.setup_exe_sha256)" | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+
       - name: Upload setup evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -145,10 +195,11 @@ jobs:
           path: windows-setup-evidence
           if-no-files-found: ignore
 
-      - name: Upload Windows setup package
+      - name: Upload Windows test setup package
+        if: ${{ !inputs.production }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: rune-windows-x64-setup-${{ inputs.production && 'production' || 'test' }}
+          name: rune-windows-x64-setup-test
           path: |
             windows-setup-out/WorkTime-*-windows-x64-setup.exe
             windows-setup-out/SHA256SUMS.txt
@@ -157,4 +208,17 @@ jobs:
             windows-setup-evidence/before-start-menu.png
             windows-setup-evidence/after-start-menu.png
             windows-setup-evidence/setup-install.log
+          if-no-files-found: error
+
+      - name: Upload encrypted production setup handoff
+        if: ${{ inputs.production }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: rune-windows-x64-setup-production-encrypted
+          path: |
+            windows-setup-handoff/WorkTime-*-windows-x64-setup.exe.enc
+            windows-setup-handoff/WorkTime-*-windows-x64-setup.exe.handoff.json
+            windows-setup-handoff/SHA256SUMS.txt
+            windows-setup-out/SHA256SUMS.txt
+            windows-setup-out/build-info.json
           if-no-files-found: error

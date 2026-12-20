@@ -145,6 +145,41 @@ class SetupWorkflow(unittest.TestCase):
         self.assertIn("./packaging/windows-setup/test-install.ps1", WORKFLOW)
         self.assertIn("python -B -m unittest discover -s packaging/windows-setup", WORKFLOW)
 
+    def test_production_binary_is_never_uploaded_in_plaintext(self):
+        steps = re.split(r"(?m)^      - name: ", WORKFLOW)
+        by_name = {}
+        for step in steps[1:]:
+            name, _, body = step.partition("\n")
+            by_name[name.strip()] = body
+        test_upload = by_name["Upload Windows test setup package"]
+        self.assertIn("if: ${{ !inputs.production }}", test_upload)
+        self.assertIn("rune-windows-x64-setup-test", test_upload)
+        production_upload = by_name["Upload encrypted production setup handoff"]
+        self.assertIn("if: ${{ inputs.production }}", production_upload)
+        self.assertIn("rune-windows-x64-setup-production-encrypted", production_upload)
+        self.assertIn(
+            "windows-setup-handoff/WorkTime-*-windows-x64-setup.exe.enc",
+            production_upload,
+        )
+        self.assertIn(
+            "windows-setup-handoff/WorkTime-*-windows-x64-setup.exe.handoff.json",
+            production_upload,
+        )
+        self.assertNotIn("windows-setup-out/WorkTime-", production_upload)
+        encryption = by_name["Encrypt production setup for private handoff"]
+        self.assertIn("handoff_public_key", encryption)
+        self.assertIn("Protect-HandoffFile", encryption)
+        self.assertIn("Remove-Item -LiteralPath $info.setup_exe -Force", encryption)
+        self.assertIn(
+            "Verify private handoff encryption roundtrip", WORKFLOW
+        )
+        self.assertIn("Unprotect-HandoffFile", WORKFLOW)
+        crypto = (HERE / "handoff-crypto.ps1").read_text(encoding="utf-8")
+        self.assertIn("RSAEncryptionPadding]::OaepSHA256", crypto)
+        self.assertIn("CipherMode]::CBC", crypto)
+        self.assertIn("HMACSHA256", crypto)
+        self.assertIn("ciphertext equals plaintext", WORKFLOW)
+
 
 if __name__ == "__main__":
     unittest.main()

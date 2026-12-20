@@ -309,6 +309,7 @@ $uninstallLog = Join-Path $evidencePath "setup-uninstall.log"
 $runningProcesses = @()
 $uninstallCompleted = $false
 $installedByTest = $false
+$stagingGroupCreated = $false
 $originalDataDir = $env:WORK_TIME_DATA_DIR
 
 try {
@@ -335,8 +336,13 @@ try {
     Set-Content -LiteralPath $sentinelPath -Value $sentinelContent -Encoding utf8
 
     New-Item -ItemType Directory -Force -Path $groupDir | Out-Null
+    $stagingGroupCreated = $true
     Save-FolderScreenshot -Folder $groupDir -OutputPath (Join-Path $evidencePath "before-start-menu.png")
-    Remove-Item -LiteralPath $groupDir -Recurse -Force
+    if (@(Get-ChildItem -LiteralPath $groupDir -Force -ErrorAction SilentlyContinue).Count -ne 0) {
+        throw "Before-capture staging folder was not empty: $groupDir"
+    }
+    Remove-Item -LiteralPath $groupDir -Force
+    $stagingGroupCreated = $false
     Assert-True (-not (Test-Path -LiteralPath $groupDir)) "before-capture staging folder removed"
 
     $env:WORK_TIME_DATA_DIR = $portableData
@@ -505,8 +511,8 @@ finally {
             catch {}
         }
     }
-    if (Test-Path -LiteralPath $groupDir) {
-        if (-not (Test-Path -LiteralPath $shortcutPath) -and -not (Test-Path -LiteralPath $uninstallShortcutPath)) {
+    if ($stagingGroupCreated -and (Test-Path -LiteralPath $groupDir)) {
+        if (-not (Test-Path -LiteralPath $shortcutPath) -and -not (Test-Path -LiteralPath $uninstallShortcutPath) -and (@(Get-ChildItem -LiteralPath $groupDir -Force -ErrorAction SilentlyContinue).Count -eq 0)) {
             try { Remove-Item -LiteralPath $groupDir -Force -ErrorAction SilentlyContinue } catch {}
         }
     }

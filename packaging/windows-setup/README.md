@@ -10,14 +10,14 @@ An optional, opt-in setup for Windows x64 that installs Work Time for the curren
 
 ## Build and test
 
-`.github/workflows/rune-windows-setup.yml` is separate from the desktop packaging workflow. On pull requests and manual non-production runs it builds an offline test setup. A manual run from `main` with **production** checked builds a private production candidate with the same reviewed settings and guard as `packaging/rune/build.py`; it does not publish a release. It also refuses a console-subsystem Work Time executable until the console-free build is merged.
+`.github/workflows/rune-windows-setup.yml` is separate from the desktop packaging workflow. On pull requests and manual non-production runs it builds an offline test setup. A manual run from `main` with **production** checked builds a private production candidate with the same reviewed settings and guard as `packaging/rune/build.py`; it does not publish a release. It also requires the console-free GUI Work Time executable and a `handoff_public_key` input: the production setup is encrypted with RSA-OAEP-SHA256 wrapping an AES-256-CBC/HMAC-SHA256 envelope, the plaintext setup is deleted on the runner, and only the encrypted handoff and checksums are uploaded as the production artifact. No plaintext production binary is placed in public artifacts. Test builds also run an encryption/decryption roundtrip check.
 
 On `windows-latest`, the workflow:
 
 1. builds Work Time with `packaging/rune/build.py` and packages it with `packaging/windows-setup/build.ps1` using the runner's Inno Setup 6;
 2. runs `test_setup.py` policy checks and `packaging/rune` guard tests;
 3. runs `test-install.ps1` on a fresh runner using the default per-user install folder and Start menu group: portable launch leaves no install or shortcut, the setup installs the exact exe and notices, creates the shortcut and per-user uninstall entry with an as-invoker manifest, launches the installed app from the shortcut, and then uninstalls while preserving an app-data sentinel;
-4. captures matched before/after Explorer screenshots of the Start menu group folder and uploads the setup, checksums and evidence.
+4. captures matched before/after Explorer screenshots of the Start menu group folder and uploads test setup/checksums/evidence (or the encrypted production handoff for production dispatch).
 
 Interactive Windows Start menu search/indexing is not driven on a hosted runner; the test proves the shortcut is written to the per-user Start Menu Programs path with the correct name, target and working directory, and that launching it starts the installed app. Search indexing itself stays a manual check on a real Windows profile.
 
