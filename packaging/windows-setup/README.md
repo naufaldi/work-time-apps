@@ -1,0 +1,32 @@
+# Windows per-user setup
+
+An optional, opt-in setup for Windows x64 that installs Work Time for the current user and adds a Start menu shortcut. The standalone portable executable stays available: running it directly never installs anything or creates a shortcut.
+
+- Default install folder: `%LOCALAPPDATA%\Programs\Work Time` (current user only, no administrator prompt).
+- Start menu: `Work Time` shortcut under the current user's Start Menu Programs folder, targeting the installed `work-time.exe`; an `Uninstall Work Time` shortcut sits beside it.
+- Removal: Windows Settings → Apps → Work Time → Uninstall, or the Start menu uninstall shortcut. Removal deletes the installed files, shortcuts and per-user uninstall entry, and leaves Work Time app data in `%APPDATA%\dev.naufaldi.worktime` untouched.
+- Notices: the installer copies `LICENSES/` beside the executable. The executable is unsigned, like the portable standalone exe, so SmartScreen may warn; do not bypass security controls.
+- The setup never runs on portable launch, never installs machine-wide, and never starts Work Time automatically.
+
+## Build and test
+
+`.github/workflows/rune-windows-setup.yml` is separate from the desktop packaging workflow. On pull requests and manual non-production runs it builds an offline test setup. A manual run from `main` with **production** checked builds a private production candidate with the same reviewed settings and guard as `packaging/rune/build.py`; it does not publish a release. It also requires the console-free GUI Work Time executable and a `handoff_public_key` input: the production setup is encrypted with RSA-OAEP-SHA256 wrapping an AES-256-CBC/HMAC-SHA256 envelope, the plaintext setup is deleted on the runner, and only the encrypted handoff and checksums are uploaded as the production artifact. No plaintext production binary is placed in public artifacts. Test builds also run an encryption/decryption roundtrip check.
+
+On `windows-latest`, the workflow:
+
+1. builds Work Time with `packaging/rune/build.py` and packages it with `packaging/windows-setup/build.ps1` using the runner's Inno Setup 6;
+2. runs `test_setup.py` policy checks and `packaging/rune` guard tests;
+3. runs `test-install.ps1` on a fresh runner using the default per-user install folder and Start menu group: portable launch leaves no install or shortcut, the setup installs the exact exe and notices, creates the shortcut and per-user uninstall entry with an as-invoker manifest, launches the installed app from the shortcut, and then uninstalls while preserving an app-data sentinel;
+4. captures matched before/after Explorer screenshots of the Start menu group folder and uploads test setup/checksums/evidence (or the encrypted production handoff for production dispatch).
+
+Interactive Windows Start menu search/indexing is not driven on a hosted runner; the test proves the shortcut is written to the per-user Start Menu Programs path with the correct name, target and working directory, and that launching it starts the installed app. Search indexing itself stays a manual check on a real Windows profile.
+
+## Local commands
+
+```pwsh
+python -B -m unittest discover -s packaging/windows-setup -p "test_*.py"
+./packaging/windows-setup/build.ps1 -Version 0.1.0-alpha.3 -Exe rune/target/release/work-time.exe -OutputDir windows-setup-out
+./packaging/windows-setup/test-install.ps1 -SetupExe windows-setup-out/WorkTime-0.1.0-alpha.3-windows-x64-setup.exe -PortableExe rune/target/release/work-time.exe -Version 0.1.0-alpha.3 -EvidenceDir windows-setup-evidence
+```
+
+The setup source is `work-time-setup.iss`; `build.ps1` invokes `ISCC.exe` from Inno Setup 6.3 or newer (the `windows-latest` runner ships Inno Setup 6.7.1). Do not add an Inno Setup install step to the workflow or downgrade the runner's version.

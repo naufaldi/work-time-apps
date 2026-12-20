@@ -1,0 +1,185 @@
+import re
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[1]
+ISS = (HERE / "work-time-setup.iss").read_text(encoding="utf-8")
+BUILD = (HERE / "build.ps1").read_text(encoding="utf-8")
+TEST = (HERE / "test-install.ps1").read_text(encoding="utf-8")
+WORKFLOW = (REPO / ".github/workflows/rune-windows-setup.yml").read_text(
+    encoding="utf-8"
+)
+
+
+def section(name):
+    match = re.search(
+        rf"(?ms)^\[{re.escape(name)}\]\s*\n(.*?)(?=^\[|\Z)", ISS
+    )
+    return match.group(1) if match else ""
+
+
+class SetupScript(unittest.TestCase):
+    def test_installer_is_per_user_and_never_requests_admin(self):
+        self.assertRegex(ISS, r"(?m)^PrivilegesRequired=lowest\s*$")
+        override = re.search(
+            r"(?m)^PrivilegesRequiredOverridesAllowed=(.*)$", ISS
+        )
+        self.assertIsNotNone(override)
+        self.assertEqual(override.group(1).strip(), "")
+        self.assertIn("DefaultDirName={localappdata}\\Programs\\Work Time", ISS)
+        self.assertIn("DefaultGroupName=Work Time", ISS)
+        self.assertIn("ArchitecturesAllowed=x64compatible", ISS)
+        for forbidden in (
+            "PrivilegesRequired=admin",
+            "PrivilegesRequired=highest",
+            "{commonprograms}",
+            "{commonstartmenu}",
+            "{autopf}",
+            "{commonappdata}",
+            "{commonfiles}",
+        ):
+            self.assertNotIn(forbidden.lower(), ISS.lower())
+
+    def test_setup_creates_stable_shortcut_notices_and_uninstall(self):
+        icons = section("Icons")
+        self.assertRegex(
+            icons,
+            r'Name:\s*"\{group\}\\Work Time";\s*Filename:\s*"\{app\}\\work-time\.exe";\s*'
+            r'WorkingDir:\s*"\{app\}";\s*IconFilename:\s*"\{app\}\\work-time\.exe"',
+        )
+        self.assertRegex(
+            icons,
+            r'Name:\s*"\{group\}\\Uninstall Work Time";\s*Filename:\s*"\{uninstallexe\}"',
+        )
+        self.assertIn("UninstallDisplayName=Work Time", ISS)
+        self.assertIn("UninstallDisplayIcon={app}\\work-time.exe", ISS)
+        files = section("Files")
+        self.assertRegex(
+            files,
+            r'Source:\s*"\{#SourceExe\}";\s*DestDir:\s*"\{app\}";\s*'
+            r'DestName:\s*"work-time\.exe"',
+        )
+        for notice in (
+            "LICENSE",
+            "FONT-LICENSES.txt",
+            "RUNE-LICENSE.txt",
+            "RUNE-THIRD-PARTY-NOTICES.md",
+            "THIRD-PARTY-NOTICES.md",
+            "THIRD-PARTY-LICENSES",
+        ):
+            self.assertIn(notice, files)
+
+    def test_installer_does_not_auto_install_delete_app_data_or_write_machine_state(self):
+        self.assertEqual(section("Registry"), "")
+        self.assertEqual(section("Run"), "")
+        self.assertEqual(section("UninstallDelete"), "")
+        for forbidden in (
+            "{userappdata}",
+            "{appdata}",
+            "{localappdata}",
+        ):
+            for line in ISS.splitlines():
+                if line.strip().startswith("DefaultDirName="):
+                    continue
+                self.assertNotIn(forbidden, line)
+        self.assertNotIn("ChangesAssociations=yes", ISS)
+        self.assertNotIn("ChangesEnvironment=yes", ISS)
+        self.assertIn("CloseApplications=no", ISS)
+        self.assertIn("RestartApplications=no", ISS)
+
+    def test_isolated_override_pages_are_enabled_for_windows_test(self):
+        self.assertIn("DisableDirPage=no", ISS)
+        self.assertIn("DisableProgramGroupPage=no", ISS)
+
+
+class SetupWorkflow(unittest.TestCase):
+    def test_workflow_is_isolated_read_only_and_never_publishes(self):
+        self.assertRegex(WORKFLOW, r"(?m)^permissions:\s*\n\s+contents:\s*read\s*$")
+        self.assertNotIn("contents: write", WORKFLOW)
+        for forbidden in (
+            "gh release",
+            "release create",
+            "action-gh-release",
+            "upload-release",
+            "workflow_call",
+            "rune-package.yml",
+        ):
+            self.assertNotIn(forbidden, WORKFLOW)
+        self.assertIn(
+            "actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09", WORKFLOW
+        )
+        self.assertIn("persist-credentials: false", WORKFLOW)
+
+    def test_production_settings_match_the_reviewed_values(self):
+        expected = {
+            "WORK_TIME_CLERK_ISSUER": "https://clerk.worktime.naufaldi.com",
+            "WORK_TIME_CLERK_CLIENT_ID": "nBtxlJOyDJf1kzsM",
+            "WORK_TIME_CLERK_SIGN_UP_URL": "https://accounts.worktime.naufaldi.com/sign-up",
+            "WORK_TIME_SYNC_URL": "https://work-time-sync-production.naufaldi-rafif.workers.dev",
+        }
+        for key, value in expected.items():
+            pattern = (
+                rf"(?m)^\s+{key}:\s*\$\{{\{{\s*inputs\.production\s*&&\s*"
+                rf"'{re.escape(value)}'\s*\|\|\s*''\s*\}}\}}\s*$"
+            )
+            self.assertRegex(WORKFLOW, pattern)
+        self.assertIn(
+            "python packaging/rune/build.py ${{ inputs.production && '--production' || '' }}",
+            WORKFLOW,
+        )
+
+    def test_production_requires_the_console_free_build(self):
+        self.assertIn(
+            "REQUIRE_GUI: ${{ inputs.production && '1' || '0' }}", WORKFLOW
+        )
+        self.assertIn("RequireGuiSubsystem", BUILD)
+        self.assertIn("console-free Windows GUI executable (PE subsystem 2)", BUILD)
+        self.assertIn("if ($RequireGuiSubsystem -and $subsystem -ne 2)", BUILD)
+        self.assertIn("[switch]$RequireGuiSubsystem", TEST)
+        self.assertIn("Assert-Equal $portableSubsystem 2", TEST)
+
+    def test_workflow_builds_and_runs_the_isolated_windows_test(self):
+        self.assertIn("runs-on: windows-latest", WORKFLOW)
+        self.assertIn("./packaging/windows-setup/build.ps1", WORKFLOW)
+        self.assertIn("./packaging/windows-setup/test-install.ps1", WORKFLOW)
+        self.assertIn("python -B -m unittest discover -s packaging/windows-setup", WORKFLOW)
+
+    def test_production_binary_is_never_uploaded_in_plaintext(self):
+        steps = re.split(r"(?m)^      - name: ", WORKFLOW)
+        by_name = {}
+        for step in steps[1:]:
+            name, _, body = step.partition("\n")
+            by_name[name.strip()] = body
+        test_upload = by_name["Upload Windows test setup package"]
+        self.assertIn("if: ${{ !inputs.production }}", test_upload)
+        self.assertIn("rune-windows-x64-setup-test", test_upload)
+        production_upload = by_name["Upload encrypted production setup handoff"]
+        self.assertIn("if: ${{ inputs.production }}", production_upload)
+        self.assertIn("rune-windows-x64-setup-production-encrypted", production_upload)
+        self.assertIn(
+            "windows-setup-handoff/WorkTime-*-windows-x64-setup.exe.enc",
+            production_upload,
+        )
+        self.assertIn(
+            "windows-setup-handoff/WorkTime-*-windows-x64-setup.exe.handoff.json",
+            production_upload,
+        )
+        self.assertNotIn("windows-setup-out/WorkTime-", production_upload)
+        encryption = by_name["Encrypt production setup for private handoff"]
+        self.assertIn("handoff_public_key", encryption)
+        self.assertIn("Protect-HandoffFile", encryption)
+        self.assertIn("Remove-Item -LiteralPath $info.setup_exe -Force", encryption)
+        self.assertIn(
+            "Verify private handoff encryption roundtrip", WORKFLOW
+        )
+        self.assertIn("Unprotect-HandoffFile", WORKFLOW)
+        crypto = (HERE / "handoff-crypto.ps1").read_text(encoding="utf-8")
+        self.assertIn("RSAEncryptionPadding]::OaepSHA256", crypto)
+        self.assertIn("CipherMode]::CBC", crypto)
+        self.assertIn("HMACSHA256", crypto)
+        self.assertIn("ciphertext equals plaintext", WORKFLOW)
+
+
+if __name__ == "__main__":
+    unittest.main()
