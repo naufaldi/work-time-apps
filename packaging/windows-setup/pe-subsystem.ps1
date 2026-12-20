@@ -18,8 +18,9 @@ function Get-PeSubsystem {
             throw "Invalid PE signature: $resolved"
         }
         $stream.Position = $peOffset + 24
-        if ($reader.ReadUInt16() -ne 0x20B) {
-            throw "Expected a PE32+ executable: $resolved"
+        $magic = $reader.ReadUInt16()
+        if ($magic -ne 0x20B -and $magic -ne 0x10B) {
+            throw "Expected a PE executable: $resolved"
         }
         $stream.Position = $peOffset + 24 + 68
         return [int]$reader.ReadUInt16()
