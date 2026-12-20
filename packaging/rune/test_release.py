@@ -194,6 +194,10 @@ class MacOsDmg(unittest.TestCase):
             install = (staging / "INSTALL.txt").read_text()
             self.assertIn("Drag Work Time to the Applications folder", install)
             self.assertIn("ad hoc signed and not notarized", install)
+            self.assertLess(install.index("Back up"), install.index("Drag Work Time"))
+            self.assertLess(
+                install.index("Drag Work Time"), install.index("Open Work Time")
+            )
 
     def test_stage_volume_requires_app_notices_before_moving_the_app(self):
         with tempfile.TemporaryDirectory() as tmp:

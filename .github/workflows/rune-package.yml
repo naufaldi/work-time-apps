@@ -371,6 +371,8 @@ jobs:
           grep -qx "arm64" rune-bundle-out/dmg-app-archs.txt
           /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$app/Contents/Info.plist" | tee rune-bundle-out/dmg-bundle-id.txt
           grep -qxF "dev.naufaldi.worktime" rune-bundle-out/dmg-bundle-id.txt
+          /usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" "$app/Contents/Info.plist" | tee rune-bundle-out/dmg-min-macos.txt
+          grep -qxF "13.0" rune-bundle-out/dmg-min-macos.txt
           "$app/Contents/MacOS/work-time" --licenses | tee rune-bundle-out/dmg-licenses-output.txt
           grep -q "SIL OPEN FONT LICENSE" rune-bundle-out/dmg-licenses-output.txt
           install_sim="$RUNNER_TEMP/applications-sim"
@@ -410,6 +412,7 @@ jobs:
             rune-bundle-out/dmg-codesign-details.txt
             rune-bundle-out/dmg-app-archs.txt
             rune-bundle-out/dmg-bundle-id.txt
+            rune-bundle-out/dmg-min-macos.txt
             rune-bundle-out/dmg-licenses-output.txt
             rune-bundle-out/drag-copy-codesign-verify.txt
             rune-bundle-out/LICENSES

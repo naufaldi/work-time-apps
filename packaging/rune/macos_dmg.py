@@ -6,10 +6,10 @@ from pathlib import Path
 
 INSTALL_TEXT = """Work Time
 
-1. Drag Work Time to the Applications folder.
-2. Open Work Time from Applications.
-3. Back up any existing Work Time data in ~/Library/Application Support/dev.naufaldi.worktime
-   and quit older Work Time builds before opening this alpha build.
+1. Quit any older Work Time builds. Back up any existing Work Time data in
+   ~/Library/Application Support/dev.naufaldi.worktime before opening this alpha build.
+2. Drag Work Time to the Applications folder.
+3. Open Work Time from Applications.
 
 This alpha build is ad hoc signed and not notarized. If macOS blocks it, do not disable
 Gatekeeper or other security settings; stop and report the warning.
