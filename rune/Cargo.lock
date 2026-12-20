@@ -1930,6 +1930,7 @@ dependencies = [
  "ureq",
  "url",
  "uuid",
+ "windows-sys 0.61.2",
  "winresource",
  "work-time-core",
  "work-time-foreground",

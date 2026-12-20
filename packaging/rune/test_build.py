@@ -76,3 +76,34 @@ class DesktopBuild(unittest.TestCase):
         ]:
             with self.subTest(marker=marker), self.assertRaises(SystemExit):
                 build.verify_payload(payload + marker, self.settings)
+
+    def test_release_windows_exe_must_use_gui_subsystem_not_console(self):
+        def image(subsystem=2, *, magic=0x20B, signature=b"PE\0\0"):
+            pe_offset = 0x40
+            payload = bytearray(pe_offset + 24 + 70)
+            payload[:2] = b"MZ"
+            payload[0x3C:0x40] = pe_offset.to_bytes(4, "little")
+            payload[pe_offset : pe_offset + 4] = signature
+            payload[pe_offset + 24 : pe_offset + 26] = magic.to_bytes(2, "little")
+            offset = pe_offset + 24 + 68
+            payload[offset : offset + 2] = subsystem.to_bytes(2, "little")
+            return bytes(payload)
+
+        gui = image(2)
+        console = image(3)
+        self.assertEqual(build.windows_pe_subsystem(gui), 2)
+        self.assertEqual(build.verify_windows_subsystem(gui), 2)
+        self.assertEqual(build.verify_windows_subsystem(console, 3), 3)
+        for payload in [console, image(1)]:
+            with self.assertRaises(SystemExit):
+                build.verify_windows_subsystem(payload)
+        for payload in [
+            b"",
+            b"MZ",
+            gui[:-1],
+            b"\0" * 0x40,
+            image(2, signature=b"NE\0\0"),
+            image(2, magic=0x999),
+        ]:
+            with self.assertRaises(SystemExit):
+                build.windows_pe_subsystem(payload)
