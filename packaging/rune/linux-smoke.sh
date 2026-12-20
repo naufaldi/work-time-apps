@@ -6,24 +6,38 @@ set -euo pipefail
 BIN=$(realpath "$1")
 WORK=$(realpath -m "$2")
 mkdir -p "$WORK"
+unset XAUTHORITY || true
 export DISPLAY=":${SMOKE_DISPLAY:-$((100 + $$ % 100))}"
 export XDG_RUNTIME_DIR=$(mktemp -d "$WORK/runtime.XXXXXX")
 chmod 700 "$XDG_RUNTIME_DIR"
-Xvfb "$DISPLAY" -screen 0 1280x800x24 >/dev/null 2>&1 & XVFB=$!
-openbox >/dev/null 2>&1 & WM=$!
+pass=0
+fail=0
 PIDS=()
 APP=""
+
+wait_for() { for _ in $(seq 1 "${2:-50}"); do eval "$1" && return 0; sleep 0.2; done; return 1; }
+check() { if eval "$2"; then echo "PASS $1"; pass=$((pass + 1)); else echo "FAIL $1"; fail=$((fail + 1)); fi; }
+
+Xvfb "$DISPLAY" -screen 0 1280x800x24 >"$WORK/xvfb.log" 2>&1 &
+XVFB=$!
 cleanup() {
   for p in "$APP" "${PIDS[@]}" "$WM" "$XVFB"; do
     [[ "$p" =~ ^[0-9]+$ ]] && [ "$p" -gt 1 ] && kill "$p" 2>/dev/null || true
   done
 }
 trap cleanup EXIT
-sleep 1
-
-wait_for() { for _ in $(seq 1 "${2:-50}"); do eval "$1" && return 0; sleep 0.2; done; return 1; }
-pass=0; fail=0
-check() { if eval "$2"; then echo "PASS $1"; pass=$((pass + 1)); else echo "FAIL $1"; fail=$((fail + 1)); fi; }
+if ! wait_for 'xdotool getdisplaygeometry >/dev/null 2>&1' 100; then
+  echo "FAIL Xvfb did not start"
+  cat "$WORK/xvfb.log" || true
+  exit 1
+fi
+openbox >"$WORK/openbox.log" 2>&1 &
+WM=$!
+if ! wait_for 'wmctrl -m >/dev/null 2>&1' 100; then
+  echo "FAIL openbox did not start"
+  cat "$WORK/openbox.log" || true
+  exit 1
+fi
 
 CONF="$XDG_RUNTIME_DIR/bus.conf"
 SOCK="$XDG_RUNTIME_DIR/bus.sock"
@@ -64,9 +78,8 @@ launch() {
   mkdir -p "$DATA"
   DBUS_SESSION_BUS_ADDRESS=$BUS WORK_TIME_DATA_DIR="$DATA" "$BIN" >>"$DATA/app.log" 2>&1 & APP=$!
   wait_for '[ "$(count "Work Time")" = 1 ]' 100 || { echo "FAIL the window never opened"; tail -5 "$DATA/app.log" || true; exit 1; }
-  wait_for '[ -n "$(tray_conn)" ]' 50
+  wait_for '[ -n "$(tray_conn)" ]' 50 || { echo "FAIL no tray on the bus"; tail -5 "$DATA/app.log" || true; exit 1; }
   TRAY=$(tray_conn)
-  [ -n "$TRAY" ] || { echo "FAIL no tray on the bus"; exit 1; }
   sleep 1
 }
 
