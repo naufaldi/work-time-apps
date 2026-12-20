@@ -12,6 +12,23 @@ KEYS = (
     "WORK_TIME_CLERK_SIGN_UP_URL",
     "WORK_TIME_SYNC_URL",
 )
+FORBIDDEN_MARKERS = (
+    b"e2e_advance",
+    b"e2e_advance_clock",
+    b"clock-offset-ms",
+    b"WORK_TIME_E2E",
+    b"e2e-clock",
+    b"WORK_TIME_PREVIEW",
+    b"work-time-sync-staging",
+    b"clerk.accounts",
+    b"clerk.com",
+    b"pk_live",
+    b"pk_test",
+    b"sk_live",
+    b"sk_test",
+    b"apps.googleusercontent",
+    b"CLERK_SECRET",
+)
 
 
 def fingerprint(settings):
@@ -53,6 +70,15 @@ def build_environment(source, production):
     return env
 
 
+def verify_payload(payload, settings):
+    for key in KEYS:
+        if settings[key].encode() not in payload:
+            raise SystemExit(f"Packaged release is missing {key}")
+    for marker in FORBIDDEN_MARKERS:
+        if marker in payload:
+            raise SystemExit(f"Unexpected release marker: {marker.decode('ascii')}")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--production", action="store_true")
@@ -75,10 +101,7 @@ def main():
     )
     binary = "work-time.exe" if os.name == "nt" else "work-time"
     payload = (Path("rune/target/release") / binary).read_bytes()
-    if b".clerk.accounts.dev" in payload or any(
-        env[key].encode() not in payload for key in KEYS
-    ):
-        raise SystemExit("Unexpected release account configuration")
+    verify_payload(payload, env)
 
 
 if __name__ == "__main__":

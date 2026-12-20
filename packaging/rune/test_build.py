@@ -50,3 +50,29 @@ class DesktopBuild(unittest.TestCase):
             settings = {**self.settings, key: value}
             with self.subTest(key=key, value=value), self.assertRaises(ValueError):
                 build.production_settings(settings, build.fingerprint(settings))
+
+    def test_payload_requires_every_production_setting_and_rejects_staging_or_test_markers(
+        self,
+    ):
+        payload = (
+            b"prefix:"
+            + b"|".join(value.encode() for value in self.settings.values())
+            + b":suffix"
+        )
+        build.verify_payload(payload, self.settings)
+        for key in self.settings:
+            with self.subTest(missing=key), self.assertRaises(SystemExit):
+                build.verify_payload(
+                    payload.replace(self.settings[key].encode(), b""), self.settings
+                )
+        for marker in [
+            b"https://clerk.accounts.dev",
+            b"work-time-sync-staging.example.invalid",
+            b"e2e_advance",
+            b"clock-offset-ms",
+            b"CLERK_SECRET_KEY",
+            b"pk_test_",
+            b"sk_live_",
+        ]:
+            with self.subTest(marker=marker), self.assertRaises(SystemExit):
+                build.verify_payload(payload + marker, self.settings)

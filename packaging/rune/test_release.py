@@ -1,0 +1,280 @@
+import hashlib
+import os
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+from unittest import mock
+
+import linux
+import macos_dmg
+import release
+
+VERSION = "0.1.0-alpha.3"
+
+
+class ReleaseAssets(unittest.TestCase):
+    def _inputs(self, root: Path):
+        root.mkdir(parents=True, exist_ok=True)
+        exe = root / "work-time.exe"
+        appimage = root / "work-time-linux-x64.AppImage"
+        dmg = root / "work-time-macos-arm64.dmg"
+        headers = root / "work-time-windows-x86_64" / "LICENSES"
+        exe.write_bytes(b"MZ-windows-standalone")
+        appimage.write_bytes(b"\x7fELF-appimage")
+        dmg.write_bytes(b"UDZO-dmg")
+        (headers / "THIRD-PARTY-LICENSES" / "ring-0.17.14").mkdir(parents=True)
+        (headers / "LICENSE").write_text("Apache License 2.0\n")
+        (headers / "THIRD-PARTY-NOTICES.md").write_text("- crate\n")
+        (headers / "THIRD-PARTY-LICENSES" / "ring-0.17.14" / "LICENSE").write_text(
+            "ring license\n"
+        )
+        return {
+            "linux_appimage": appimage,
+            "windows_exe": exe,
+            "windows_licenses": headers,
+            "macos_dmg": dmg,
+        }
+
+    def test_asset_names_are_versioned_and_release_version_is_validated(self):
+        self.assertEqual(
+            release.asset_names(VERSION),
+            {
+                "windows_exe": f"WorkTime-{VERSION}-windows-x64.exe",
+                "windows_licenses": f"WorkTime-{VERSION}-windows-x64-LICENSES.zip",
+                "macos_dmg": f"WorkTime-{VERSION}-macos-arm64.dmg",
+                "linux_appimage": f"WorkTime-{VERSION}-linux-x64.AppImage",
+                "install_notes": "INSTALL.md",
+                "checksums": "SHA256SUMS.txt",
+            },
+        )
+        for valid in ["0.1.0", VERSION, "1.2.3-rc.1"]:
+            with self.subTest(valid=valid):
+                release.validate_version(valid)
+        for invalid in [
+            "",
+            "v0.1.0-alpha.3",
+            "0.1",
+            "0.1.0-",
+            "0.1.0-alpha/3",
+            "1.2.3\n",
+        ]:
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                release.validate_version(invalid)
+
+    def test_assemble_names_assets_zips_notices_and_writes_checksums_and_notes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            inputs = self._inputs(root / "in")
+            first = release.assemble(VERSION, root / "out1", **inputs)
+            second = release.assemble(VERSION, root / "out2", **inputs)
+            names = release.asset_names(VERSION)
+            expected_hashes = {
+                names["windows_exe"]: hashlib.sha256(
+                    b"MZ-windows-standalone"
+                ).hexdigest(),
+                names["macos_dmg"]: hashlib.sha256(b"UDZO-dmg").hexdigest(),
+                names["linux_appimage"]: hashlib.sha256(
+                    b"\x7fELF-appimage"
+                ).hexdigest(),
+            }
+            for name in names.values():
+                self.assertTrue((root / "out1" / name).is_file(), name)
+                self.assertEqual(
+                    first[name].read_bytes(), second[name].read_bytes(), name
+                )
+
+            for name, digest in expected_hashes.items():
+                self.assertEqual(
+                    hashlib.sha256((root / "out1" / name).read_bytes()).hexdigest(),
+                    digest,
+                )
+            checksum_lines = (root / "out1" / "SHA256SUMS.txt").read_text().splitlines()
+            parsed = {
+                line.split("  ", 1)[1]: line.split("  ", 1)[0]
+                for line in checksum_lines
+            }
+            self.assertEqual(
+                set(parsed),
+                {
+                    names["windows_exe"],
+                    names["windows_licenses"],
+                    names["macos_dmg"],
+                    names["linux_appimage"],
+                    names["install_notes"],
+                },
+            )
+            for name, digest in parsed.items():
+                self.assertEqual(
+                    digest,
+                    hashlib.sha256((root / "out1" / name).read_bytes()).hexdigest(),
+                    name,
+                )
+
+            notices_zip = root / "out1" / names["windows_licenses"]
+            with zipfile.ZipFile(notices_zip) as archive:
+                self.assertEqual(
+                    sorted(archive.namelist()),
+                    [
+                        "LICENSES/LICENSE",
+                        "LICENSES/THIRD-PARTY-LICENSES/ring-0.17.14/LICENSE",
+                        "LICENSES/THIRD-PARTY-NOTICES.md",
+                    ],
+                )
+                self.assertEqual(
+                    archive.read("LICENSES/THIRD-PARTY-LICENSES/ring-0.17.14/LICENSE"),
+                    b"ring license\n",
+                )
+
+            notes = (root / "out1" / "INSTALL.md").read_text()
+            base = f"https://github.com/naufaldi/work-time-apps/releases/download/v{VERSION}/"
+            for name in expected_hashes:
+                self.assertIn(base + name, notes)
+            for required in [
+                "unsigned",
+                "ad hoc",
+                "not notarized",
+                "Applications",
+                "AppImage",
+                "sha256sum -c SHA256SUMS.txt",
+                "Get-FileHash",
+                "dev.naufaldi.worktime",
+            ]:
+                self.assertIn(required, notes)
+
+    def test_assemble_rejects_missing_or_empty_inputs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            inputs = self._inputs(root / "in")
+            with self.assertRaises(ValueError):
+                release.assemble("../bad", root / "out", **inputs)
+            missing = {**inputs, "macos_dmg": root / "in" / "missing.dmg"}
+            with self.assertRaises(ValueError):
+                release.assemble(VERSION, root / "out", **missing)
+            empty = {**inputs, "linux_appimage": root / "in" / "empty"}
+            Path(empty["linux_appimage"]).write_bytes(b"")
+            with self.assertRaises(ValueError):
+                release.assemble(VERSION, root / "out", **empty)
+            empty_licenses = root / "empty-licenses"
+            empty_licenses.mkdir()
+            with self.assertRaises(ValueError):
+                release.assemble(
+                    VERSION,
+                    root / "out",
+                    **{**inputs, "windows_licenses": empty_licenses},
+                )
+
+
+class MacOsDmg(unittest.TestCase):
+    def test_stage_volume_moves_signed_app_adds_applications_link_and_copies_notices(
+        self,
+    ):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            app = root / "Work Time.app"
+            licenses = app / "Contents" / "Resources" / "LICENSES"
+            licenses.mkdir(parents=True)
+            (app / "Contents" / "MacOS").mkdir()
+            (app / "Contents" / "MacOS" / "work-time").write_bytes(b"mach-o")
+            (licenses / "LICENSE").write_text("Apache License 2.0\n")
+            staging = root / "stage"
+            macos_dmg.stage_volume(app, staging)
+            self.assertFalse(app.exists())
+            self.assertTrue(
+                (
+                    staging / "Work Time.app" / "Contents" / "MacOS" / "work-time"
+                ).is_file()
+            )
+            link = staging / "Applications"
+            self.assertTrue(link.is_symlink())
+            self.assertEqual(os.readlink(link), "/Applications")
+            self.assertEqual(
+                (staging / "LICENSES" / "LICENSE").read_text(), "Apache License 2.0\n"
+            )
+            install = (staging / "INSTALL.txt").read_text()
+            self.assertIn("Drag Work Time to the Applications folder", install)
+            self.assertIn("ad hoc signed and not notarized", install)
+            self.assertLess(install.index("Back up"), install.index("Drag Work Time"))
+            self.assertLess(
+                install.index("Drag Work Time"), install.index("Open Work Time")
+            )
+
+    def test_stage_volume_requires_app_notices_before_moving_the_app(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app = Path(tmp) / "Work Time.app"
+            (app / "Contents" / "MacOS").mkdir(parents=True)
+            with self.assertRaises(ValueError):
+                macos_dmg.stage_volume(app, Path(tmp) / "stage")
+            self.assertTrue(app.is_dir())
+
+    def test_dmg_create_command_is_compressed_udzo_with_volume_and_staging_folder(self):
+        self.assertEqual(
+            macos_dmg.create_dmg_command(
+                Path("/tmp/stage"), Path("/tmp/work-time.dmg")
+            ),
+            [
+                "hdiutil",
+                "create",
+                "-volname",
+                "Work Time",
+                "-srcfolder",
+                "/tmp/stage",
+                "-ov",
+                "-format",
+                "UDZO",
+                "/tmp/work-time.dmg",
+            ],
+        )
+
+
+class LinuxNotices(unittest.TestCase):
+    def test_stage_licenses_copies_work_time_texts_and_collects_dependency_notices(
+        self,
+    ):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            files = {
+                "LICENSE": "Apache License 2.0\n",
+                "rune/ui/assets/fonts/OFL.txt": "SIL OPEN FONT LICENSE\n",
+                "packaging/rune/Rune-LICENSE.txt": "MIT Rune\n",
+                "packaging/rune/Rune-THIRD_PARTY_NOTICES.md": "Rune notices\n",
+            }
+            for rel, content in files.items():
+                path = root / rel
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(content)
+
+            def fake_notices(destination):
+                (destination / "THIRD-PARTY-NOTICES.md").write_text("- crate\n")
+                nested = destination / "THIRD-PARTY-LICENSES" / "ring"
+                nested.mkdir(parents=True)
+                (nested / "LICENSE").write_text("ring license\n")
+
+            previous = os.getcwd()
+            try:
+                os.chdir(root)
+                with mock.patch.object(linux, "notices", fake_notices):
+                    staged = linux.stage_licenses(root / "out")
+            finally:
+                os.chdir(previous)
+            self.assertEqual(staged, root / "out" / "LICENSES")
+            self.assertEqual((staged / "LICENSE").read_text(), files["LICENSE"])
+            self.assertEqual(
+                (staged / "FONT-LICENSES.txt").read_text(),
+                files["rune/ui/assets/fonts/OFL.txt"],
+            )
+            self.assertEqual(
+                (staged / "RUNE-LICENSE.txt").read_text(),
+                files["packaging/rune/Rune-LICENSE.txt"],
+            )
+            self.assertEqual(
+                (staged / "RUNE-THIRD-PARTY-NOTICES.md").read_text(),
+                files["packaging/rune/Rune-THIRD_PARTY_NOTICES.md"],
+            )
+            self.assertEqual(
+                (staged / "THIRD-PARTY-NOTICES.md").read_text(), "- crate\n"
+            )
+            self.assertEqual(
+                (staged / "THIRD-PARTY-LICENSES" / "ring" / "LICENSE").read_text(),
+                "ring license\n",
+            )
