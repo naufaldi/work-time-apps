@@ -343,6 +343,16 @@ fn actions<S: Host>(ui: &Ui, state: &Scene, s: &Snapshot) -> El {
         }
     }
     let mut row = row().gap(12.).center_y().justify_center().child(main);
+    if s.phase == "focus" {
+        row = row.child(
+            Button::new("scene/stop", "Finish now (partial)")
+                .quiet()
+                .icon(&icons::STOP)
+                .on_press(|h: &mut S| h.dispatch(Event::Engine(Command::Finish)))
+                .build(ui)
+                .radius(24.),
+        );
+    }
     if s.phase == "focusOver" {
         let category = state.next().to_owned();
         row = row.child(
