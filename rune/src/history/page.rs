@@ -373,7 +373,7 @@ fn shown<S: Host>(ui: &Ui, week: &HistoryWeek, is_today: bool) -> El {
         .child(grid)
 }
 
-/// "You focused 25min today." with the amount marked, or "Nothing counted today yet.".
+/// "You focused 25min today." with the amount marked, or "No focus yet today.".
 fn sentence_line(ui: &Ui, d: &DayHistory, is_today: bool) -> El {
     let style = headline(22.0, 700.0)
         .lh(22.0 * 1.14)

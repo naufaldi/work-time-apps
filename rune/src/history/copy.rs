@@ -186,7 +186,7 @@ pub fn strip_label(day: &str, focus_ms: Option<i64>, today: &str) -> String {
     format!("{} {} {}{focus}{is_today}", p.weekday, p.date, p.month)
 }
 
-/// What the day's sentence says: nothing counted, or how long the person focused.
+/// What the day's sentence says: no focus yet, or how long the person focused.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Sentence {
     Nothing(String),
@@ -205,9 +205,9 @@ pub fn sentence(d: &DayHistory, is_today: bool) -> Sentence {
     };
     if d.focus_ms == 0 && d.break_ms == 0 {
         return Sentence::Nothing(if is_today {
-            "Nothing counted today yet.".into()
+            "No focus yet today.".into()
         } else {
-            format!("Nothing counted {when}.")
+            format!("No focus {when}.")
         });
     }
     Sentence::Focused {
