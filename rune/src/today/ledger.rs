@@ -378,14 +378,19 @@ fn headline<S: Host>(s: &S, ui: &Ui, rows: &Rows<'_>) -> El {
         }
         "gapPending" => big("You were away. Keep or discard that time?".into()).pb(24.0),
         _ => {
-            let n = rows
-                .snap
-                .tasks
-                .iter()
-                .filter(|t| t.done_at.is_none())
-                .count();
-            let words = if n > 0 {
-                format!("{n} open today")
+            let mut open = 0;
+            let mut done = 0;
+            for t in &rows.snap.tasks {
+                if t.done_at.is_none() {
+                    open += 1;
+                } else {
+                    done += 1;
+                }
+            }
+            let words = if open > 0 {
+                format!("{open} open today")
+            } else if done > 0 {
+                "Nothing left open".into()
             } else {
                 "What’s first today?".into()
             };
