@@ -252,6 +252,26 @@ fn effort_reads_pomodoros_minutes_and_partial_time() {
 }
 
 #[test]
+fn positive_sub_minute_focus_reads_as_effort_and_partial() {
+    assert_eq!(
+        effort(&task(0, 10_000, 10_000)),
+        "took 0 Pomodoros · <1min (<1min partial)"
+    );
+    assert_eq!(
+        effort(&task(0, 90_000, 30_000)),
+        "took 0 Pomodoros · 1m (<1min partial)"
+    );
+    assert_eq!(
+        effort(&task(0, 60_000, 60_000)),
+        "took 0 Pomodoros · 1m (1m partial)"
+    );
+    assert_eq!(
+        kept_effort(&task(0, 10_000, 10_000)),
+        "Its <1min of focus stays in History as untitled."
+    );
+}
+
+#[test]
 fn a_delete_tells_the_person_their_recorded_time_stays() {
     assert_eq!(
         kept_effort(&task(2, 50 * MIN, 0)),
