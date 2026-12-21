@@ -1186,3 +1186,214 @@ fn an_open_history_reloads_when_a_sync_lands() {
         "the open day shows what sync brought"
     );
 }
+
+fn bar_clock_visible(rig: &Rig, value: &str) -> bool {
+    let status = rig.rt.elements().into_iter().any(|e| {
+        !e.exiting && e.key.as_deref() == Some("nav-clock-1") && e.rect[2] > 0.0 && e.rect[3] > 0.0
+    });
+    status && clocks(&rig.rt, value) >= 1
+}
+
+fn bar_controls_are_clear(rig: &Rig, width: f32) {
+    let bar = if width <= crate::app::NARROW {
+        2.0 * crate::app::BAR_HEIGHT
+    } else {
+        crate::app::BAR_HEIGHT
+    };
+    let controls: Vec<_> = rig
+        .rt
+        .elements()
+        .into_iter()
+        .filter(|e| {
+            !e.exiting
+                && e.rect[2] > 0.0
+                && e.rect[3] > 0.0
+                && e.rect[1] + e.rect[3] <= bar + 0.5
+                && matches!(e.role, "radio" | "button" | "combobox")
+        })
+        .collect();
+    let scene = controls
+        .iter()
+        .find(|e| e.accessible_name.as_deref() == Some("Scene"))
+        .expect("Scene stays in the bar");
+    let clock = rig
+        .rt
+        .elements()
+        .into_iter()
+        .find(|e| !e.exiting && e.key.as_deref() == Some("nav-clock-1"))
+        .expect("the bar has its live clock");
+    let [cx, cy, cw, ch] = clock.rect;
+    let [sx, sy, sw, sh] = scene.rect;
+    assert!(
+        cx >= sx - 0.5 && cx + cw <= sx + sw + 0.5 && cy >= sy - 0.5 && cy + ch <= sy + sh + 0.5,
+        "the clock {clock:?} stays inside the Scene segment {scene:?}"
+    );
+    for e in &controls {
+        let [x, y, w, h] = e.rect;
+        assert!(
+            x >= -0.5 && x + w <= width + 0.5 && y >= -0.5 && y + h <= bar + 0.5,
+            "{:?} at {:?} leaves the {width}x{bar} bar",
+            e.accessible_name.clone().or(e.label.clone()),
+            e.rect
+        );
+    }
+    for (i, a) in controls.iter().enumerate() {
+        for b in controls.iter().skip(i + 1) {
+            let [ax, ay, aw, ah] = a.rect;
+            let [bx, by, bw, bh] = b.rect;
+            let overlap = ax < bx + bw - 0.5
+                && bx < ax + aw - 0.5
+                && ay < by + bh - 0.5
+                && by < ay + ah - 0.5;
+            assert!(
+                !overlap,
+                "{:?} overlaps {:?} at width {width}",
+                a.accessible_name.clone().or(a.label.clone()),
+                b.accessible_name.clone().or(b.label.clone())
+            );
+        }
+        if a.key.as_deref() != Some("nav-item-1") {
+            let [ax, ay, aw, ah] = a.rect;
+            let overlap = cx < ax + aw - 0.5
+                && ax < cx + cw - 0.5
+                && cy < ay + ah - 0.5
+                && ay < cy + ch - 0.5;
+            assert!(
+                !overlap,
+                "the clock overlaps {:?} at width {width}",
+                a.accessible_name.clone().or(a.label.clone())
+            );
+        }
+    }
+}
+
+#[test]
+fn compact_bar_keeps_the_running_clock_visible_on_every_tab() {
+    for (width, height) in [(840.0, 560.0), (720.0, 520.0), (721.0, 520.0)] {
+        let mut rig = Rig::launch_at(&temp_dir(), T0, (width, height));
+        rig.rt.focus_by_role("textbox", "New to-do");
+        rig.sync();
+        type_text(&mut rig, "Plan launch checklist");
+        press(&mut rig, Key::Enter, Mods::NONE);
+        click(&mut rig, "button", "Start focus on Plan launch checklist");
+        rig.advance(2 * MIN);
+        let session = fresh(&rig).session_id.unwrap();
+        for (tab, exact) in [("History", true), ("Water", true), ("Scene", false)] {
+            click(&mut rig, "radio", tab);
+            assert!(
+                bar_clock_visible(&rig, "23:00"),
+                "{tab} at {width}x{height} shows the running clock"
+            );
+            if exact {
+                assert_eq!(
+                    clocks(&rig.rt, "23:00"),
+                    1,
+                    "{tab} shows the bar clock once"
+                );
+            }
+            bar_controls_are_clear(&rig, width);
+            let s = fresh(&rig);
+            assert_eq!(
+                s.session_id.as_deref(),
+                Some(session.as_str()),
+                "switching to {tab} keeps the same timer"
+            );
+            assert!(!s.paused);
+        }
+        rig.advance(MIN);
+        click(&mut rig, "radio", "History");
+        assert!(
+            bar_clock_visible(&rig, "22:00"),
+            "the compact bar clock ticks with the timer"
+        );
+        click(&mut rig, "radio", "Today");
+        assert!(
+            !rig.rt
+                .elements()
+                .into_iter()
+                .any(|e| !e.exiting && e.key.as_deref() == Some("nav-clock-1")),
+            "Today leaves the bar clock to the ledger"
+        );
+        assert!(
+            named(&rig.rt, "22:00 left"),
+            "Today's row carries the clock"
+        );
+        let s = fresh(&rig);
+        assert_eq!(s.session_id.as_deref(), Some(session.as_str()));
+        assert_eq!((s.phase, s.paused), ("focus", false));
+        rig.quit();
+    }
+}
+
+#[test]
+fn compact_bar_shows_a_paused_focus_and_resume_keeps_the_same_run() {
+    for (width, height) in [(840.0, 560.0), (720.0, 520.0), (721.0, 520.0)] {
+        let mut rig = Rig::launch_at(&temp_dir(), T0, (width, height));
+        click(&mut rig, "radio", "Scene");
+        click(&mut rig, "button", "Start focus");
+        rig.advance(2 * MIN);
+        click(&mut rig, "button", "Pause");
+        let paused = fresh(&rig);
+        assert!(paused.paused);
+        let session = paused.session_id.unwrap();
+        click(&mut rig, "radio", "History");
+        assert!(
+            named(&rig.rt, "Paused, 23:00 left"),
+            "History at {width}x{height} names the paused clock"
+        );
+        assert_eq!(
+            clocks(&rig.rt, "23:00"),
+            0,
+            "a paused clock is not shown as running"
+        );
+        assert!(
+            rig.rt.elements().into_iter().any(|e| {
+                !e.exiting
+                    && e.key.as_deref() == Some("nav-clock-1-pause")
+                    && e.rect[2] > 0.0
+                    && e.rect[3] > 0.0
+            }),
+            "the pause glyph is drawn at {width}x{height}"
+        );
+        bar_controls_are_clear(&rig, width);
+        rig.advance(2 * MIN);
+        assert!(
+            named(&rig.rt, "Paused, 23:00 left"),
+            "the paused countdown holds at {width}x{height}"
+        );
+        click(&mut rig, "radio", "Water");
+        assert!(
+            named(&rig.rt, "Paused, 23:00 left"),
+            "the paused indicator follows to Water at {width}x{height}"
+        );
+        assert_eq!(fresh(&rig).session_id.as_deref(), Some(session.as_str()));
+        click(&mut rig, "radio", "Scene");
+        assert!(
+            named(&rig.rt, "Paused, 23:00 left"),
+            "the paused indicator follows to Scene at {width}x{height}"
+        );
+        bar_controls_are_clear(&rig, width);
+        click(&mut rig, "radio", "Today");
+        assert!(
+            named(&rig.rt, "23:00 left"),
+            "Today's row shows the held clock"
+        );
+        click(&mut rig, "button", "Resume focus");
+        click(&mut rig, "radio", "History");
+        assert!(
+            bar_clock_visible(&rig, "23:00"),
+            "Resume returns the running clock at {width}x{height}"
+        );
+        assert!(!named(&rig.rt, "Paused, 23:00 left"));
+        rig.advance(MIN);
+        assert!(bar_clock_visible(&rig, "22:00"));
+        let resumed = fresh(&rig);
+        assert_eq!(
+            resumed.session_id.as_deref(),
+            Some(session.as_str()),
+            "Resume carries on the same run"
+        );
+        assert!(!resumed.paused);
+        rig.quit();
+    }
+}

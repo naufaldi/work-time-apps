@@ -19,6 +19,7 @@ struct App {
     effort: String,
     menu: SelectState,
     view: usize,
+    paused_clock: bool,
     confirm: bool,
     discarded: u32,
     behind: u32,
@@ -58,7 +59,11 @@ fn view(s: &App, cx: &mut Cx<App>) -> El {
         .build(&ui, &s.task);
     let views = ViewSwitch::new("views", "View")
         .segment(Segment::new("today", "Today"))
-        .segment(Segment::new("scene", "Scene").clock(Some("15:59")))
+        .segment(
+            Segment::new("scene", "Scene")
+                .clock(Some("15:59"))
+                .clock_paused(s.paused_clock),
+        )
         .segment(Segment::new("history", "History"))
         .selected(s.view)
         .build(&ui, cx, |s: &mut App, i| s.view = i);
@@ -218,13 +223,24 @@ fn arrows_move_the_view_switch_and_the_indicator_follows() {
 #[test]
 fn the_view_switch_fills_a_narrow_window_with_touch_sized_segments() {
     let wide = runtime(app(), view, (1280.0, 600.0));
+    let compact = runtime(app(), view, (840.0, 600.0));
+    let stacked = runtime(app(), view, (720.0, 520.0));
     let narrow = runtime(app(), view, (390.0, 700.0));
     let [_, _, ww, wh] = rect(&wide, "views");
+    let [_, _, cw, _] = rect(&compact, "views");
+    let [_, _, sw, _] = rect(&stacked, "views");
     let [_, _, nw, nh] = rect(&narrow, "views");
-    assert!(ww < 600.0, "on a wide window it hugs its segments ({ww}pt)");
+    assert!(
+        ww < 600.0 && cw < ww,
+        "on wide and compact windows it hugs its segments ({ww}pt, {cw}pt)"
+    );
     assert!(
         (wh - 38.0).abs() < 0.5,
         "32pt segments in a 3pt well ({wh}pt)"
+    );
+    assert!(
+        (sw - (720.0 - 32.0)).abs() < 0.5,
+        "at 720 it spans the content width ({sw}pt)"
     );
     assert!(
         (nw - (390.0 - 32.0)).abs() < 0.5,
@@ -237,11 +253,47 @@ fn the_view_switch_fills_a_narrow_window_with_touch_sized_segments() {
     let shows_clock = |rt: &rune::Runtime<App>| {
         a11y_node(rt, "15:59").is_some_and(|n| n["bounds"][2].as_f64().unwrap_or(0.0) > 0.0)
     };
+    for (name, rt) in [
+        ("wide", &wide),
+        ("compact", &compact),
+        ("stacked", &stacked),
+        ("narrow", &narrow),
+    ] {
+        assert!(
+            shows_clock(rt),
+            "the {name} bar shows the live clock beside Scene"
+        );
+        let scene = rect(rt, "views-item-1");
+        let clock = a11y_node(rt, "15:59").unwrap();
+        let bounds = clock["bounds"].as_array().unwrap();
+        let (x, w) = (
+            bounds[0].as_f64().unwrap() as f32,
+            bounds[2].as_f64().unwrap() as f32,
+        );
+        assert!(
+            x >= scene[0] - 0.5 && x + w <= scene[0] + scene[2] + 0.5,
+            "the {name} clock stays inside its Scene segment ({x}..{} in {}..{})",
+            x + w,
+            scene[0],
+            scene[0] + scene[2]
+        );
+    }
+}
+
+#[test]
+fn a_paused_clock_keeps_the_remaining_time_and_shows_the_pause_glyph() {
+    let mut state = app();
+    state.paused_clock = true;
+    let rt = runtime(state, view, (840.0, 600.0));
+    let node =
+        a11y_node(&rt, "Paused, 15:59 left").expect("paused clock is named for assistive tech");
+    assert!(node["bounds"][2].as_f64().unwrap_or(0.0) > 0.0);
     assert!(
-        shows_clock(&wide),
-        "a wide bar shows the live clock beside Scene"
+        a11y_node(&rt, "15:59").is_none(),
+        "a paused clock is not announced as running"
     );
-    assert!(!shows_clock(&narrow), "a narrow bar drops it under 1000pt");
+    let [_, _, w, h] = rect(&rt, "views-clock-1-pause");
+    assert!(w > 0.0 && h > 0.0, "the pause glyph is drawn ({w}x{h})");
 }
 
 #[test]
