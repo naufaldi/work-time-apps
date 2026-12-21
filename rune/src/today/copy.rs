@@ -72,9 +72,17 @@ fn month(day: NaiveDate) -> &'static str {
     MONTHS[day.month0() as usize]
 }
 
-/// D5: "took 2 Pomodoros · 58m (10m partial)", or "not started".
+/// Focus durations on Today: "25m", "1h", "<1min". A positive short stop never reads "0m".
+fn focus_duration(ms: i64) -> String {
+    if ms > 0 && ms < MIN {
+        return "<1min".into();
+    }
+    minutes(ms)
+}
+
+/// D5: "took 2 Pomodoros · 58m (10m partial)", or "not started" with no saved focus.
 pub fn effort(t: &TaskView) -> String {
-    if t.pomodoros == 0 && t.focus_ms < MIN {
+    if t.pomodoros == 0 && t.focus_ms <= 0 {
         return "not started".into();
     }
     let unit = if t.pomodoros == 1 {
@@ -82,15 +90,15 @@ pub fn effort(t: &TaskView) -> String {
     } else {
         "Pomodoros"
     };
-    let partial = if t.partial_ms >= MIN {
-        format!(" ({} partial)", minutes(t.partial_ms))
+    let partial = if t.partial_ms > 0 {
+        format!(" ({} partial)", focus_duration(t.partial_ms))
     } else {
         String::new()
     };
     format!(
         "took {} {unit} · {}{partial}",
         t.pomodoros,
-        minutes(t.focus_ms)
+        focus_duration(t.focus_ms)
     )
 }
 
@@ -156,13 +164,13 @@ pub fn in_play(s: &Snapshot, task_id: &str) -> bool {
 
 /// What a delete keeps, in the words the confirmation uses (US-128).
 pub fn kept_effort(t: &TaskView) -> String {
-    if t.pomodoros == 0 && t.focus_ms < MIN {
+    if t.pomodoros == 0 && t.focus_ms <= 0 {
         return "It has no recorded focus yet.".into();
     }
     if t.pomodoros == 0 {
         return format!(
             "Its {} of focus stays in History as untitled.",
-            minutes(t.focus_ms)
+            focus_duration(t.focus_ms)
         );
     }
     let unit = if t.pomodoros == 1 {
@@ -173,7 +181,7 @@ pub fn kept_effort(t: &TaskView) -> String {
     format!(
         "Its {} {unit} and {} stay in History as untitled.",
         t.pomodoros,
-        minutes(t.focus_ms)
+        focus_duration(t.focus_ms)
     )
 }
 

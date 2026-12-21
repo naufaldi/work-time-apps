@@ -493,6 +493,120 @@ fn quitting_during_a_focus_counts_the_minutes_so_far_as_partial() {
 }
 
 #[test]
+fn today_shows_saved_sub_minute_effort_on_open_and_done_rows_and_after_relaunch() {
+    let base = temp_dir();
+    let mut rig = Rig::launch(&base, T0);
+    rig.rt.focus_by_role("textbox", "New to-do");
+    rig.sync();
+    type_text(&mut rig, "Short review");
+    press(&mut rig, Key::Enter, Mods::NONE);
+    rig.rt.focus_by_role("textbox", "New to-do");
+    rig.sync();
+    type_text(&mut rig, "Untouched");
+    press(&mut rig, Key::Enter, Mods::NONE);
+    click(&mut rig, "button", "Start focus on Short review");
+    rig.advance(20_000);
+    click(&mut rig, "radio", "Today");
+    let tasks = fresh(&rig).tasks;
+    let id = tasks
+        .iter()
+        .find(|t| t.title == "Short review")
+        .unwrap()
+        .id
+        .clone();
+    let untouched = tasks
+        .iter()
+        .find(|t| t.title == "Untouched")
+        .unwrap()
+        .id
+        .clone();
+    assert_eq!(
+        text_of(&rig.rt, &format!("today/effort/{untouched}")).as_deref(),
+        Some("not started")
+    );
+    assert_eq!(
+        text_of(&rig.rt, &format!("today/effort/{id}")),
+        None,
+        "an active row with no saved effort shows its live clock, not “not started”"
+    );
+    assert!(named(&rig.rt, "24:40 left"));
+
+    click(&mut rig, "button", "Finish now, count as partial");
+    assert_eq!(
+        text_of(&rig.rt, &format!("today/effort/{id}")).as_deref(),
+        Some("took 0 Pomodoros · <1min (<1min partial)"),
+        "the stopped open row shows its saved sub-minute effort"
+    );
+    let saved = fresh(&rig);
+    assert_eq!(saved.today.pomodoros, 0);
+    let task = saved.tasks.iter().find(|t| t.id == id).unwrap();
+    assert_eq!(
+        (task.pomodoros, task.focus_ms, task.partial_ms),
+        (0, 20_000, 20_000)
+    );
+
+    click(&mut rig, "button", "Start focus on Short review");
+    rig.advance(10_000);
+    click(&mut rig, "radio", "Today");
+    assert_eq!(
+        text_of(&rig.rt, &format!("today/effort/{id}")).as_deref(),
+        Some("took 0 Pomodoros · <1min (<1min partial)"),
+        "a running row keeps its saved sub-minute effort instead of “not started”"
+    );
+    click(&mut rig, "button", "Finish now, count as partial");
+    click(&mut rig, "checkbox", "Done: Short review");
+    assert_eq!(
+        text_of(&rig.rt, &format!("today/effort/{id}")).as_deref(),
+        Some("took 0 Pomodoros · <1min (<1min partial)"),
+        "the done row keeps its sub-minute effort"
+    );
+
+    click(&mut rig, "radio", "History");
+    rig.advance(1000);
+    assert!(named(&rig.rt, "Pomodoros: 0"));
+    let labels: Vec<String> = rig
+        .rt
+        .elements()
+        .into_iter()
+        .filter_map(|e| e.label)
+        .collect();
+    assert_eq!(
+        labels
+            .iter()
+            .filter(
+                |l| l.starts_with("Short review:") && l.contains("· <1min · This device · partial")
+            )
+            .count(),
+        2,
+        "History lists both partial stops under one minute: {labels:?}"
+    );
+
+    rig.quit();
+    let mut rig = Rig::launch(&base, T0 + 2 * MIN);
+    assert_eq!(
+        text_of(&rig.rt, &format!("today/effort/{id}")).as_deref(),
+        Some("took 0 Pomodoros · <1min (<1min partial)"),
+        "the done row keeps its sub-minute effort after relaunch"
+    );
+    assert!(named(&rig.rt, "0 Pomodoros today"));
+    click(&mut rig, "radio", "History");
+    rig.advance(1000);
+    assert!(named(&rig.rt, "Pomodoros: 0"));
+    assert_eq!(
+        rig.rt
+            .elements()
+            .into_iter()
+            .filter_map(|e| e.label)
+            .filter(
+                |l| l.starts_with("Short review:") && l.contains("· <1min · This device · partial")
+            )
+            .count(),
+        2,
+        "History still agrees after relaunch"
+    );
+}
+
+#[test]
 fn a_profile_that_cannot_be_opened_is_shown_as_an_error_not_an_empty_day() {
     let base = temp_dir();
     std::fs::write(base.join("profiles"), "not a folder").unwrap();
