@@ -509,6 +509,11 @@ fn partial_minutes_read_as_partial_and_a_short_stop_is_never_zero() {
         Some("Partial: 18min")
     );
     assert_eq!(
+        name_of(&rt, "history/sentence").as_deref(),
+        Some("You focused 18min on Tuesday."),
+        "partial focus still reads as focus time"
+    );
+    assert_eq!(
         name_of(&rt, "history/summary/pomodoros").as_deref(),
         Some("Pomodoros: 0"),
         "a Pomodoro only at 25:00"
@@ -521,13 +526,59 @@ fn an_empty_day_says_so_instead_of_showing_zeros_as_work() {
     click(&mut rt, "tab", "Wednesday 16 December, 0min focus");
     assert_eq!(
         name_of(&rt, "history/sentence").as_deref(),
-        Some("Nothing counted on Wednesday.")
+        Some("No focus on Wednesday.")
     );
     assert!(says(&rt, "No finished focus or breaks on this day."));
     assert_eq!(
         name_of(&rt, "history/category/break/Break").as_deref(),
         Some("Break: —, 0min")
     );
+}
+
+#[test]
+fn a_today_with_no_activity_names_focus_as_the_missing_metric() {
+    let now = at(17, 10, 0);
+    let e = Engine::open_in_memory(at(17, 8, 0)).unwrap();
+    let rt = window(App::new(e, now));
+    assert_eq!(
+        name_of(&rt, "history/sentence").as_deref(),
+        Some("No focus yet today.")
+    );
+    assert_eq!(
+        name_of(&rt, "history/summary/pomodoros").as_deref(),
+        Some("Pomodoros: 0")
+    );
+    assert_eq!(
+        name_of(&rt, "history/summary/tasks").as_deref(),
+        Some("Tasks completed: 0")
+    );
+    assert_eq!(
+        name_of(&rt, "history/summary/water").as_deref(),
+        Some("Drinks logged: 0")
+    );
+    assert!(says(&rt, "No finished focus or breaks on this day."));
+}
+
+#[test]
+fn a_drink_logged_before_any_focus_stays_counted_under_a_focus_specific_headline() {
+    let now = at(17, 10, 0);
+    let mut e = Engine::open_in_memory(at(17, 8, 0)).unwrap();
+    e.water_log(at(17, 9, 30), WaterKind::Drank, None).unwrap();
+    let rt = window(App::new(e, now));
+    assert_eq!(
+        name_of(&rt, "history/sentence").as_deref(),
+        Some("No focus yet today."),
+        "the headline names focus, not the drink already logged"
+    );
+    assert_eq!(
+        name_of(&rt, "history/summary/water").as_deref(),
+        Some("Drinks logged: 1")
+    );
+    assert_eq!(
+        name_of(&rt, "history/summary/pomodoros").as_deref(),
+        Some("Pomodoros: 0")
+    );
+    assert!(says(&rt, "No finished focus or breaks on this day."));
 }
 
 #[test]
@@ -539,7 +590,7 @@ fn week_controls_move_by_whole_weeks_and_today_comes_back() {
     assert!(!disabled(&rt, "button", "Next week"));
     assert_eq!(
         name_of(&rt, "history/sentence").as_deref(),
-        Some("Nothing counted on Monday.")
+        Some("No focus on Monday.")
     );
     click(&mut rt, "button", "Next week");
     assert_eq!(heading(&rt), "Monday, 14 December 2026");

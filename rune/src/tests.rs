@@ -77,6 +77,14 @@ fn clocks(rt: &Runtime<AppState>, value: &str) -> usize {
         .count()
 }
 
+/// The accessible name of the control holding keyboard focus.
+fn focused_control(rt: &Runtime<AppState>) -> Option<String> {
+    rt.elements()
+        .into_iter()
+        .find(|e| !e.exiting && e.focused)
+        .and_then(|e| e.accessible_name)
+}
+
 #[test]
 fn activity_review_keeps_a_game_inside_focus_separate_and_stops_when_paused() {
     let mut rig = launch();
@@ -271,6 +279,160 @@ fn space_on_scene_starts_pauses_and_resumes_through_the_one_timer() {
     rig.sync();
     press(&mut rig, Key::Text(" ".into()), Mods::NONE);
     assert!(!fresh(&rig).paused, "Space acts only on Scene");
+}
+
+#[test]
+fn space_after_playing_a_today_to_do_pauses_once_without_the_account_panel() {
+    let mut rig = launch();
+    rig.rt.focus_by_role("textbox", "New to-do");
+    rig.sync();
+    type_text(&mut rig, "Plan launch checklist");
+    press(&mut rig, Key::Enter, Mods::NONE);
+    click(&mut rig, "button", "Start focus on Plan launch checklist");
+    assert_eq!(rig.rt.state.surface, Surface::Scene);
+    let started = fresh(&rig);
+    assert_eq!(started.phase, "focus");
+    assert!(!started.paused);
+    let session = started.session_id.clone();
+
+    press(&mut rig, Key::Text(" ".into()), Mods::NONE);
+    assert!(
+        !says(&rig.rt, "Sign in or register"),
+        "Space on Scene must not open the account panel"
+    );
+    let paused = fresh(&rig);
+    assert!(paused.paused, "the first Space pauses the focus");
+    assert_eq!(paused.phase, "focus");
+    assert_eq!(paused.session_id, session, "the same run");
+    rig.advance(MIN);
+    let held = fresh(&rig);
+    assert!(held.paused, "the pause holds");
+    assert_eq!(
+        held.remaining_ms, paused.remaining_ms,
+        "paused time stops counting down"
+    );
+    assert!(!says(&rig.rt, "Sign in or register"));
+
+    press(&mut rig, Key::Text(" ".into()), Mods::NONE);
+    assert!(!says(&rig.rt, "Sign in or register"));
+    let resumed = fresh(&rig);
+    assert!(!resumed.paused, "the second Space resumes");
+    assert_eq!(resumed.session_id, session, "the same run");
+    rig.advance(MIN);
+    assert!(
+        fresh(&rig).remaining_ms < held.remaining_ms,
+        "the resumed run counts down"
+    );
+}
+
+#[test]
+fn space_after_starting_untitled_focus_from_today_pauses_once_without_the_account_panel() {
+    let mut rig = launch();
+    click(&mut rig, "button", "Start focus without a task");
+    assert_eq!(rig.rt.state.surface, Surface::Scene);
+    let started = fresh(&rig);
+    assert_eq!(started.phase, "focus");
+    assert!(!started.paused);
+    let session = started.session_id.clone();
+
+    press(&mut rig, Key::Text(" ".into()), Mods::NONE);
+    assert!(
+        !says(&rig.rt, "Sign in or register"),
+        "Space on Scene must not open the account panel"
+    );
+    let paused = fresh(&rig);
+    assert!(paused.paused, "the first Space pauses the untitled focus");
+    assert_eq!(paused.session_id, session);
+
+    press(&mut rig, Key::Text(" ".into()), Mods::NONE);
+    let resumed = fresh(&rig);
+    assert!(!resumed.paused, "the second Space resumes");
+    assert_eq!(resumed.session_id, session);
+    assert!(!says(&rig.rt, "Sign in or register"));
+}
+
+#[test]
+fn scene_space_keeps_typed_spaces_in_jot_and_activates_a_focused_control() {
+    let mut rig = launch();
+    click(&mut rig, "radio", "Scene");
+    click(&mut rig, "button", "Start focus");
+    let started = fresh(&rig);
+    let session = started.session_id.clone();
+    let deadline = started.deadline_ms;
+
+    rig.rt.focus_by_role("textbox", "Quick add");
+    rig.sync();
+    type_text(&mut rig, "call  the bank  now");
+    let still_running = fresh(&rig);
+    assert!(!still_running.paused, "typing spaces doesn't pause");
+    assert_eq!(still_running.deadline_ms, deadline);
+    press(&mut rig, Key::Enter, Mods::NONE);
+    let tasks = fresh(&rig).tasks;
+    assert_eq!(tasks.len(), 1);
+    assert_eq!(
+        tasks[0].title, "call  the bank  now",
+        "spaces stay in the typed to-do"
+    );
+    let after_jot = fresh(&rig);
+    assert_eq!(
+        (after_jot.session_id.clone(), after_jot.deadline_ms),
+        (session.clone(), deadline)
+    );
+
+    rig.rt.focus_by_role("button", "← Today");
+    rig.sync();
+    press(&mut rig, Key::Text(" ".into()), Mods::NONE);
+    assert_eq!(
+        rig.rt.state.surface,
+        Surface::Today,
+        "Space activates the deliberately focused button"
+    );
+    let after_back = fresh(&rig);
+    assert!(!after_back.paused, "activating the button didn't pause");
+    assert_eq!(after_back.session_id, session);
+}
+
+#[test]
+fn history_focus_stays_in_the_week_nav_when_today_disables_itself() {
+    let mut rig = launch();
+    click(&mut rig, "radio", "History");
+    click(&mut rig, "button", "Previous week");
+    rig.rt.focus_by_role("button", "Today");
+    rig.sync();
+    assert_eq!(focused_control(&rig.rt).as_deref(), Some("Today"));
+
+    press(&mut rig, Key::Text(" ".into()), Mods::NONE);
+    let after = focused_control(&rig.rt);
+    assert!(
+        matches!(
+            after.as_deref(),
+            Some("Previous week" | "Next week" | "Today")
+        ),
+        "focus stays on the week navigation after Today disables itself, got {after:?}"
+    );
+}
+
+#[test]
+fn water_focus_stays_on_the_amount_controls_when_less_disables_itself() {
+    let mut rig = launch();
+    click(&mut rig, "radio", "Water");
+    rig.rt.focus_by_role("button", "Less");
+    rig.sync();
+    assert_eq!(focused_control(&rig.rt).as_deref(), Some("Less"));
+
+    for _ in 0..120 {
+        let less = rig.rt.find_by_role("button", "Less").unwrap();
+        if less.disabled {
+            break;
+        }
+        press(&mut rig, Key::Text(" ".into()), Mods::NONE);
+    }
+    assert!(rig.rt.find_by_role("button", "Less").unwrap().disabled);
+    let after = focused_control(&rig.rt);
+    assert!(
+        after.is_some(),
+        "focus stays on a surviving amount control after Less disables itself"
+    );
 }
 
 #[test]

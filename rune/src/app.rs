@@ -69,6 +69,9 @@ fn mood(s: Option<&Snapshot>) -> Mood {
 }
 
 pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
+    if s.surface == Surface::Scene {
+        cx.no_focus_rescue();
+    }
     let ui = Ui::install(cx);
     let mut layer = Vec::new();
     let on_scene = s.surface == Surface::Scene && s.snapshot().is_some();
