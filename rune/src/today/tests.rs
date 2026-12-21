@@ -952,6 +952,54 @@ fn ticking_done_moves_a_to_do_under_done_today_and_back() {
     );
 }
 
+#[test]
+fn checking_off_the_last_open_item_acknowledges_the_finished_list() {
+    let mut app = App::new(at(17, 9, 0));
+    app.add("Draft the Q1 handover notes", 2);
+    app.add("Book the dentist", 1);
+    let mut rt = window(app, (1100.0, 720.0));
+    click(&mut rt, "checkbox", "Done: Draft the Q1 handover notes");
+    assert_eq!(
+        text_of(&rt, "today/headline").as_deref(),
+        Some("1 open today")
+    );
+
+    click(&mut rt, "checkbox", "Done: Book the dentist");
+    assert_eq!(
+        text_of(&rt, "today/headline").as_deref(),
+        Some("Nothing left open"),
+        "a finished list is acknowledged instead of asking what’s first"
+    );
+    assert!(
+        rt.find_by_role_in("today/done", "checkbox", "Done: Book the dentist")
+            .is_ok(),
+        "the completed row stays visible under Done"
+    );
+    assert!(
+        shown(&rt, "textbox", "New to-do"),
+        "quick add stays available on a finished list"
+    );
+    assert!(shown(&rt, "button", "Start focus without a task"));
+
+    rt.focus_by_role("textbox", "New to-do");
+    settle(&mut rt);
+    type_text(&mut rt, "Call the bank");
+    key(&mut rt, Key::Enter);
+    assert_eq!(
+        text_of(&rt, "today/headline").as_deref(),
+        Some("1 open today"),
+        "adding another to-do reopens the list"
+    );
+    assert_eq!(rt.state.fresh().tasks.len(), 3);
+
+    click(&mut rt, "checkbox", "Done: Book the dentist");
+    assert_eq!(
+        text_of(&rt, "today/headline").as_deref(),
+        Some("2 open today"),
+        "unchecking a completed item returns to the open count"
+    );
+}
+
 // ---------------------------------------------------------------- keyboard
 
 #[test]
