@@ -615,3 +615,124 @@ fn completion_offers_an_alternative_to_break_and_a_finished_break_does_not_resta
     assert_eq!(dial(&rt).as_deref(), Some("25:00"));
     rt.find_by_role("button", "Start focus").unwrap();
 }
+
+fn fresh(f: &Driver) -> work_time_core::model::Snapshot {
+    f.timer()
+        .read_wait(|e, now| e.snapshot(now))
+        .unwrap()
+        .unwrap()
+}
+
+fn focus_on_task(rt: &mut Runtime<Window>, f: &Driver, title: &str) {
+    rt.state.dispatch(Event::Engine(Command::TaskCreate(
+        work_time_core::commands::TaskCreateArgs {
+            title: title.into(),
+            estimate: None,
+        },
+    )));
+    sync(rt, f);
+    rt.click_by_role("button", "Show list");
+    sync(rt, f);
+    rt.click_by_role("button", &format!("Play {title}"));
+    sync(rt, f);
+}
+
+#[test]
+fn scene_stop_ends_a_running_focus_as_partial_credit() {
+    let (mut rt, f) = start((1100., 720.));
+    focus_on_task(&mut rt, &f, "Plan launch checklist");
+    advance(&f, 5 * MIN);
+    sync(&mut rt, &f);
+    rt.click_by_role("button", "Finish now (partial)");
+    sync(&mut rt, &f);
+    let s = rt.state.snapshot().unwrap();
+    assert_eq!(s.phase, "idle");
+    assert_eq!(s.today.pomodoros, 0);
+    assert!(rt.find_by_role("button", "Finish now (partial)").is_err());
+    let saved = fresh(&f);
+    let task = saved
+        .tasks
+        .iter()
+        .find(|t| t.title == "Plan launch checklist")
+        .unwrap();
+    assert_eq!(
+        (task.pomodoros, task.focus_ms, task.partial_ms),
+        (0, 5 * MIN, 5 * MIN)
+    );
+}
+
+#[test]
+fn scene_stop_while_paused_counts_only_running_time() {
+    let (mut rt, f) = start((1100., 720.));
+    focus_on_task(&mut rt, &f, "Plan launch checklist");
+    advance(&f, 5 * MIN);
+    sync(&mut rt, &f);
+    rt.click_by_role("button", "Pause");
+    sync(&mut rt, &f);
+    advance(&f, 4 * MIN);
+    sync(&mut rt, &f);
+    assert!(rt.state.snapshot().unwrap().paused);
+    rt.click_by_role("button", "Finish now (partial)");
+    sync(&mut rt, &f);
+    let s = rt.state.snapshot().unwrap();
+    assert_eq!(s.phase, "idle");
+    assert_eq!(s.today.pomodoros, 0);
+    let saved = fresh(&f);
+    let task = saved
+        .tasks
+        .iter()
+        .find(|t| t.title == "Plan launch checklist")
+        .unwrap();
+    assert_eq!(
+        (task.pomodoros, task.focus_ms, task.partial_ms),
+        (0, 5 * MIN, 5 * MIN)
+    );
+}
+
+#[test]
+fn scene_stop_is_absent_outside_a_running_or_paused_focus() {
+    let (mut rt, f) = start((1100., 720.));
+    assert!(rt.find_by_role("button", "Finish now (partial)").is_err());
+    rt.click_by_role("button", "Start focus");
+    sync(&mut rt, &f);
+    assert!(rt.find_by_role("button", "Finish now (partial)").is_ok());
+    advance(&f, 25 * MIN);
+    sync(&mut rt, &f);
+    assert_eq!(rt.state.snapshot().unwrap().phase, "focusOver");
+    assert!(rt.find_by_role("button", "Finish now (partial)").is_err());
+    rt.click_by_role("button", "Start 5-minute break");
+    sync(&mut rt, &f);
+    assert_eq!(rt.state.snapshot().unwrap().phase, "break");
+    assert!(rt.find_by_role("button", "Finish now (partial)").is_err());
+}
+
+#[test]
+fn space_pauses_scene_and_activates_a_focused_stop() {
+    let (mut rt, f) = start((1100., 720.));
+    rt.state.dispatch(Event::Engine(Command::TaskCreate(
+        work_time_core::commands::TaskCreateArgs {
+            title: "Plan launch checklist".into(),
+            estimate: None,
+        },
+    )));
+    sync(&mut rt, &f);
+    let task_id = rt.state.snapshot().unwrap().tasks[0].id.clone();
+    rt.state
+        .dispatch(Event::Engine(Command::StartFocus(StartFocusArgs {
+            task_id: Some(task_id),
+            category: None,
+        })));
+    sync(&mut rt, &f);
+    key(&mut rt, rune::Key::Text(" ".into()));
+    sync(&mut rt, &f);
+    assert!(rt.state.snapshot().unwrap().paused);
+    assert_eq!(rt.state.snapshot().unwrap().phase, "focus");
+    key(&mut rt, rune::Key::Text(" ".into()));
+    sync(&mut rt, &f);
+    assert!(!rt.state.snapshot().unwrap().paused);
+    rt.focus_by_role("button", "Finish now (partial)");
+    sync(&mut rt, &f);
+    key(&mut rt, rune::Key::Text(" ".into()));
+    sync(&mut rt, &f);
+    assert_eq!(rt.state.snapshot().unwrap().phase, "idle");
+}
