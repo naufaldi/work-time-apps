@@ -705,3 +705,34 @@ fn scene_stop_is_absent_outside_a_running_or_paused_focus() {
     assert_eq!(rt.state.snapshot().unwrap().phase, "break");
     assert!(rt.find_by_role("button", "Finish now (partial)").is_err());
 }
+
+#[test]
+fn space_pauses_scene_and_activates_a_focused_stop() {
+    let (mut rt, f) = start((1100., 720.));
+    rt.state.dispatch(Event::Engine(Command::TaskCreate(
+        work_time_core::commands::TaskCreateArgs {
+            title: "Plan launch checklist".into(),
+            estimate: None,
+        },
+    )));
+    sync(&mut rt, &f);
+    let task_id = rt.state.snapshot().unwrap().tasks[0].id.clone();
+    rt.state
+        .dispatch(Event::Engine(Command::StartFocus(StartFocusArgs {
+            task_id: Some(task_id),
+            category: None,
+        })));
+    sync(&mut rt, &f);
+    key(&mut rt, rune::Key::Text(" ".into()));
+    sync(&mut rt, &f);
+    assert!(rt.state.snapshot().unwrap().paused);
+    assert_eq!(rt.state.snapshot().unwrap().phase, "focus");
+    key(&mut rt, rune::Key::Text(" ".into()));
+    sync(&mut rt, &f);
+    assert!(!rt.state.snapshot().unwrap().paused);
+    rt.focus_by_role("button", "Finish now (partial)");
+    sync(&mut rt, &f);
+    key(&mut rt, rune::Key::Text(" ".into()));
+    sync(&mut rt, &f);
+    assert_eq!(rt.state.snapshot().unwrap().phase, "idle");
+}
