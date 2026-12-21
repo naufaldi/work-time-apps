@@ -156,15 +156,18 @@ fn notice_bar(notice: &str, ui: &Ui) -> El {
         )
 }
 
-/// The running clock beside "Scene" while another surface is shown.
-fn nav_clock(s: &Snapshot) -> Option<String> {
+/// The running clock beside "Scene" while another surface is shown, and whether it is holding.
+fn nav_clock(s: &Snapshot) -> Option<(String, bool)> {
     let live = today::live(s, s.now_ms);
     match s.phase {
         "focus" | "break" => {
             let secs = (live.remaining_ms.max(0) + 999) / 1000;
-            Some(format!("{:02}:{:02}", secs / 60, secs % 60))
+            Some((
+                format!("{:02}:{:02}", secs / 60, secs % 60),
+                s.phase == "focus" && s.paused,
+            ))
         }
-        "focusOver" => Some("25:00".into()),
+        "focusOver" => Some(("25:00".into(), false)),
         _ => None,
     }
 }
@@ -206,8 +209,10 @@ fn header(s: &AppState, cx: &mut Cx<AppState>, ui: &Ui, on_scene: bool, layer: &
         if surface == Surface::Today {
             seg = seg.hint("T");
         }
-        if surface == Surface::Scene {
-            seg = seg.clock(clock.clone());
+        if surface == Surface::Scene
+            && let Some((clock, paused)) = &clock
+        {
+            seg = seg.clock(Some(clock.clone())).clock_paused(*paused);
         }
         switch = switch.segment(seg);
     }

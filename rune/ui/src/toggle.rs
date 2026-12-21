@@ -167,6 +167,8 @@ pub struct Segment {
     pub label: String,
     /// A live clock shown after the label, in Fredoka pip red (the running timer beside "Scene").
     pub clock: Option<String>,
+    /// The clock is holding (paused): drawn in the soft tone with a pause glyph.
+    pub clock_paused: bool,
     /// A keycap after the label naming the segment's shortcut (\`T\` for Today).
     pub hint: Option<String>,
 }
@@ -177,6 +179,7 @@ impl Segment {
             id: id.into(),
             label: label.into(),
             clock: None,
+            clock_paused: false,
             hint: None,
         }
     }
@@ -188,12 +191,18 @@ impl Segment {
         self.clock = clock.map(Into::into);
         self
     }
+    /// Mark the clock as holding, so it reads as paused rather than running.
+    pub fn clock_paused(mut self, paused: bool) -> Self {
+        self.clock_paused = paused;
+        self
+    }
 }
 
 /// The window bar's view switch (`.seg`): segments in a sunken well with a raised paper
 /// indicator that slides to the selected one. Arrow keys move between segments and select them;
-/// Tab enters at the selected segment only. Under 1000pt it drops the live clock; under 720pt
-/// it fills the width with 44pt segments; on a sky it turns translucent.
+/// Tab enters at the selected segment only. Under 1000pt it tightens the segments to keep the
+/// live clock, drops the keycaps; under 720pt it fills the width with 44pt segments; on a sky
+/// it turns translucent.
 pub struct ViewSwitch {
     key: String,
     label: String,
@@ -240,7 +249,14 @@ impl ViewSwitch {
         let ink = self.on_sky.unwrap_or(c.ink);
         let rest = self.on_sky.unwrap_or(c.soft);
         let key = self.key.clone();
-        let item_key = move |i: usize| format!("{key}-item-{i}");
+        let item_key = {
+            let key = key.clone();
+            move |i: usize| format!("{key}-item-{i}")
+        };
+        let clock_key = {
+            let key = key.clone();
+            move |i: usize| format!("{key}-clock-{i}")
+        };
         let selected = self.selected.min(self.segments.len().saturating_sub(1));
 
         let indicator = match (
@@ -272,17 +288,22 @@ impl ViewSwitch {
             _ => None,
         };
 
-        // Under 1000pt the bar drops the live clock beside "Scene" (\`.bar .seg .mini\`).
-        let show_clock = ui.breakpoint.shows_brand();
-        let clocks: Vec<Option<String>> = self
-            .segments
-            .iter()
-            .map(|s| s.clock.clone().filter(|_| show_clock))
-            .collect();
+        // At compact widths the live clock stays beside "Scene"; the keycaps still wait for the
+        // wide bar (\`.bar .seg .mini\`).
+        let show_hints = ui.breakpoint.shows_brand();
+        let pad = if stack {
+            0.0
+        } else if show_hints {
+            16.0
+        } else {
+            8.0
+        };
+        let clocks: Vec<Option<String>> = self.segments.iter().map(|s| s.clock.clone()).collect();
+        let paused: Vec<bool> = self.segments.iter().map(|s| s.clock_paused).collect();
         let hints: Vec<Option<String>> = self
             .segments
             .iter()
-            .map(|s| s.hint.clone().filter(|_| show_clock))
+            .map(|s| s.hint.clone().filter(|_| show_hints))
             .collect();
         let kbd_fill = ink.alpha(0.08);
         let mut group = Segmented::new(self.key.clone())
@@ -297,7 +318,7 @@ impl ViewSwitch {
                 let mut item = row()
                     .key(item_key(st.index))
                     .h(height)
-                    .px(if stack { 0.0 } else { 16.0 })
+                    .px(pad)
                     .radius(radius::ROUND)
                     .hover_fill(ink.alpha(0.18))
                     .press_fill(ink.alpha(0.30))
@@ -324,7 +345,22 @@ impl ViewSwitch {
                     );
                 }
                 if let Some(Some(clock)) = clocks.get(st.index) {
-                    item = item.child(crate::display::clock(clock, ty::CLOCK_BAR, pip).min_w(44.0));
+                    let held = paused.get(st.index).copied().unwrap_or(false);
+                    let tone = if held { rest } else { pip };
+                    let mut status = row().key(clock_key(st.index)).center_y().gap(5.0);
+                    if held {
+                        status = status.child(
+                            icon(&icons::PAUSE, 10.0)
+                                .key(format!("{}-pause", clock_key(st.index)))
+                                .color(tone)
+                                .a11y_hidden(),
+                        );
+                    }
+                    let mut face = crate::display::clock(clock, ty::CLOCK_BAR, tone).min_w(44.0);
+                    if held {
+                        face = face.label(format!("Paused, {clock} left"));
+                    }
+                    item = item.child(status.child(face));
                 }
                 item
             })

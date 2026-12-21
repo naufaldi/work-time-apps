@@ -2,8 +2,8 @@
 //! ("how much room is there?") instead of repeating pixel widths.
 
 /// How wide the window is, from widest to narrowest. Each step matches a layout breakpoint: 1100
-/// hides the mini label, 1000 drops the brand and live clock from the bar, 720 stacks the bar
-/// into two rows with full-width segments, and 360 drops the account dot.
+/// hides the mini label, 1000 hides the brand and keycaps from the bar, 720 stacks the bar into
+/// two rows with full-width segments, and 360 drops the account dot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Breakpoint {
     Tiny,
@@ -29,7 +29,7 @@ impl Breakpoint {
         self <= Breakpoint::Narrow
     }
 
-    /// The bar has room for the brand word and the live clock beside "Scene".
+    /// The bar has room for the brand word beside "Scene".
     pub fn shows_brand(self) -> bool {
         self >= Breakpoint::Medium
     }
