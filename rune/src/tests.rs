@@ -274,6 +274,117 @@ fn space_on_scene_starts_pauses_and_resumes_through_the_one_timer() {
 }
 
 #[test]
+fn space_after_playing_a_today_to_do_pauses_once_without_the_account_panel() {
+    let mut rig = launch();
+    rig.rt.focus_by_role("textbox", "New to-do");
+    rig.sync();
+    type_text(&mut rig, "Plan launch checklist");
+    press(&mut rig, Key::Enter, Mods::NONE);
+    click(&mut rig, "button", "Start focus on Plan launch checklist");
+    assert_eq!(rig.rt.state.surface, Surface::Scene);
+    let started = fresh(&rig);
+    assert_eq!(started.phase, "focus");
+    assert!(!started.paused);
+    let session = started.session_id.clone();
+
+    press(&mut rig, Key::Text(" ".into()), Mods::NONE);
+    assert!(
+        !says(&rig.rt, "Sign in or register"),
+        "Space on Scene must not open the account panel"
+    );
+    let paused = fresh(&rig);
+    assert!(paused.paused, "the first Space pauses the focus");
+    assert_eq!(paused.phase, "focus");
+    assert_eq!(paused.session_id, session, "the same run");
+    rig.advance(MIN);
+    let held = fresh(&rig);
+    assert!(held.paused, "the pause holds");
+    assert_eq!(
+        held.remaining_ms, paused.remaining_ms,
+        "paused time stops counting down"
+    );
+    assert!(!says(&rig.rt, "Sign in or register"));
+
+    press(&mut rig, Key::Text(" ".into()), Mods::NONE);
+    assert!(!says(&rig.rt, "Sign in or register"));
+    let resumed = fresh(&rig);
+    assert!(!resumed.paused, "the second Space resumes");
+    assert_eq!(resumed.session_id, session, "the same run");
+    rig.advance(MIN);
+    assert!(
+        fresh(&rig).remaining_ms < held.remaining_ms,
+        "the resumed run counts down"
+    );
+}
+
+#[test]
+fn space_after_starting_untitled_focus_from_today_pauses_once_without_the_account_panel() {
+    let mut rig = launch();
+    click(&mut rig, "button", "Start focus without a task");
+    assert_eq!(rig.rt.state.surface, Surface::Scene);
+    let started = fresh(&rig);
+    assert_eq!(started.phase, "focus");
+    assert!(!started.paused);
+    let session = started.session_id.clone();
+
+    press(&mut rig, Key::Text(" ".into()), Mods::NONE);
+    assert!(
+        !says(&rig.rt, "Sign in or register"),
+        "Space on Scene must not open the account panel"
+    );
+    let paused = fresh(&rig);
+    assert!(paused.paused, "the first Space pauses the untitled focus");
+    assert_eq!(paused.session_id, session);
+
+    press(&mut rig, Key::Text(" ".into()), Mods::NONE);
+    let resumed = fresh(&rig);
+    assert!(!resumed.paused, "the second Space resumes");
+    assert_eq!(resumed.session_id, session);
+    assert!(!says(&rig.rt, "Sign in or register"));
+}
+
+#[test]
+fn scene_space_keeps_typed_spaces_in_jot_and_activates_a_focused_control() {
+    let mut rig = launch();
+    click(&mut rig, "radio", "Scene");
+    click(&mut rig, "button", "Start focus");
+    let started = fresh(&rig);
+    let session = started.session_id.clone();
+    let deadline = started.deadline_ms;
+
+    rig.rt.focus_by_role("textbox", "Quick add");
+    rig.sync();
+    type_text(&mut rig, "call  the bank  now");
+    let still_running = fresh(&rig);
+    assert!(!still_running.paused, "typing spaces doesn't pause");
+    assert_eq!(still_running.deadline_ms, deadline);
+    press(&mut rig, Key::Enter, Mods::NONE);
+    let tasks = fresh(&rig).tasks;
+    assert_eq!(tasks.len(), 1);
+    assert_eq!(
+        tasks[0].title, "call  the bank  now",
+        "spaces stay in the typed to-do"
+    );
+    let after_jot = fresh(&rig);
+    assert_eq!(
+        (after_jot.session_id.clone(), after_jot.deadline_ms),
+        (session.clone(), deadline)
+    );
+
+    rig.rt.focus_by_role("button", "← Today");
+    rig.sync();
+    press(&mut rig, Key::Text(" ".into()), Mods::NONE);
+    assert_eq!(
+        rig.rt.state.surface,
+        Surface::Today,
+        "Space activates the deliberately focused button"
+    );
+    let after_back = fresh(&rig);
+    assert!(!after_back.paused, "activating the button didn't pause");
+    assert_eq!(after_back.session_id, session);
+}
+
+#[test]
 fn a_refused_change_is_said_in_words_until_dismissed() {
     let mut rig = launch();
     dispatch(
