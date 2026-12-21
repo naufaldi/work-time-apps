@@ -209,7 +209,7 @@ fn header(s: &AppState, cx: &mut Cx<AppState>, ui: &Ui, on_scene: bool, layer: &
     let mut switch = ViewSwitch::new("nav", "Surface").selected(selected);
     for surface in Surface::ALL {
         let mut seg = Segment::new(surface.nav_key(), surface.label());
-        if surface == Surface::Today {
+        if surface == Surface::Today && s.surface == Surface::Scene {
             seg = seg.hint("T");
         }
         if surface == Surface::Scene
