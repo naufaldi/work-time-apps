@@ -1397,3 +1397,76 @@ fn compact_bar_shows_a_paused_focus_and_resume_keeps_the_same_run() {
         rig.quit();
     }
 }
+
+/// Whether the bar's Today segment shows its `T` keycap at the current width.
+fn today_keycap(rig: &Rig) -> bool {
+    let today = rig
+        .rt
+        .find_by_role("radio", "Today")
+        .expect("Today stays in the bar");
+    let [x, y, w, h] = today.rect;
+    rig.rt.elements().into_iter().any(|e| {
+        !e.exiting
+            && e.opacity > 0.0
+            && e.text.as_deref() == Some("T")
+            && e.rect[2] > 0.0
+            && e.rect[3] > 0.0
+            && e.rect[0] >= x - 0.5
+            && e.rect[1] >= y - 0.5
+            && e.rect[0] + e.rect[2] <= x + w + 0.5
+            && e.rect[1] + e.rect[3] <= y + h + 0.5
+    })
+}
+
+#[test]
+fn the_today_t_keycap_shows_only_on_scene_where_t_returns_to_today() {
+    let mut rig = launch();
+    assert!(!today_keycap(&rig), "Today does not advertise T");
+    for surface in [Surface::History, Surface::Water] {
+        click(&mut rig, "radio", surface.label());
+        assert!(
+            !today_keycap(&rig),
+            "{} does not advertise T",
+            surface.label()
+        );
+        press(&mut rig, Key::Text("t".into()), Mods::NONE);
+        assert_eq!(rig.rt.state.surface, surface, "T stays put on {surface:?}");
+    }
+    click(&mut rig, "radio", "Scene");
+    assert!(today_keycap(&rig), "Scene advertises T");
+    press(&mut rig, Key::Text("t".into()), Mods::NONE);
+    assert_eq!(rig.rt.state.surface, Surface::Today);
+    assert!(!today_keycap(&rig), "the keycap leaves with Scene");
+}
+
+#[test]
+fn typing_t_on_scene_and_today_still_types_instead_of_navigating() {
+    let mut rig = launch();
+    click(&mut rig, "radio", "Scene");
+    rig.rt.focus_by_role("textbox", "Quick add");
+    rig.sync();
+    type_text(&mut rig, "test the tea");
+    assert_eq!(
+        rig.rt.state.surface,
+        Surface::Scene,
+        "typing t in Jot stays on Scene"
+    );
+    press(&mut rig, Key::Enter, Mods::NONE);
+    let tasks = fresh(&rig).tasks;
+    assert!(
+        tasks.iter().any(|t| t.title == "test the tea"),
+        "the jot keeps its typed t: {:?}",
+        tasks.iter().map(|t| &t.title).collect::<Vec<_>>()
+    );
+    click(&mut rig, "radio", "Today");
+    rig.rt.focus_by_role("textbox", "New to-do");
+    rig.sync();
+    type_text(&mut rig, "toast");
+    assert_eq!(rig.rt.state.surface, Surface::Today);
+    press(&mut rig, Key::Enter, Mods::NONE);
+    let tasks = fresh(&rig).tasks;
+    assert!(
+        tasks.iter().any(|t| t.title == "toast"),
+        "the Today to-do keeps its typed t"
+    );
+}
