@@ -64,7 +64,7 @@ Windows release builds also use the GUI subsystem (no console window), and the o
 """
     return f"""# Work Time v{version} — install notes
 
-These are pre-release alpha builds of Work Time, one direct download per desktop platform.
+These are pre-release alpha builds of Work Time for Windows, macOS and Linux.
 Back up any existing Work Time data and quit older builds before testing a new one.
 
 ## Downloads
