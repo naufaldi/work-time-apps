@@ -148,7 +148,6 @@ pub fn execute(engine: &mut Engine, now: i64, request: HistoryRequest) -> Answer
 
 /// What History needs from the app state that holds it. The root implements it for `AppState`.
 pub trait Host: 'static {
-    fn open_activity(&mut self) {}
     /// The engine's latest snapshot.
     fn snapshot(&self) -> &Snapshot;
     /// Now on the engine's clock, in epoch ms: which day is today.

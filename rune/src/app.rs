@@ -5,7 +5,7 @@
 //! (with the running clock beside Scene off Today), day count, Mini window, notifications, Water
 //! and the account.
 
-use rune::{AppSpec, Color, Cx, El, KeyEvent, Tx, Waker, col, el, icon, row, text};
+use rune::{AppSpec, Color, Cx, El, Key, KeyEvent, Tx, Waker, col, el, icon, row, text};
 use rune_headless::{self as hl, Acts};
 use work_time_core::model::{GapAnswer, Snapshot};
 use wt_ui::tokens::{radius, shadow};
@@ -37,15 +37,25 @@ pub fn bar_height(ui: &Ui) -> f32 {
 pub type ScreenView = fn(&AppState, &mut Cx<AppState>) -> El;
 
 /// The body for each surface, in [`Surface::ALL`] order.
-pub const SCREENS: [(Surface, ScreenView); 4] = [
+pub const SCREENS: [(Surface, ScreenView); 5] = [
     (Surface::Today, today::view),
     (Surface::Scene, scene_body),
-    (Surface::History, |s, cx| match &s.activity {
-        Some(pane) => crate::activity::view(pane, &Ui::install(cx)),
-        None => history::view(s, cx),
-    }),
+    (Surface::History, history_body),
+    (Surface::Activity, activity_body),
     (Surface::Water, water::view),
 ];
+
+fn history_body(s: &AppState, cx: &mut Cx<AppState>) -> El {
+    history::view(s, cx)
+}
+
+fn activity_body(s: &AppState, cx: &mut Cx<AppState>) -> El {
+    let ui = Ui::install(cx);
+    match &s.activity {
+        Some(pane) => crate::activity::view(pane, &ui),
+        None => crate::activity::loading(&ui),
+    }
+}
 
 /// Scene lays out for the height it gets: the window less the narrow bar's second row.
 fn scene_body(s: &AppState, cx: &mut Cx<AppState>) -> El {
@@ -523,6 +533,30 @@ fn extra_sheet(s: &AppState, ui: &Ui) -> Option<El> {
                 ),
         );
     Some(scrim("extra", card))
+}
+
+/// Page and jump keys scroll the Activity report even when keyboard focus is on the switch.
+pub fn activity_scroll_key(s: &mut AppState, key: &KeyEvent, tx: &mut Tx) -> bool {
+    if s.surface != Surface::Activity
+        || key.mods.cmd
+        || key.mods.ctrl
+        || key.mods.alt
+        || !matches!(key.key, Key::PageDown | Key::PageUp | Key::Home | Key::End)
+    {
+        return false;
+    }
+    let Some(p) = s.activity.as_ref() else {
+        return false;
+    };
+    let target = crate::activity::scroll_key(p);
+    match key.key {
+        Key::PageDown => tx.scroll_page(target, 1),
+        Key::PageUp => tx.scroll_page(target, -1),
+        Key::Home => tx.scroll_to_instant(target, 0.0, 0.0),
+        Key::End => tx.scroll_to_bottom_instant(target),
+        _ => return false,
+    }
+    true
 }
 
 fn on_key(s: &mut AppState, key: &KeyEvent, _: &mut Tx) -> bool {
