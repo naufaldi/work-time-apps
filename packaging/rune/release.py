@@ -10,6 +10,17 @@ VERSION_PATTERN = re.compile(
     r"^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
     r"(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?$"
 )
+RELEASE_HIGHLIGHTS = {
+    "0.1.0-alpha.4": (
+        "Space pauses and resumes focus without opening Sign in.",
+        "Today shows positive sub-minute effort and partial credit for very short focus.",
+        "The Today `T` keycap appears only on Scene, where `T` works.",
+        "`Finish now (partial)` stops a running or paused focus from Scene and keeps the time actually worked.",
+        "Compact navigation keeps the live timer visible across tabs, including while paused.",
+        'Today says "Nothing left open" when every to-do is done and keeps completed work visible.',
+        "History's empty state names focus instead of drinks.",
+    ),
+}
 
 
 def validate_version(version):
@@ -21,6 +32,7 @@ def validate_version(version):
 def asset_names(version):
     version = validate_version(version)
     return {
+        "windows_setup": f"WorkTime-{version}-windows-x64-setup.exe",
         "windows_exe": f"WorkTime-{version}-windows-x64.exe",
         "windows_licenses": f"WorkTime-{version}-windows-x64-LICENSES.zip",
         "macos_dmg": f"WorkTime-{version}-macos-arm64.dmg",
@@ -30,9 +42,26 @@ def asset_names(version):
     }
 
 
+def release_highlights(version):
+    return RELEASE_HIGHLIGHTS.get(validate_version(version), ())
+
+
 def install_notes(version):
     names = asset_names(version)
     base = f"https://github.com/{REPOSITORY}/releases/download/v{version}"
+    highlights = release_highlights(version)
+    highlights_section = ""
+    if highlights:
+        items = "\n".join(f"- {item}" for item in highlights)
+        highlights_section = f"""
+## What's new in this alpha
+
+The seven audit fixes in this build:
+
+{items}
+
+Windows release builds also use the GUI subsystem (no console window), and the optional per-user setup adds a Start menu shortcut.
+"""
     return f"""# Work Time v{version} — install notes
 
 These are pre-release alpha builds of Work Time, one direct download per desktop platform.
@@ -40,12 +69,13 @@ Back up any existing Work Time data and quit older builds before testing a new o
 
 ## Downloads
 
-- Windows x64: [{names["windows_exe"]}]({base}/{names["windows_exe"]}) — single standalone executable. Not code-signed.
-- Windows notices: [{names["windows_licenses"]}]({base}/{names["windows_licenses"]}) — required notices for the standalone exe; extract beside it as `LICENSES\\`.
+- Windows x64 setup (recommended): [{names["windows_setup"]}]({base}/{names["windows_setup"]}) — per-user installer for the current user, no administrator prompt. Installs Work Time with Start menu shortcuts and uninstalls cleanly while preserving app data. Not code-signed.
+- Windows x64 portable exe: [{names["windows_exe"]}]({base}/{names["windows_exe"]}) — single standalone console-free executable; run it directly, no installation. Not code-signed.
+- Windows notices: [{names["windows_licenses"]}]({base}/{names["windows_licenses"]}) — required notices for the standalone portable exe; extract beside it as `LICENSES\\`. The setup installs `LICENSES\\` beside the installed app.
 - macOS 13+ Apple Silicon: [{names["macos_dmg"]}]({base}/{names["macos_dmg"]}) — open the DMG and drag Work Time to Applications. Ad hoc signed only and not notarized.
-- Linux x64: [{names["linux_appimage"]}]({base}/{names["linux_appimage"]}) — make executable and run. Notices are inside the AppImage under `usr/share/work-time-rune/LICENSES/`.
-- Checksums: [{names["checksums"]}]({base}/{names["checksums"]}).
-
+- Linux x64: [{names["linux_appimage"]}]({base}/{names["linux_appimage"]}) — Ubuntu 24.04 x86_64 (glibc 2.39); make executable and run. Notices are inside the AppImage under `usr/share/work-time-rune/LICENSES/`.
+- Checksums: [{names["checksums"]}]({base}/{names["checksums"]}) — SHA-256 for every downloadable file except the checksum file itself.
+{highlights_section}
 ## Verify first
 
 - Linux: `sha256sum -c SHA256SUMS.txt --ignore-missing`
@@ -56,9 +86,11 @@ Back up any existing Work Time data and quit older builds before testing a new o
 
 ### Windows x64
 
-1. Verify the SHA-256. The exe is unsigned, so Windows SmartScreen may warn. Do not disable SmartScreen or other security settings; if it blocks the download or launch, stop.
+1. Verify the SHA-256. The setup and exe are unsigned, so Windows SmartScreen may warn. Do not disable SmartScreen or other security settings; if it blocks the download or launch, stop.
 2. Back up `%APPDATA%\\dev.naufaldi.worktime` before running, and quit older Work Time builds. Work Time stores its profile database in `profiles\\local\\work-time.db` under that folder.
-3. Run `{names["windows_exe"]}` directly. Extract `{names["windows_licenses"]}` beside it as `LICENSES\\` if you want the notices next to the exe.
+3. Recommended setup: run `{names["windows_setup"]}`. It installs for the current user under `%LOCALAPPDATA%\\Programs\\Work Time`, adds `Work Time` and `Uninstall Work Time` Start menu shortcuts, and upgrades an older per-user setup in place (same application id). Setup does not close a running Work Time, so quit it first. It leaves `%APPDATA%\\dev.naufaldi.worktime` untouched; remove Work Time later from Windows Settings → Apps or the Start menu uninstall shortcut.
+4. Portable exe: run `{names["windows_exe"]}` directly; it never installs anything or creates a Start menu entry. Extract `{names["windows_licenses"]}` beside it as `LICENSES\\` for the notices.
+5. To test in isolation, set `WORK_TIME_DATA_DIR` to a fresh folder before launching. Delete `%APPDATA%\\dev.naufaldi.worktime` only if you intend to clear all local profiles, and only after a backup.
 
 ### macOS Apple Silicon (macOS 13 or newer)
 
@@ -70,19 +102,27 @@ Back up any existing Work Time data and quit older builds before testing a new o
 
 1. Verify the SHA-256.
 2. Back up `${{XDG_DATA_HOME:-$HOME/.local/share}}/dev.naufaldi.worktime` before running, and quit older builds.
-3. Run:
+3. Requirements: Ubuntu 24.04 x86_64 (glibc 2.39), X11 or Wayland, and the runtime libraries `libxkbcommon0`, `libwayland-client0`, `libxkbcommon-x11-0` (X11/Xvfb) and optionally `libvulkan1`:
+
+   ```sh
+   sudo apt install libxkbcommon0 libwayland-client0 libxkbcommon-x11-0 libvulkan1
+   ```
+
+4. Run:
 
    ```sh
    chmod +x {names["linux_appimage"]}
    ./{names["linux_appimage"]}
    ```
 
-   If your system cannot run AppImages with FUSE, use `./{names["linux_appimage"]} --appimage-extract-and-run` or extract with `--appimage-extract`. Runtime libraries: `libxkbcommon0`, `libwayland-client0`, and `libxkbcommon-x11-0` under X11/Xvfb.
+   If your system cannot run AppImages with FUSE, use `./{names["linux_appimage"]} --appimage-extract-and-run` or extract with `--appimage-extract`. Closing the window hides Work Time to the tray; use **Quit** in the tray menu to exit.
 
 ## Builds and limits
 
-- Production account and sync settings are compiled in; no environment variables or launcher scripts are needed, and no staging settings are included. Work Time works locally without signing in.
-- Live Google registration/sign-in callback, token refresh and authenticated sync are not proven end-to-end; treat account and sync behavior as unverified alpha functionality.
+- Production account and sync settings are compiled in; no environment variables or launcher scripts are needed, and no staging settings are included. Work Time works locally and offline without signing in.
+- Clerk sign-in and registration are configured in this build, but the live Google registration/sign-in callback, token refresh after expiry, and authenticated task sync against the production service have not been verified end-to-end; treat sign-in and sync as unverified alpha functionality. Google Calendar is not configured in this build.
+- Weekly activity is optional and local-only: it is stored in `work-time.activity.sqlite3` beside the local profile, is not synced, and is not included in exports. It is implemented for Windows, macOS and Linux X11; only the Linux X11 flow has been exercised live in isolation. Weekly activity is unsupported on Wayland.
+- Windows is unsigned and macOS is ad hoc signed only (not notarized); Linux is unsigned. There are no auto-updates. Keep backups of your Work Time data.
 """
 
 
@@ -127,6 +167,7 @@ def assemble(
     output,
     *,
     linux_appimage,
+    windows_setup,
     windows_exe,
     windows_licenses,
     macos_dmg,
@@ -137,6 +178,7 @@ def assemble(
         shutil.rmtree(output)
     output.mkdir(parents=True)
     sources = {
+        names["windows_setup"]: _require_file(windows_setup, "Windows setup"),
         names["windows_exe"]: _require_file(windows_exe, "Windows executable"),
         names["macos_dmg"]: _require_file(macos_dmg, "macOS DMG"),
         names["linux_appimage"]: _require_file(linux_appimage, "Linux AppImage"),
@@ -169,6 +211,7 @@ def main():
     assemble_command.add_argument("--version", required=True)
     assemble_command.add_argument("--output", required=True)
     assemble_command.add_argument("--linux-appimage", required=True)
+    assemble_command.add_argument("--windows-setup", required=True)
     assemble_command.add_argument("--windows-exe", required=True)
     assemble_command.add_argument("--windows-licenses", required=True)
     assemble_command.add_argument("--macos-dmg", required=True)
@@ -177,6 +220,7 @@ def main():
         args.version,
         args.output,
         linux_appimage=args.linux_appimage,
+        windows_setup=args.windows_setup,
         windows_exe=args.windows_exe,
         windows_licenses=args.windows_licenses,
         macos_dmg=args.macos_dmg,

@@ -10,16 +10,27 @@ import linux
 import macos_dmg
 import release
 
-VERSION = "0.1.0-alpha.3"
+VERSION = "0.1.0-alpha.4"
+FIXES = [
+    "Space pauses and resumes focus without opening Sign in.",
+    "Today shows positive sub-minute effort and partial credit for very short focus.",
+    "The Today `T` keycap appears only on Scene, where `T` works.",
+    "`Finish now (partial)` stops a running or paused focus from Scene and keeps the time actually worked.",
+    'Today says "Nothing left open" when every to-do is done and keeps completed work visible.',
+    "History's empty state names focus instead of drinks.",
+    "Compact navigation keeps the live timer visible across tabs, including while paused.",
+]
 
 
 class ReleaseAssets(unittest.TestCase):
     def _inputs(self, root: Path):
         root.mkdir(parents=True, exist_ok=True)
+        setup = root / "WorkTime-0.1.0-alpha.4-windows-x64-setup.exe"
         exe = root / "work-time.exe"
         appimage = root / "work-time-linux-x64.AppImage"
         dmg = root / "work-time-macos-arm64.dmg"
         headers = root / "work-time-windows-x86_64" / "LICENSES"
+        setup.write_bytes(b"MZ-windows-setup")
         exe.write_bytes(b"MZ-windows-standalone")
         appimage.write_bytes(b"\x7fELF-appimage")
         dmg.write_bytes(b"UDZO-dmg")
@@ -31,6 +42,7 @@ class ReleaseAssets(unittest.TestCase):
         )
         return {
             "linux_appimage": appimage,
+            "windows_setup": setup,
             "windows_exe": exe,
             "windows_licenses": headers,
             "macos_dmg": dmg,
@@ -40,6 +52,7 @@ class ReleaseAssets(unittest.TestCase):
         self.assertEqual(
             release.asset_names(VERSION),
             {
+                "windows_setup": f"WorkTime-{VERSION}-windows-x64-setup.exe",
                 "windows_exe": f"WorkTime-{VERSION}-windows-x64.exe",
                 "windows_licenses": f"WorkTime-{VERSION}-windows-x64-LICENSES.zip",
                 "macos_dmg": f"WorkTime-{VERSION}-macos-arm64.dmg",
@@ -70,6 +83,7 @@ class ReleaseAssets(unittest.TestCase):
             second = release.assemble(VERSION, root / "out2", **inputs)
             names = release.asset_names(VERSION)
             expected_hashes = {
+                names["windows_setup"]: hashlib.sha256(b"MZ-windows-setup").hexdigest(),
                 names["windows_exe"]: hashlib.sha256(
                     b"MZ-windows-standalone"
                 ).hexdigest(),
@@ -97,6 +111,7 @@ class ReleaseAssets(unittest.TestCase):
             self.assertEqual(
                 set(parsed),
                 {
+                    names["windows_setup"],
                     names["windows_exe"],
                     names["windows_licenses"],
                     names["macos_dmg"],
@@ -131,16 +146,38 @@ class ReleaseAssets(unittest.TestCase):
             for name in expected_hashes:
                 self.assertIn(base + name, notes)
             for required in [
+                "Windows x64 setup (recommended)",
+                "Windows x64 portable exe",
                 "unsigned",
-                "ad hoc",
+                "ad hoc signed only",
                 "not notarized",
                 "Applications",
                 "AppImage",
+                "Ubuntu 24.04",
+                "libxkbcommon0",
+                "libwayland-client0",
+                "libxkbcommon-x11-0",
+                "Wayland",
                 "sha256sum -c SHA256SUMS.txt",
                 "Get-FileHash",
                 "dev.naufaldi.worktime",
+                "works locally and offline without signing in",
+                "Google registration/sign-in callback",
+                "token refresh after expiry",
+                "authenticated task sync",
+                "not been verified end-to-end",
+                "Weekly activity is optional and local-only",
+                "work-time.activity.sqlite3",
+                "unsupported on Wayland",
             ]:
                 self.assertIn(required, notes)
+            for fix in FIXES:
+                self.assertIn(fix, notes)
+
+    def test_install_notes_do_not_carry_alpha_4_highlights_to_other_versions(self):
+        notes = release.install_notes("1.2.3-rc.1")
+        self.assertNotIn("What's new in this alpha", notes)
+        self.assertIn("Windows x64 setup (recommended)", notes)
 
     def test_assemble_rejects_missing_or_empty_inputs(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -155,6 +192,12 @@ class ReleaseAssets(unittest.TestCase):
             Path(empty["linux_appimage"]).write_bytes(b"")
             with self.assertRaises(ValueError):
                 release.assemble(VERSION, root / "out", **empty)
+            missing_setup = {
+                **inputs,
+                "windows_setup": root / "in" / "missing-setup.exe",
+            }
+            with self.assertRaises(ValueError):
+                release.assemble(VERSION, root / "out", **missing_setup)
             empty_licenses = root / "empty-licenses"
             empty_licenses.mkdir()
             with self.assertRaises(ValueError):
@@ -163,6 +206,39 @@ class ReleaseAssets(unittest.TestCase):
                     root / "out",
                     **{**inputs, "windows_licenses": empty_licenses},
                 )
+
+
+class RunePackageWorkflow(unittest.TestCase):
+    WORKFLOW = (
+        Path(__file__).resolve().parents[2] / ".github/workflows/rune-package.yml"
+    ).read_text(encoding="utf-8")
+
+    def test_one_parallel_workflow_builds_and_assembles_the_windows_setup(self):
+        workflow = self.WORKFLOW
+        self.assertIn('      - "packaging/windows-setup/**"', workflow)
+        self.assertIn("default: 0.1.0-alpha.4", workflow)
+        setup_job = workflow.split("  windows-x64-setup:\n", 1)
+        self.assertEqual(len(setup_job), 2, "missing windows-x64-setup job")
+        setup_body = setup_job[1].split("\n  macos-arm64:\n", 1)[0]
+        self.assertIn("runs-on: windows-latest", setup_body)
+        self.assertIn("./packaging/windows-setup/build.ps1", setup_body)
+        self.assertIn("./packaging/windows-setup/test-install.ps1", setup_body)
+        self.assertIn("REQUIRE_GUI: ${{ inputs.production && '1' || '0' }}", setup_body)
+        self.assertIn(
+            "rune-windows-x64-setup-${{ inputs.production && 'production' || 'test' }}",
+            setup_body,
+        )
+        self.assertIn(
+            "python packaging/rune/build.py ${{ inputs.production && '--production' || '' }}",
+            setup_body,
+        )
+        release_job = workflow.split("  release-assets:\n", 1)[1]
+        self.assertRegex(release_job, r"needs:\s*\[[^\]]*windows-x64-setup[^\]]*\]")
+        self.assertIn("name: rune-windows-x64-setup-production", release_job)
+        self.assertIn("--windows-setup", release_job)
+        self.assertIn("setup_exe_sha256", release_job)
+        self.assertIn("--verify-windows-exe", release_job)
+        self.assertIn("python3 packaging/rune/release.py assemble", release_job)
 
 
 class MacOsDmg(unittest.TestCase):

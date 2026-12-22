@@ -1,6 +1,6 @@
 # Release Work Time for desktop
 
-For a public alpha, build against [production](environments.md). Use staging only for private tests. The [Rune packaging workflow](../.github/workflows/rune-package.yml) is the single desktop packaging workflow: it builds offline test packages by default, and a manual production run from `main` builds the production Windows standalone exe, macOS drag-to-Applications DMG and Linux AppImage and assembles them with checksums and install notes. A successful run doesn't publish a release or prove that sign-in works.
+For a public alpha, build against [production](environments.md). Use staging only for private tests. The [Rune packaging workflow](../.github/workflows/rune-package.yml) is the single desktop packaging workflow: it builds offline test packages by default, and a manual production run from `main` builds the production Windows per-user setup and standalone exe, macOS drag-to-Applications DMG and Linux AppImage in parallel and assembles them with checksums and install notes. A successful run doesn't publish a release or prove that sign-in works.
 
 ## Build from a reviewed commit
 
@@ -15,7 +15,7 @@ Complete the [hosted checks](deployment.md#verify-before-distribution) with a ca
 
 1. Confirm the four public values in the packaging workflow with the production Clerk and Worker owners. Use HTTPS origins without a trailing slash for issuer and sync. The workflow doesn't read repository variables.
 2. Pin the [reviewed fingerprint](../packaging/rune/README.md) in `packaging/rune/build.py` once per configuration. The production build stops if the pin is missing, any value changes, or a packaged binary contains a staging, development, secret, preview or test-clock marker.
-3. Run the [repository checks](../AGENTS.md#checks). In GitHub Actions, select **Rune desktop packages → Run workflow**, choose `main`, check **production**, and set `release_version` (for example `0.1.0-alpha.3`). Confirm the Linux, Windows and macOS jobs checked out the intended SHA. Only use artifacts ending in `-production` or `work-time-release-assets` as candidates.
+3. Run the [repository checks](../AGENTS.md#checks). In GitHub Actions, select **Rune desktop packages → Run workflow**, choose `main`, check **production**, and set `release_version` (for example `0.1.0-alpha.4`). Confirm the Linux, Windows portable, Windows setup and macOS jobs checked out the intended SHA. Only use artifacts ending in `-production` or `work-time-release-assets` as candidates.
 
 Packaged apps ignore runtime Clerk and sync overrides, even on computers previously used for staging. PR builds and manual test builds have these settings locked off. Debug builds and local builds without compiled settings still accept runtime overrides. Never ship an env file, a staging launcher, a secret or the `e2e-clock` feature.
 
@@ -33,7 +33,7 @@ The command alone doesn't check the pin or bundle the app. Keep the [platform no
 
 Use clean OS profiles without developer tools or inherited app settings. Test each package you plan to offer:
 
-- Windows x64: download `WorkTime-<version>-windows-x64.exe` and run it directly. Extract `WorkTime-<version>-windows-x64-LICENSES.zip` beside it as `LICENSES\` for the companion notices.
+- Windows x64: download `WorkTime-<version>-windows-x64-setup.exe` (recommended per-user setup with Start menu shortcuts) and run it, or download `WorkTime-<version>-windows-x64.exe` and run it directly as the portable standalone exe. Extract `WorkTime-<version>-windows-x64-LICENSES.zip` beside the portable exe as `LICENSES\` for the companion notices; the setup installs them beside the app.
 - Apple Silicon, macOS 13 or later: open `WorkTime-<version>-macos-arm64.dmg`, drag `Work Time.app` to Applications and open it from Applications.
 - Linux x64: download `WorkTime-<version>-linux-x64.AppImage`, make it executable and run it. Check the [runtime libraries](../rune/README.md) on the target distribution.
 

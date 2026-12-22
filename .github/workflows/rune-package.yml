@@ -5,6 +5,7 @@ on:
     paths:
       - ".github/workflows/rune-package.yml"
       - "packaging/rune/**"
+      - "packaging/windows-setup/**"
       - "rune/**"
       - "LICENSE"
   workflow_dispatch:
@@ -16,7 +17,7 @@ on:
       release_version:
         description: Release version for asset names and install notes (no leading v)
         type: string
-        default: 0.1.0-alpha.3
+        default: 0.1.0-alpha.4
 
 permissions:
   contents: read
@@ -275,6 +276,122 @@ jobs:
             rune-bundle-out/work-time-windows-x86_64/LICENSES
           if-no-files-found: error
 
+  windows-x64-setup:
+    name: Windows x64 per-user setup
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out source
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Install pinned Rust toolchain
+        working-directory: rune
+        shell: bash
+        run: rustup show active-toolchain
+
+      - name: Verify installer policy tests
+        shell: pwsh
+        run: python -B -m unittest discover -s packaging/windows-setup -p "test_*.py"
+
+      - name: Verify packaging guard tests
+        shell: pwsh
+        run: python -B -m unittest discover -s packaging/rune -p "test_build.py"
+
+      - name: Build Work Time release
+        shell: bash
+        env:
+          RUSTFLAGS: "-C target-feature=+crt-static"
+        run: python packaging/rune/build.py ${{ inputs.production && '--production' || '' }}
+
+      - name: Build per-user setup
+        shell: pwsh
+        env:
+          REQUIRE_GUI: ${{ inputs.production && '1' || '0' }}
+          RELEASE_VERSION: ${{ inputs.release_version || '0.1.0-alpha.4' }}
+        run: |
+          $params = @{
+            Version = $env:RELEASE_VERSION
+            Exe = "rune/target/release/work-time.exe"
+            OutputDir = "windows-setup-out"
+          }
+          if ($env:REQUIRE_GUI -eq "1") { $params.RequireGuiSubsystem = $true }
+          ./packaging/windows-setup/build.ps1 @params
+
+      - name: Check console-free production guard
+        shell: pwsh
+        env:
+          REQUIRE_GUI: ${{ inputs.production && '1' || '0' }}
+        run: |
+          $info = Get-Content windows-setup-out/build-info.json -Raw | ConvertFrom-Json
+          if ($env:REQUIRE_GUI -eq "1") {
+            if ($info.work_time_subsystem -ne 2) { throw "production setup must wrap the console-free GUI executable" }
+            if ($info.setup_subsystem -ne 2) { throw "production setup must use the GUI subsystem" }
+            "console-free production guard: GUI subsystem verified for app and setup" | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+          }
+          elseif ($info.work_time_subsystem -ne 2) {
+            $guardOut = Join-Path $env:RUNNER_TEMP ("work-time-guard-" + [guid]::NewGuid().ToString("N"))
+            $rejected = $false
+            try {
+              ./packaging/windows-setup/build.ps1 -Version $info.version -Exe rune/target/release/work-time.exe -OutputDir $guardOut -RequireGuiSubsystem
+            }
+            catch {
+              if ($_.Exception.Message -match "console-free Windows GUI executable") { $rejected = $true } else { throw }
+            }
+            if (-not $rejected) { throw "production guard did not reject the console-subsystem executable" }
+            if (Test-Path -LiteralPath $guardOut) {
+              if (@(Get-ChildItem -LiteralPath $guardOut -Filter "*.exe" -ErrorAction SilentlyContinue).Count -ne 0) { throw "rejected guard still produced a setup executable" }
+            }
+            "console-free production guard rejected the console-subsystem build: ok" | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+          }
+
+      - name: Run isolated Windows install test
+        shell: pwsh
+        env:
+          REQUIRE_GUI: ${{ inputs.production && '1' || '0' }}
+        run: |
+          $info = Get-Content windows-setup-out/build-info.json -Raw | ConvertFrom-Json
+          $params = @{
+            SetupExe = $info.setup_exe
+            PortableExe = (Resolve-Path "rune/target/release/work-time.exe").Path
+            Version = $info.version
+            EvidenceDir = "windows-setup-evidence"
+          }
+          if ($env:REQUIRE_GUI -eq "1") { $params.RequireGuiSubsystem = $true }
+          ./packaging/windows-setup/test-install.ps1 @params
+
+      - name: Write setup checksums
+        shell: pwsh
+        run: |
+          $info = Get-Content windows-setup-out/build-info.json -Raw | ConvertFrom-Json
+          $setupHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $info.setup_exe).Hash.ToLowerInvariant()
+          if ($setupHash -ne $info.setup_exe_sha256) { throw "setup hash changed after build" }
+          $exePath = (Resolve-Path "rune/target/release/work-time.exe").Path
+          $exeHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $exePath).Hash.ToLowerInvariant()
+          $lines = @(
+            "$setupHash  $(Split-Path -Leaf $info.setup_exe)"
+            "$exeHash  work-time.exe"
+          )
+          Set-Content -LiteralPath windows-setup-out/SHA256SUMS.txt -Value $lines -Encoding ascii
+          Get-Content windows-setup-out/SHA256SUMS.txt
+
+      - name: Upload Windows setup package
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: rune-windows-x64-setup-${{ inputs.production && 'production' || 'test' }}
+          path: |
+            windows-setup-out/WorkTime-*-windows-x64-setup.exe
+            windows-setup-out/SHA256SUMS.txt
+            windows-setup-out/build-info.json
+            windows-setup-evidence/evidence.json
+            windows-setup-evidence/before-start-menu.png
+            windows-setup-evidence/after-start-menu.png
+            windows-setup-evidence/setup-install.log
+            windows-setup-evidence/setup-uninstall.log
+          if-no-files-found: error
+
   macos-arm64:
     name: macOS Apple Silicon app
     runs-on: macos-15
@@ -431,7 +548,7 @@ jobs:
   release-assets:
     name: Assemble release assets
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.production }}
-    needs: [linux-x64, windows-x64, macos-arm64]
+    needs: [linux-x64, windows-x64, windows-x64-setup, macos-arm64]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -450,6 +567,11 @@ jobs:
         with:
           name: rune-windows-x64-production
           path: artifacts/windows
+      - name: Download Windows production setup
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: rune-windows-x64-setup-production
+          path: artifacts/setup
       - name: Download macOS production package
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
@@ -460,11 +582,66 @@ jobs:
           RELEASE_VERSION: ${{ inputs.release_version }}
         run: |
           set -euo pipefail
+          setup="artifacts/setup/windows-setup-out/WorkTime-$RELEASE_VERSION-windows-x64-setup.exe"
+          exe="artifacts/windows/work-time-windows-x86_64/work-time.exe"
+          python3 packaging/rune/build.py --verify-windows-exe "$setup"
+          python3 packaging/rune/build.py --verify-windows-exe "$exe"
+          python3 - "$RELEASE_VERSION" "$setup" "$exe" artifacts/setup/windows-setup-out/build-info.json <<'PY'
+          import hashlib
+          import json
+          import sys
+          from pathlib import Path
+
+          version, setup, exe, info_path = sys.argv[1:5]
+          info = json.loads(Path(info_path).read_text(encoding="utf-8-sig"))
+          evidence = json.loads(
+              Path("artifacts/setup/windows-setup-evidence/evidence.json").read_text(
+                  encoding="utf-8-sig"
+              )
+          )
+          setup_hash = hashlib.sha256(Path(setup).read_bytes()).hexdigest()
+          portable_hash = hashlib.sha256(Path(exe).read_bytes()).hexdigest()
+          if info.get("version") != version or evidence.get("version") != version:
+              raise SystemExit(f"setup version mismatch: expected {version!r}")
+          if setup_hash != info.get("setup_exe_sha256"):
+              raise SystemExit("setup SHA-256 does not match build-info.json")
+          if info.get("work_time_subsystem") != 2 or info.get("setup_subsystem") != 2:
+              raise SystemExit("setup build-info does not report Windows GUI subsystems")
+          if not info.get("source_exe_sha256"):
+              raise SystemExit("setup build-info is missing the wrapped executable SHA-256")
+          if evidence.get("setup_exe_sha256") != setup_hash:
+              raise SystemExit("setup SHA-256 does not match the isolated install evidence")
+          if evidence.get("portable_exe_sha256") != info.get("source_exe_sha256"):
+              raise SystemExit("setup wrapped executable does not match the isolated install evidence")
+          if evidence.get("pe_subsystem") != 2 or evidence.get("console_free") is not True:
+              raise SystemExit("isolated install evidence does not confirm the console-free executable")
+          install = evidence.get("install", {})
+          if install.get("executable_sha256_match") is not True or install.get("hklm_uninstall_entries") != 0:
+              raise SystemExit("isolated install evidence does not confirm the per-user install")
+          uninstall = evidence.get("uninstall", {})
+          if not all(
+              uninstall.get(key) is True
+              for key in (
+                  "install_dir_removed",
+                  "shortcuts_removed",
+                  "group_dir_removed",
+                  "uninstall_entry_removed",
+                  "app_data_sentinel",
+                  "external_data_preserved",
+              )
+          ):
+              raise SystemExit("isolated install evidence does not confirm clean uninstall")
+          print(
+              f"setup=verified version={version} setup_sha256={setup_hash} "
+              f"wrapped_exe_sha256={info['source_exe_sha256']} portable_exe_sha256={portable_hash}"
+          )
+          PY
           python3 packaging/rune/release.py assemble \
             --version "$RELEASE_VERSION" \
             --output dist \
             --linux-appimage artifacts/linux/work-time-linux-x86_64.AppImage \
-            --windows-exe artifacts/windows/work-time-windows-x86_64/work-time.exe \
+            --windows-setup "$setup" \
+            --windows-exe "$exe" \
             --windows-licenses artifacts/windows/work-time-windows-x86_64/LICENSES \
             --macos-dmg artifacts/macos/work-time-macos-aarch64.dmg
           cd dist
