@@ -10,15 +10,15 @@ _Scene on `main`: a running focus with the illustrated backdrop and quick-add ba
 
 ## Try the alpha
 
-The current public build is [v0.1.0-alpha.3](https://github.com/naufaldi/work-time-apps/releases/tag/v0.1.0-alpha.3), a prerelease test build. There is no stable release yet.
+The current public build is [v0.1.0-alpha.4](https://github.com/naufaldi/work-time-apps/releases/tag/v0.1.0-alpha.4), a prerelease test build. There is no stable release yet.
 
-- **Windows x64:** [WorkTime-0.1.0-alpha.3-windows-x64.exe](https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.3/WorkTime-0.1.0-alpha.3-windows-x64.exe)
-- **macOS (Apple silicon):** [WorkTime-0.1.0-alpha.3-macos-arm64.dmg](https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.3/WorkTime-0.1.0-alpha.3-macos-arm64.dmg), macOS 13 or later
-- **Linux x64:** [WorkTime-0.1.0-alpha.3-linux-x64.AppImage](https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.3/WorkTime-0.1.0-alpha.3-linux-x64.AppImage), X11 only; Wayland is not supported
+- **Windows x64:** [WorkTime-0.1.0-alpha.4-windows-x64-setup.exe](https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.4/WorkTime-0.1.0-alpha.4-windows-x64-setup.exe) (recommended per-user setup with Start menu shortcuts) or [WorkTime-0.1.0-alpha.4-windows-x64.exe](https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.4/WorkTime-0.1.0-alpha.4-windows-x64.exe) (console-free portable exe)
+- **macOS (Apple silicon):** [WorkTime-0.1.0-alpha.4-macos-arm64.dmg](https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.4/WorkTime-0.1.0-alpha.4-macos-arm64.dmg), macOS 13 or later
+- **Linux x64:** [WorkTime-0.1.0-alpha.4-linux-x64.AppImage](https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.4/WorkTime-0.1.0-alpha.4-linux-x64.AppImage), Ubuntu 24.04 x86_64; weekly activity is X11-only and unsupported on Wayland
 
-Install steps, checksums and the Windows license notices are on the [release page](https://github.com/naufaldi/work-time-apps/releases/tag/v0.1.0-alpha.3): [INSTALL.md](https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.3/INSTALL.md), [SHA256SUMS.txt](https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.3/SHA256SUMS.txt) and [WorkTime-0.1.0-alpha.3-windows-x64-LICENSES.zip](https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.3/WorkTime-0.1.0-alpha.3-windows-x64-LICENSES.zip).
+Install steps, checksums and the Windows license notices are on the [release page](https://github.com/naufaldi/work-time-apps/releases/tag/v0.1.0-alpha.4): [INSTALL.md](https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.4/INSTALL.md), [SHA256SUMS.txt](https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.4/SHA256SUMS.txt) and [WorkTime-0.1.0-alpha.4-windows-x64-LICENSES.zip](https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.4/WorkTime-0.1.0-alpha.4-windows-x64-LICENSES.zip).
 
-These are early test builds. The Windows alpha.3 executable is unsigned and may open a console window; the macOS app is ad-hoc signed and not notarized. SmartScreen or Gatekeeper may block the first launch. If your OS blocks it, don't disable its security controls; build from source or wait for a signed build. See [Release status](#release-status) for what `main` adds after alpha.3 and what is not ready yet.
+These are early test builds. The Windows setup and exe are unsigned and use the GUI subsystem, so no console window opens; the macOS app is ad-hoc signed and not notarized. SmartScreen or Gatekeeper may block the first launch. If your OS blocks it, don't disable its security controls; build from source or wait for a signed build. See [Release status](#release-status) for what is not ready yet.
 
 ### Inside the app
 
@@ -70,15 +70,15 @@ The account panel can export your to-dos, focus history, breaks, categories and 
 
 ## Release status
 
-`main` is ahead of the public v0.1.0-alpha.3 prerelease. Since alpha.3, `main` adds **Finish now (partial)** in Scene, sub-minute effort wording in Today, Space-pause and compact-header fixes, a Scene-only `T` hint, console-free Windows release builds and a per-user Windows setup script. None of those later fixes are in the alpha.3 downloads yet.
+The current public build is v0.1.0-alpha.4. It includes the seven alpha.4 fixes: Space pause and resume, sub-minute Today effort, a Scene-only `T` hint, `Finish now (partial)` in Scene, the compact-header live timer, Today's "Nothing left open" headline and History's focus empty-state wording. It also adds console-free Windows release builds and the optional per-user Windows setup. `main` matches the alpha.4 app source; later README and documentation changes do not change the app.
 
-The Scene and Today screenshots on this page show `main`. Weekly activity is unchanged from alpha.3. The rest of this README describes `main`.
+The Scene and Today screenshots on this page show `main`, identical to the alpha.4 app source. Weekly activity is unchanged from alpha.3. The rest of this README describes `main`.
 
 Still not ready to rely on:
 
-- Live account sign-in, token refresh and authenticated cross-computer sync have not been verified end to end. The timer, to-do ledger, History, Water and weekly activity work without them.
-- Google Calendar is not verified end to end and is not ready for general use.
-- Weekly activity is implemented for Windows, macOS and Linux X11, but only the Linux X11 flow has been exercised live. Wayland is not supported.
+- Clerk sign-in and registration are configured in alpha.4, but live account sign-in, the Google registration/sign-in callback, token refresh and authenticated cross-computer task sync have not been verified end to end. The timer, to-do ledger, History, Water and weekly activity work offline without them.
+- Google Calendar is not configured in this build and is not ready for general use.
+- Weekly activity is optional and local-only: it stays in `work-time.activity.sqlite3` beside the local profile, is not synced or exported, and is implemented for Windows, macOS and Linux X11. Only the Linux X11 flow has been exercised live; Wayland activity tracking is not supported.
 
 ## Develop
 
