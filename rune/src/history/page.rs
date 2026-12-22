@@ -72,14 +72,12 @@ pub(super) fn page<S: Host>(s: &S, ui: &Ui) -> El {
         .pt((ui.height * 0.05).clamp(24.0, 64.0))
         .pb(40.0)
         .child(
-            row().w_full().center_y().justify_between().child(text("History")
+            text("History")
                 .key("history/title")
                 .role("heading")
                 .font(headline(36.0, 700.0).lh(36.0 * 1.14).tracking(-0.028 * 36.0))
                 .color(ui.c.ink)
-                .pb(10.0))
-                .child(wt_ui::Button::new("history/activity","Weekly activity")
-                    .quiet().compact().on_press(S::open_activity).build(ui)),
+                .pb(10.0),
         )
         .child(
             text("Finished focus and breaks only · minutes count on the day they ran · a Pomodoro only at 25:00")

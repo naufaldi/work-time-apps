@@ -296,7 +296,7 @@ impl ViewSwitch {
         } else if show_hints {
             16.0
         } else {
-            8.0
+            4.0
         };
         let clocks: Vec<Option<String>> = self.segments.iter().map(|s| s.clock.clone()).collect();
         let paused: Vec<bool> = self.segments.iter().map(|s| s.clock_paused).collect();

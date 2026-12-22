@@ -119,7 +119,7 @@ pub fn assemble(launch: Launch) -> CmdResult<(App<AppState>, Launched)> {
     };
     let (session, profile_dir) = Session::load(data_dir.clone(), auth, tokens, forget);
 
-    let app = App::new(crate::app::spec());
+    let app = App::new(crate::app::spec()).on_key_capture(crate::app::activity_scroll_key);
     let handle = app.handle();
     let gate = Arc::new(TimerGate {
         timer: OnceLock::new(),

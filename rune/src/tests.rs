@@ -85,14 +85,42 @@ fn focused_control(rt: &Runtime<AppState>) -> Option<String> {
         .and_then(|e| e.accessible_name)
 }
 
+/// Any visible text on screen contains `fragment`.
+fn mentions(rt: &Runtime<AppState>, fragment: &str) -> bool {
+    rt.elements()
+        .into_iter()
+        .filter(|e| !e.exiting && e.opacity > 0.0)
+        .filter_map(|e| e.text)
+        .any(|t| t.contains(fragment))
+}
+
+/// The accessibility node with `role` and accessible `name`/`label`.
+fn a11y_role(rt: &Runtime<AppState>, role: &str, name: &str) -> Option<rune::rune_json::Value> {
+    fn walk(v: &rune::rune_json::Value, role: &str, name: &str) -> Option<rune::rune_json::Value> {
+        if v["role"] == role && (v["name"] == name || v["label"] == name) {
+            return Some(v.clone());
+        }
+        v["children"]
+            .as_array()?
+            .iter()
+            .find_map(|c| walk(c, role, name))
+    }
+    walk(&rt.accessibility_json(), role, name)
+}
+
+fn has_a11y_state(node: &rune::rune_json::Value, state: &str) -> bool {
+    node["states"]
+        .as_array()
+        .is_some_and(|a| a.iter().any(|s| s == state))
+}
+
 #[test]
 fn activity_review_keeps_a_game_inside_focus_separate_and_stops_when_paused() {
     let mut rig = launch();
     click(&mut rig, "radio", "Scene");
     click(&mut rig, "button", "Start focus");
-    click(&mut rig, "radio", "History");
-    click(&mut rig, "button", "Weekly activity");
-    assert!(says(&rig.rt, "Tracking off"));
+    click(&mut rig, "radio", "Activity");
+    assert!(says(&rig.rt, "Tracking is off"));
     click(&mut rig, "button", "Enable tracking");
     rig.advance(10 * MIN);
     click(&mut rig, "button", "Pause tracking");
@@ -100,15 +128,348 @@ fn activity_review_keeps_a_game_inside_focus_separate_and_stops_when_paused() {
     assert!(says(&rig.rt, "10 min active"));
     assert!(says(&rig.rt, "25 min focus"));
     assert!(says(&rig.rt, "1 Pomodoro"));
-    assert!(says(&rig.rt, "Games · 10 min"));
-    click(&mut rig, "button", "By app");
-    assert!(says(&rig.rt, "Minecraft · 10 min"));
+    assert!(
+        says(&rig.rt, "Minecraft · 10 min"),
+        "the default breakdown leads with summed time by app"
+    );
+    assert!(!says(&rig.rt, "Games · 10 min"));
     click(&mut rig, "button", "By category");
+    assert!(says(&rig.rt, "Games · 10 min"));
     click(&mut rig, "button", "Edit Minecraft");
+    assert!(says(&rig.rt, "APPLY TO"));
+    assert!(says(&rig.rt, "CATEGORY"));
+    assert!(says(&rig.rt, "Current: Games"));
+    assert!(says(
+        &rig.rt,
+        "Changes only this time range. Choose All weeks for this app to set a default."
+    ));
+    click(&mut rig, "button", "All weeks for this app");
+    assert!(says(
+        &rig.rt,
+        "Changes every recorded week for Minecraft. One-off range edits still win."
+    ));
+    click(&mut rig, "button", "This range");
+    assert!(says(
+        &rig.rt,
+        "Changes only this time range. Choose All weeks for this app to set a default."
+    ));
     click(&mut rig, "button", "Learning");
     assert!(says(&rig.rt, "Learning · 10 min"));
     assert!(!says(&rig.rt, "Games · 10 min"));
     assert!(says(&rig.rt, "10 min active"));
+    click(&mut rig, "button", "By app");
+    assert!(says(&rig.rt, "Minecraft · 10 min"));
+    click(&mut rig, "button", "Edit Minecraft");
+    assert!(says(&rig.rt, "Current: Learning"));
+}
+
+#[test]
+fn today_opens_activity_in_one_action_without_enabling_tracking() {
+    let mut rig = launch();
+    assert!(
+        rig.rt.find_by_role("radio", "Activity").is_ok(),
+        "Activity is a first-class switch destination next to History"
+    );
+    click(&mut rig, "radio", "Activity");
+    assert_eq!(region(&rig.rt).as_deref(), Some("Activity"));
+    assert!(has_a11y_state(
+        &a11y_role(&rig.rt, "radio-button", "Activity").expect("Activity radio node"),
+        "checked"
+    ));
+    assert!(says(&rig.rt, "Tracking is off"));
+    assert!(says(
+        &rig.rt,
+        "Turn it on to see which apps held your attention this week, and how much time you spent in each."
+    ));
+    assert!(says(
+        &rig.rt,
+        "Kept on this device only: once a minute, Work Time notes the foreground app name and idle time — never window titles, sites, or keystrokes. Nothing is uploaded."
+    ));
+    assert!(shown(&rig.rt, "button", "Enable tracking"));
+    assert!(
+        !says(&rig.rt, "0 min active"),
+        "tracking off must not lead with an empty accounting ledger"
+    );
+    assert!(!mentions(&rig.rt, "in the ledger"));
+    assert!(
+        !mentions(&rig.rt, "next minute"),
+        "tracking off must not promise minutes appearing next minute"
+    );
+    assert_eq!(
+        fresh(&rig).phase,
+        "idle",
+        "opening Activity never starts tracking"
+    );
+}
+
+#[test]
+fn activity_tracking_on_with_no_minutes_yet_explains_sampling_and_separate_focus() {
+    let mut rig = launch();
+    click(&mut rig, "radio", "Scene");
+    click(&mut rig, "button", "Start focus");
+    rig.advance(25 * MIN);
+    click(&mut rig, "radio", "Activity");
+    click(&mut rig, "button", "Enable tracking");
+    assert!(says(&rig.rt, "Tracking on"));
+    assert!(says(&rig.rt, "0 min active"));
+    assert!(says(&rig.rt, "25 min focus"));
+    assert!(says(&rig.rt, "1 Pomodoro"));
+    assert!(says(
+        &rig.rt,
+        "No app minutes yet. The first appears after the next minute ends."
+    ));
+    assert!(says(
+        &rig.rt,
+        "Once a minute, Work Time notes the foreground app and idle time. Only the app in front counts — apps open in the background add no minutes. Kept on this device; no titles, sites, or keystrokes are saved."
+    ));
+    assert!(says(
+        &rig.rt,
+        "Focus is separate from app time and never added to active time."
+    ));
+    assert!(mentions(&rig.rt, "Not tracked "));
+    assert!(says(
+        &rig.rt,
+        "Not tracked is time this week before tracking started or while Work Time wasn’t open."
+    ));
+    assert!(
+        !mentions(&rig.rt, "in the ledger"),
+        "the week equation is replaced by a plain breakdown"
+    );
+    assert!(
+        has_a11y_state(
+            &a11y_role(&rig.rt, "button", "By category").expect("By category control"),
+            "disabled"
+        ),
+        "nothing to break down while there are no app minutes"
+    );
+    assert!(has_a11y_state(
+        &a11y_role(&rig.rt, "button", "Next week").expect("Next week control"),
+        "disabled"
+    ));
+    assert!(!has_a11y_state(
+        &a11y_role(&rig.rt, "button", "Previous week").expect("Previous week control"),
+        "disabled"
+    ));
+}
+
+#[test]
+fn activity_pause_resume_and_turn_off_show_state_and_keep_records() {
+    let mut rig = launch();
+    click(&mut rig, "radio", "Activity");
+    click(&mut rig, "button", "Enable tracking");
+    rig.advance(2 * MIN);
+    assert!(says(&rig.rt, "Tracking on"));
+    assert!(says(&rig.rt, "2 min active"));
+    click(&mut rig, "button", "Pause tracking");
+    assert!(says(&rig.rt, "Tracking paused"));
+    assert!(says(
+        &rig.rt,
+        "Only the paused time is being saved. Resume to record the foreground app again; minutes already saved stay here."
+    ));
+    rig.advance(3 * MIN);
+    assert!(says(&rig.rt, "2 min active"));
+    click(&mut rig, "button", "Resume tracking");
+    assert!(says(&rig.rt, "Tracking on"));
+    rig.advance(MIN);
+    assert!(says(&rig.rt, "3 min active"));
+    click(&mut rig, "button", "Turn off");
+    assert!(says(&rig.rt, "Tracking is off"));
+    assert!(says(
+        &rig.rt,
+        "Past tracked minutes stay here. Turn tracking on to record new minutes on this device."
+    ));
+    assert!(says(&rig.rt, "3 min active"));
+    assert!(
+        says(&rig.rt, "Minecraft · 3 min"),
+        "time by app stays summed across separate stretches"
+    );
+    click(&mut rig, "button", "By category");
+    assert!(says(&rig.rt, "Games · 3 min"));
+    assert!(
+        rig.rt.elements().into_iter().any(|e| {
+            !e.exiting
+                && e.role == "button"
+                && e.accessible_name.as_deref() == Some("Edit Minecraft")
+        }),
+        "past records stay editable when tracking is off"
+    );
+    assert!(shown(&rig.rt, "button", "Enable tracking"));
+    assert!(!says(
+        &rig.rt,
+        "Turn it on to see which apps held your attention this week, and how much time you spent in each."
+    ));
+}
+
+fn key_rect(rt: &Runtime<AppState>, key: &str) -> [f32; 4] {
+    rt.elements()
+        .into_iter()
+        .find(|e| !e.exiting && e.key.as_deref() == Some(key))
+        .unwrap_or_else(|| panic!("nothing keyed {key:?} on screen"))
+        .rect
+}
+
+fn keyed(rt: &Runtime<AppState>, key: &str) -> rune::ElementInfo {
+    rt.elements()
+        .into_iter()
+        .find(|e| !e.exiting && e.key.as_deref() == Some(key))
+        .unwrap_or_else(|| panic!("nothing keyed {key:?} on screen"))
+}
+
+#[test]
+fn activity_long_timeline_scrolls_and_keeps_the_last_edit_reachable() {
+    let mut rig = launch();
+    click(&mut rig, "radio", "Activity");
+    click(&mut rig, "button", "Enable tracking");
+    for _ in 0..10 {
+        rig.advance(MIN);
+        click(&mut rig, "button", "Pause tracking");
+        rig.advance(MIN);
+        click(&mut rig, "button", "Resume tracking");
+    }
+    assert!(says(&rig.rt, "10 min active"));
+    let edits = |rt: &Runtime<AppState>| {
+        rt.elements()
+            .into_iter()
+            .filter(|e| {
+                !e.exiting
+                    && e.role == "button"
+                    && e.accessible_name.as_deref() == Some("Edit Minecraft")
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        edits(&rig.rt).len(),
+        10,
+        "ten separate foreground stretches"
+    );
+    let title_top = key_rect(&rig.rt, "activity/title")[1];
+    let thumb = keyed(&rig.rt, "activity/thumb");
+    let track = keyed(&rig.rt, "activity/track");
+    assert!(
+        thumb.rect[3] >= 28.0 && thumb.opacity > 0.0,
+        "the scrollbar thumb is drawn when the report overflows: {thumb:?}"
+    );
+    assert!(
+        track.rect[2] >= 4.0 && track.opacity > 0.0,
+        "the scrollbar track is visible at rest: {track:?}"
+    );
+    let thumb_top = thumb.rect[1];
+
+    press(&mut rig, Key::PageDown, Mods::NONE);
+    assert!(
+        key_rect(&rig.rt, "activity/title")[1] < title_top - 40.0,
+        "PageDown scrolls the report"
+    );
+    press(&mut rig, Key::End, Mods::NONE);
+    assert!(key_rect(&rig.rt, "activity/title")[1] < title_top - 100.0);
+    let rows = edits(&rig.rt);
+    let last = rows
+        .iter()
+        .max_by(|a, b| a.rect[1].total_cmp(&b.rect[1]))
+        .expect("rows");
+    assert!(
+        last.rect[1] >= 56.0 - 0.5 && last.rect[1] + last.rect[3] <= 720.0 + 0.5,
+        "End brings the last Edit into view: {:?}",
+        last.rect
+    );
+    assert!(
+        keyed(&rig.rt, "activity/thumb").rect[1] > thumb_top + 10.0,
+        "the thumb follows the scroll"
+    );
+    press(&mut rig, Key::Home, Mods::NONE);
+    assert!(
+        (key_rect(&rig.rt, "activity/title")[1] - title_top).abs() < 2.0,
+        "Home returns to the top"
+    );
+    rig.rt.focus_by_role("radio", "Activity");
+    rig.sync();
+    press(&mut rig, Key::End, Mods::NONE);
+    assert_eq!(rig.rt.state.surface, Surface::Activity);
+    assert!(
+        key_rect(&rig.rt, "activity/title")[1] < title_top - 100.0,
+        "End scrolls the report while focus is on the Activity tab"
+    );
+    press(&mut rig, Key::Home, Mods::NONE);
+    assert!(
+        (key_rect(&rig.rt, "activity/title")[1] - title_top).abs() < 2.0,
+        "Home scrolls back to the top from the tab"
+    );
+
+    let rail = keyed(&rig.rt, "activity/rail").rect;
+    let thumb = keyed(&rig.rt, "activity/thumb").rect;
+    let x = thumb[0] + thumb[2] * 0.5;
+    let from_y = thumb[1] + thumb[3] * 0.5;
+    let to_y = rail[1] + rail[3] - 40.0;
+    rig.rt.pointer_move(x, from_y);
+    rig.rt.pointer_down(x, from_y);
+    settle(&mut rig.rt);
+    rig.rt.pointer_move(x, to_y);
+    settle(&mut rig.rt);
+    rig.rt.pointer_up(x, to_y);
+    settle(&mut rig.rt);
+    assert!(
+        key_rect(&rig.rt, "activity/title")[1] < title_top - 100.0,
+        "dragging the scrollbar thumb scrolls the report"
+    );
+    press(&mut rig, Key::Home, Mods::NONE);
+
+    rig.rt.focus_by_role("button", "Pause tracking");
+    rig.sync();
+    let mut seen_edits = 0;
+    for _ in 0..80 {
+        press(&mut rig, Key::Tab, Mods::NONE);
+        if focused_control(&rig.rt)
+            .as_deref()
+            .is_some_and(|n| n.starts_with("Edit Minecraft"))
+        {
+            let rect = rig
+                .rt
+                .elements()
+                .into_iter()
+                .find(|e| !e.exiting && e.focused)
+                .map(|e| e.rect)
+                .expect("focused row");
+            assert!(
+                rect[1] >= 56.0 - 0.5 && rect[1] + rect[3] <= 720.0 + 0.5,
+                "keyboard focus scrolls its Edit into view: {rect:?}"
+            );
+            seen_edits += 1;
+            if seen_edits == 10 {
+                break;
+            }
+        }
+    }
+    assert_eq!(
+        seen_edits, 10,
+        "Tab reaches every Edit row through the bottom"
+    );
+    press(&mut rig, Key::Home, Mods::NONE);
+    assert!(
+        key_rect(&rig.rt, "activity/title")[1] < 200.0,
+        "Home scrolls back up from the last Edit"
+    );
+}
+
+#[test]
+fn activity_is_reachable_by_keyboard_and_selected_state_is_clear() {
+    let mut rig = launch();
+    rig.rt.focus_by_role("radio", "Today");
+    rig.sync();
+    press(&mut rig, Key::Right, Mods::NONE);
+    press(&mut rig, Key::Right, Mods::NONE);
+    assert_eq!(region(&rig.rt).as_deref(), Some("History"));
+    press(&mut rig, Key::Right, Mods::NONE);
+    assert_eq!(region(&rig.rt).as_deref(), Some("Activity"));
+    assert!(has_a11y_state(
+        &a11y_role(&rig.rt, "radio-button", "Activity").expect("Activity radio node"),
+        "checked"
+    ));
+    assert!(!has_a11y_state(
+        &a11y_role(&rig.rt, "radio-button", "History").expect("History radio node"),
+        "checked"
+    ));
+    press(&mut rig, Key::Escape, Mods::NONE);
+    assert_eq!(region(&rig.rt).as_deref(), Some("Today"));
 }
 
 fn region(rt: &Runtime<AppState>) -> Option<String> {
@@ -160,6 +521,7 @@ fn clicking_a_surface_in_the_switch_shows_its_screen() {
     let mut rig = launch();
     for surface in [
         Surface::History,
+        Surface::Activity,
         Surface::Water,
         Surface::Scene,
         Surface::Today,
@@ -174,7 +536,12 @@ fn clicking_a_surface_in_the_switch_shows_its_screen() {
 #[test]
 fn escape_returns_to_today_and_t_only_from_scene() {
     let mut rig = launch();
-    for surface in [Surface::Scene, Surface::History, Surface::Water] {
+    for surface in [
+        Surface::Scene,
+        Surface::History,
+        Surface::Activity,
+        Surface::Water,
+    ] {
         click(&mut rig, "radio", surface.label());
         press(&mut rig, Key::Escape, Mods::NONE);
         assert_eq!(rig.rt.state.surface, Surface::Today, "Esc from {surface:?}");
@@ -201,7 +568,21 @@ fn arrow_keys_move_between_surfaces_while_the_switch_has_focus() {
     rig.sync();
     press(&mut rig, Key::Right, Mods::NONE);
     assert_eq!(rig.rt.state.surface, Surface::Scene);
-    press(&mut rig, Key::Left, Mods::NONE);
+    press(&mut rig, Key::Right, Mods::NONE);
+    assert_eq!(rig.rt.state.surface, Surface::History);
+    press(&mut rig, Key::Right, Mods::NONE);
+    assert_eq!(rig.rt.state.surface, Surface::Activity);
+    press(&mut rig, Key::Right, Mods::NONE);
+    assert_eq!(rig.rt.state.surface, Surface::Water);
+    for expected in [
+        Surface::Activity,
+        Surface::History,
+        Surface::Scene,
+        Surface::Today,
+    ] {
+        press(&mut rig, Key::Left, Mods::NONE);
+        assert_eq!(rig.rt.state.surface, expected);
+    }
     press(&mut rig, Key::Left, Mods::NONE);
     assert_eq!(rig.rt.state.surface, Surface::Water, "Left wraps to Water");
 }
@@ -1278,7 +1659,12 @@ fn compact_bar_keeps_the_running_clock_visible_on_every_tab() {
         click(&mut rig, "button", "Start focus on Plan launch checklist");
         rig.advance(2 * MIN);
         let session = fresh(&rig).session_id.unwrap();
-        for (tab, exact) in [("History", true), ("Water", true), ("Scene", false)] {
+        for (tab, exact) in [
+            ("History", true),
+            ("Activity", true),
+            ("Water", true),
+            ("Scene", false),
+        ] {
             click(&mut rig, "radio", tab);
             assert!(
                 bar_clock_visible(&rig, "23:00"),

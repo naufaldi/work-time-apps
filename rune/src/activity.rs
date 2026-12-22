@@ -8,7 +8,6 @@ use std::ops::Range;
 use work_time_core::activity::{Action, CATEGORIES, MINUTE, Review, Row, Status};
 use wt_ui::{Button, Ui, tokens::shadow, typography as ty};
 
-#[derive(Default)]
 pub(crate) struct Pane {
     weeks: u32,
     pending: Option<uuid::Uuid>,
@@ -17,7 +16,43 @@ pub(crate) struct Pane {
     error: bool,
     edit: Option<Edit>,
     limit: usize,
-    by_app: bool,
+    by_category: bool,
+    scroll: ScrollChrome,
+}
+
+impl Default for Pane {
+    fn default() -> Self {
+        Pane {
+            weeks: 0,
+            pending: None,
+            report: None,
+            minute: 0,
+            error: false,
+            edit: None,
+            limit: 20,
+            by_category: false,
+            scroll: ScrollChrome::default(),
+        }
+    }
+}
+
+/// Live geometry for the Activity scroll rail, updated on every scroll frame so the thumb
+/// follows without re-running the view.
+#[derive(Clone)]
+struct ScrollChrome {
+    thumb: rune::Live<[f32; 4]>,
+    visible: rune::Live<f32>,
+    metrics: rune::Live<[f32; 4]>,
+}
+
+impl Default for ScrollChrome {
+    fn default() -> Self {
+        Self {
+            thumb: rune::Live::new([5.0, 12.0, 8.0, 0.0]),
+            visible: rune::Live::new(0.0),
+            metrics: rune::Live::new([0.0; 4]),
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -40,10 +75,7 @@ enum Confirm {
 }
 
 pub fn open(s: &mut AppState) {
-    s.activity = Some(Pane {
-        limit: 20,
-        ..Default::default()
-    });
+    s.activity = Some(Pane::default());
     request(s, Action::Review);
 }
 
@@ -114,6 +146,10 @@ fn note(ui: &Ui, words: impl Into<String>) -> El {
     text(words.into()).font(ty::BODY).color(ui.c.soft).wrap()
 }
 
+fn lede(ui: &Ui, words: impl Into<String>) -> El {
+    text(words.into()).font(ty::BODY).color(ui.c.ink).wrap()
+}
+
 fn heading(ui: &Ui, words: impl Into<String>) -> El {
     text(words.into())
         .font(ty::PILL)
@@ -145,80 +181,235 @@ fn button(label: &str, f: impl Fn(&mut AppState) + 'static) -> Button {
         .on_press(f)
 }
 
-pub fn view(p: &Pane, ui: &Ui) -> El {
-    let mut page = col()
+fn page(ui: &Ui) -> El {
+    col()
         .w_full()
         .max_w(980.0)
         .px(if ui.width < 840.0 { 20.0 } else { 40.0 })
         .py(30.0)
         .gap(16.0)
         .child(
-            line()
-                .child(
-                    text("Weekly activity")
-                        .font(ty::CLOCK_ROW)
-                        .color(ui.c.ink)
-                        .role("heading"),
-                )
-                .child(el().grow(1.0))
-                .child(button("Back to history", |s| s.activity = None).build(ui)),
-        );
-    if p.error {
-        page = page
-            .child(note(
-                ui,
-                "Couldn’t update local activity. Turn tracking off or try again.",
-            ))
-            .child(
-                line()
-                    .child(button("Turn off", |s| request(s, Action::Off)).build(ui))
-                    .child(button("Retry", |s| request(s, Action::Review)).build(ui)),
-            );
-    } else if let Some(r) = &p.report {
-        if let Some(edit) = &p.edit {
-            page = page.child(editor(ui, edit));
-        } else {
-            page = page
-                .child(controls(ui, r.status))
-                .child(
-                    line()
-                        .child(heading(ui, history::week_range(&r.monday)))
-                        .child(el().grow(1.0))
-                        .child(button("Previous week", |s| shift(s, 1)).build(ui))
-                        .child(
-                            button("Next week", |s| shift(s, -1))
-                                .disabled(p.weeks == 0)
-                                .build(ui),
-                        ),
-                )
-                .child(summary(ui, r, p.by_app))
-                .child(timeline(ui, p, r));
-        }
-    } else {
-        page = page.child(note(ui, "Reading this week…"))
-    }
+            text("Activity")
+                .key("activity/title")
+                .font(ty::CLOCK_ROW)
+                .color(ui.c.ink)
+                .role("heading"),
+        )
+}
+
+fn scroll_rail(ui: &Ui, p: &ScrollChrome, scroll_key: &str) -> El {
+    let thumb = el()
+        .key("activity/thumb")
+        .absolute(0.0, 0.0)
+        .w(8.0)
+        .h(24.0)
+        .radius(4.0)
+        .fill(ui.c.ink.alpha(0.28))
+        .live_rect(&p.thumb)
+        .live_opacity(&p.visible)
+        .a11y_hidden();
+    let key = scroll_key.to_owned();
+    let metrics = p.metrics.clone();
+    col()
+        .key("activity/rail")
+        .w(18.0)
+        .h_full()
+        .py(12.0)
+        .items_center()
+        .wheel_scrolls(scroll_key)
+        .on_drag_any(move |drag: &mut rune::Drag, tx: &mut rune::Tx| {
+            if !matches!(drag.phase, rune::Phase::Down | rune::Phase::Move) {
+                return;
+            }
+            let [offset, max, viewport, _] = metrics.get();
+            if max <= 0.5 || viewport <= 0.0 || drag.h <= 24.0 {
+                return;
+            }
+            let track = drag.h - 24.0;
+            let thumb_h = (track * viewport / (viewport + max)).clamp(28.0, track);
+            let travel = (track - thumb_h).max(0.0);
+            if travel <= 0.0 {
+                return;
+            }
+            let current_top = 12.0 + (offset / max).clamp(0.0, 1.0) * travel;
+            if drag.phase == rune::Phase::Down {
+                drag.data = if drag.y >= current_top && drag.y <= current_top + thumb_h {
+                    drag.y - current_top
+                } else {
+                    thumb_h * 0.5
+                };
+            }
+            let top = (drag.y - drag.data - 12.0).clamp(0.0, travel);
+            let target = f64::from(top / travel * max);
+            tx.scroll_to_instant_f64(key.clone(), 0.0, target);
+        })
+        .child(
+            el().key("activity/track")
+                .w(6.0)
+                .grow(1.0)
+                .min_h(0.0)
+                .radius(3.0)
+                .fill(ui.c.quiet)
+                .live_opacity(&p.visible)
+                .a11y_hidden(),
+        )
+        .child(thumb)
+}
+
+fn shell(ui: &Ui, scroll_key: &str, page: El, chrome: &ScrollChrome) -> El {
+    let view = chrome.clone();
     col()
         .key("activity")
         .role("region")
-        .label("Weekly activity")
+        .label("Activity")
         .w_full()
         .h_full()
         .fill(ui.c.paper)
         .child(wt_ui::display::ruled_paper(ui, ui.height).absolute(0.0, 0.0))
         .child(
-            col()
-                .key(if p.edit.is_some() {
-                    "activity/editor"
-                } else {
-                    "activity/scroll"
-                })
+            row()
                 .w_full()
                 .grow(1.0)
                 .min_h(0.0)
-                .scroll(ScrollSpec {
-                    stick_bottom: false,
-                })
-                .child(row().w_full().justify_center().child(page)),
+                .child(
+                    col()
+                        .key(scroll_key)
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .h_full()
+                        .scroll(ScrollSpec {
+                            stick_bottom: false,
+                        })
+                        .on_scroll_offset(move |pos: rune::ScrollPos| {
+                            let viewport = pos.viewport[1].max(0.0);
+                            let max = pos.max[1].max(0.0);
+                            let overflow = max > 0.5 && viewport > 0.0;
+                            view.visible.set(if overflow { 1.0 } else { 0.0 });
+                            view.metrics
+                                .set([pos.offset[1].max(0.0), max, viewport, 0.0]);
+                            if !overflow {
+                                view.thumb.set([5.0, 12.0, 8.0, 0.0]);
+                                return;
+                            }
+                            let track = (viewport - 24.0).max(0.0);
+                            let content = viewport + max;
+                            let height = (track * viewport / content).clamp(28.0, track);
+                            let travel = (track - height).max(0.0);
+                            let frac = (pos.offset[1] / max).clamp(0.0, 1.0);
+                            let y = 12.0 + frac * travel;
+                            view.thumb.set([5.0, y, 8.0, height]);
+                        })
+                        .child(row().w_full().justify_center().child(page)),
+                )
+                .child(scroll_rail(ui, chrome, scroll_key)),
+        )
+}
+
+/// The Activity region before its first review arrives.
+pub fn scroll_key(p: &Pane) -> &'static str {
+    if p.edit.is_some() {
+        "activity/editor"
+    } else {
+        "activity/scroll"
+    }
+}
+
+pub fn loading(ui: &Ui) -> El {
+    let mut page = page(ui);
+    page = page.child(note(ui, "Reading this week…").key("activity/loading"));
+    shell(ui, "activity/scroll", page, &ScrollChrome::default())
+}
+
+fn has_records(r: &Review) -> bool {
+    !r.rows.is_empty()
+        || !r.excluded.is_empty()
+        || r.active > 0
+        || r.away > 0
+        || r.ignored > 0
+        || r.paused > 0
+        || r.asleep > 0
+        || r.deleted > 0
+}
+
+pub fn view(p: &Pane, ui: &Ui) -> El {
+    let mut page = page(ui);
+    let pending = p.pending.is_some();
+    if p.error {
+        page = page.child(
+            card(ui)
+                .key("activity/error")
+                .child(heading(ui, "Couldn’t update local activity"))
+                .child(note(
+                    ui,
+                    "Turn tracking off or try again. Your timer still works.",
+                ))
+                .child(
+                    line()
+                        .child(
+                            button("Turn off", |s| request(s, Action::Off))
+                                .disabled(pending)
+                                .build(ui),
+                        )
+                        .child(
+                            button("Retry", |s| request(s, Action::Review))
+                                .disabled(pending)
+                                .build(ui),
+                        ),
+                ),
+        );
+    } else if let Some(r) = &p.report {
+        if let Some(edit) = &p.edit {
+            page = page.child(editor(ui, edit).key("activity/editor-card"));
+        } else if r.status == Status::Off && !has_records(r) {
+            page = page.child(off_empty(ui, pending).key("activity/off-empty"));
+        } else {
+            page = page
+                .child(controls(ui, r, pending).key("activity/controls"))
+                .child(
+                    line()
+                        .key("activity/week")
+                        .child(heading(ui, history::week_range(&r.monday)))
+                        .child(el().grow(1.0))
+                        .child(
+                            button("Previous week", |s| shift(s, 1))
+                                .disabled(pending)
+                                .build(ui),
+                        )
+                        .child(
+                            button("Next week", |s| shift(s, -1))
+                                .disabled(p.weeks == 0 || pending)
+                                .build(ui),
+                        ),
+                )
+                .child(summary(ui, r, p.by_category).key("activity/summary"));
+            if let Some(list) = timeline(ui, p, r) {
+                page = page.child(list.key("activity/timeline"));
+            }
+        }
+    } else {
+        page = page.child(note(ui, "Reading this week…").key("activity/loading"));
+    }
+    shell(ui, scroll_key(p), page, &p.scroll)
+}
+
+fn off_empty(ui: &Ui, pending: bool) -> El {
+    card(ui)
+        .py(20.0)
+        .gap(12.0)
+        .child(heading(ui, "Tracking is off"))
+        .child(lede(
+            ui,
+            "Turn it on to see which apps held your attention this week, and how much time you spent in each.",
+        ))
+        .child(note(
+            ui,
+            "Kept on this device only: once a minute, Work Time notes the foreground app name and idle time — never window titles, sites, or keystrokes. Nothing is uploaded.",
+        ))
+        .child(
+            Button::new("activity/enable", "Enable tracking")
+                .on_press(enable)
+                .disabled(pending)
+                .build(ui),
         )
 }
 
@@ -231,46 +422,61 @@ fn shift(s: &mut AppState, delta: i32) {
     }
 }
 
-fn controls(ui: &Ui, status: Status) -> El {
-    let (title, detail) = match status {
+fn controls(ui: &Ui, r: &Review, pending: bool) -> El {
+    let (title, detail, action) = match r.status {
         Status::Off => (
-            "Tracking off",
-            "Once a minute, save the foreground app and idle time on this device until you quit or switch profiles. No titles, sites or keystrokes. No extra permissions or uploads.",
+            "Tracking is off",
+            "Past tracked minutes stay here. Turn tracking on to record new minutes on this device.",
+            Button::new("activity/enable", "Enable tracking")
+                .compact()
+                .on_press(enable)
+                .disabled(pending)
+                .build(ui),
         ),
         Status::Unavailable => (
-            "Tracking off",
-            "Foreground access is unavailable. Your timer still works. Retry to track app names and idle time locally until you quit or switch profiles.",
+            "Tracking unavailable",
+            "Foreground access isn’t available, so no app minutes are being saved. Your timer still works. Try again to track foreground apps on this device.",
+            Button::new("activity/enable", "Try again")
+                .compact()
+                .on_press(enable)
+                .disabled(pending)
+                .build(ui),
         ),
         Status::On => (
             "Tracking on",
-            "Local only, including while hidden. Five idle minutes count as Away. Browser sites stay unknown.",
+            "Once a minute, Work Time notes the foreground app and idle time. Only the app in front counts — apps open in the background add no minutes. Kept on this device; no titles, sites, or keystrokes are saved.",
+            Button::new("activity/pause-tracking", "Pause tracking")
+                .compact()
+                .on_press(|s| request(s, Action::Pause))
+                .disabled(pending)
+                .build(ui),
         ),
         Status::Paused => (
             "Tracking paused",
-            "Only the paused duration is saved. Resume to track app names and idle time on this device.",
+            "Only the paused time is being saved. Resume to record the foreground app again; minutes already saved stay here.",
+            Button::new("activity/resume-tracking", "Resume tracking")
+                .compact()
+                .on_press(enable)
+                .disabled(pending)
+                .build(ui),
         ),
     };
     let mut actions = line().child(heading(ui, title)).child(el().grow(1.0));
-    if matches!(status, Status::On | Status::Paused) {
+    if matches!(r.status, Status::On | Status::Paused) {
         actions = actions.child(
             button("Turn off", |s| request(s, Action::Off))
                 .ghost()
+                .disabled(pending)
                 .build(ui),
         );
     }
-    actions = actions.child(match status {
-        Status::On => button("Pause tracking", |s| request(s, Action::Pause)).build(ui),
-        Status::Paused => button("Resume tracking", enable).build(ui),
-        _ => Button::new("activity/enable", "Enable tracking")
-            .compact()
-            .on_press(enable)
-            .build(ui),
-    });
-    card(ui).child(actions).child(note(ui, detail))
+    card(ui)
+        .child(actions.child(action))
+        .child(note(ui, detail))
 }
 
-fn summary(ui: &Ui, r: &Review, by_app: bool) -> El {
-    let mut totals = line()
+fn summary(ui: &Ui, r: &Review, by_category: bool) -> El {
+    let totals = line()
         .child(
             heading(ui, format!("{} active", duration(r.active)))
                 .px(10.0)
@@ -279,9 +485,9 @@ fn summary(ui: &Ui, r: &Review, by_app: bool) -> El {
                 .radius(9.0),
         )
         .child(
-            button(if by_app { "By category" } else { "By app" }, |s| {
+            button(if by_category { "By app" } else { "By category" }, |s| {
                 if let Some(p) = s.activity.as_mut() {
-                    p.by_app = !p.by_app
+                    p.by_category = !p.by_category
                 }
             })
             .ghost()
@@ -298,16 +504,25 @@ fn summary(ui: &Ui, r: &Review, by_app: bool) -> El {
                 if r.pomodoros == 1 { "" } else { "s" }
             ),
         ));
-    if r.deleted > 0 {
-        totals = col().w_full().gap(4.0).child(totals).child(
-            row()
-                .w_full()
-                .justify_end()
-                .child(note(ui, format!("{} covered", duration(r.covered)))),
-        );
+    let mut body = card(ui).child(totals).child(note(
+        ui,
+        "Focus is separate from app time and never added to active time.",
+    ));
+    if r.active == 0 {
+        let copy = if r.rows.is_empty() {
+            match r.status {
+                Status::On => "No app minutes yet. The first appears after the next minute ends.",
+                Status::Paused => {
+                    "No app minutes yet. Resume tracking; the first appears after the next minute ends."
+                }
+                _ => "No foreground app minutes this week.",
+            }
+        } else {
+            "No foreground app minutes this week."
+        };
+        body = body.child(note(ui, copy));
     }
-    let mut body = card(ui).child(totals);
-    let mut groups: Vec<_> = if by_app { &r.apps } else { &r.categories }
+    let mut groups: Vec<_> = if by_category { &r.categories } else { &r.apps }
         .iter()
         .collect();
     groups.sort_by_key(|(_, m)| std::cmp::Reverse(**m));
@@ -332,21 +547,35 @@ fn summary(ui: &Ui, r: &Review, by_app: bool) -> El {
                 ),
         );
     }
-    let states = format!(
-        "Away {}   ·   Ignored {}   ·   Paused {}   ·   Asleep / locked {}   ·   Not tracked {}",
-        duration(r.away),
-        duration(r.ignored),
-        duration(r.paused),
-        duration(r.asleep),
-        duration(r.untracked)
-    );
-    let total = format!(
-        "{} elapsed − {} deleted = {} in the ledger. Focus is separate.",
-        duration(r.wall),
-        duration(r.deleted),
-        duration(r.wall - r.deleted)
-    );
-    body.child(note(ui, states)).child(note(ui, total))
+    let mut parts = Vec::new();
+    for (label, value) in [
+        ("Away", r.away),
+        ("Ignored", r.ignored),
+        ("Paused", r.paused),
+        ("Asleep / locked", r.asleep),
+        ("Removed", r.deleted),
+        ("Not tracked", r.untracked),
+    ] {
+        if value > 0 {
+            parts.push(format!("{label} {}", duration(value)));
+        }
+    }
+    if !parts.is_empty() {
+        body = body.child(note(ui, parts.join("  ·  ")));
+    }
+    if r.untracked > 0 {
+        body = body.child(note(
+            ui,
+            "Not tracked is time this week before tracking started or while Work Time wasn’t open.",
+        ));
+    }
+    if r.deleted > 0 {
+        body = body.child(note(
+            ui,
+            format!("{} of focus covered", duration(r.covered)),
+        ));
+    }
+    body
 }
 
 fn span(range: &Range<i64>) -> String {
@@ -360,17 +589,23 @@ fn span(range: &Range<i64>) -> String {
     )
 }
 
-fn timeline(ui: &Ui, p: &Pane, r: &Review) -> El {
-    let mut list = col()
-        .w_full()
-        .gap(10.0)
-        .child(text("APPS & AWAY TIME").font(ty::SECTION).color(ui.c.soft));
-    if r.rows.is_empty() {
-        list = list.child(note(
-            ui,
-            "No activity this week. Tracked minutes appear here after the next minute ends.",
-        ))
+fn timeline(ui: &Ui, p: &Pane, r: &Review) -> Option<El> {
+    if r.rows.is_empty() && r.excluded.is_empty() {
+        return None;
     }
+    let mut list = col().w_full().gap(10.0).child(
+        row()
+            .w_full()
+            .center_y()
+            .gap(8.0)
+            .child(text("APPS & AWAY TIME").font(ty::SECTION).color(ui.c.soft))
+            .child(el().grow(1.0))
+            .child(
+                text("Newest first · one row per foreground stretch")
+                    .font(ty::SMALL)
+                    .color(ui.c.soft),
+            ),
+    );
     for item in r.rows.iter().take(p.limit) {
         let row = item.clone();
         let label = row.label();
@@ -437,7 +672,7 @@ fn timeline(ui: &Ui, p: &Pane, r: &Review) -> El {
                 ),
         );
     }
-    list
+    Some(list)
 }
 
 fn change(s: &mut AppState, f: impl FnOnce(&mut Edit)) {
@@ -446,10 +681,28 @@ fn change(s: &mut AppState, f: impl FnOnce(&mut Edit)) {
     }
 }
 
+fn scope_button(ui: &Ui, label: &str, selected: bool, f: impl Fn(&mut AppState) + 'static) -> El {
+    let mut b = Button::new(format!("activity/scope/{label}"), label).compact();
+    if !selected {
+        b = b.quiet();
+    }
+    b.on_press(f).build(ui)
+}
+
 fn editor(ui: &Ui, e: &Edit) -> El {
+    let current = if e.row.category.is_empty() {
+        if e.row.app.is_empty() {
+            "Away"
+        } else {
+            "Other"
+        }
+    } else {
+        e.row.category.as_str()
+    };
     let mut panel = card(ui)
-        .child(heading(ui, e.row.label()))
-        .child(note(ui, span(&e.range)));
+        .gap(12.0)
+        .child(heading(ui, e.row.label()).key("activity/editor/title"))
+        .child(note(ui, span(&e.range)).key("activity/editor/span"));
     if let Some(confirm) = e.confirm {
         let (label, explain) = match confirm {
             Confirm::Delete => (
@@ -480,19 +733,38 @@ fn editor(ui: &Ui, e: &Edit) -> El {
         );
     }
     if !e.row.app.is_empty() {
-        panel = panel.child(
-            line()
-                .child(
-                    button("This range", |s| change(s, |e| e.all = false))
-                        .disabled(!e.all)
-                        .build(ui),
+        panel = panel
+            .child(
+                text("APPLY TO")
+                    .font(ty::SECTION)
+                    .color(ui.c.soft)
+                    .key("activity/editor/scope-label"),
+            )
+            .child(
+                line()
+                    .key("activity/editor/scope")
+                    .child(scope_button(ui, "This range", !e.all, |s| {
+                        change(s, |e| e.all = false)
+                    }))
+                    .child(scope_button(ui, "All weeks for this app", e.all, |s| {
+                        change(s, |e| e.all = true)
+                    })),
+            )
+            .child(
+                note(
+                    ui,
+                    if e.all {
+                        format!(
+                            "Changes every recorded week for {}. One-off range edits still win.",
+                            e.row.label()
+                        )
+                    } else {
+                        "Changes only this time range. Choose All weeks for this app to set a default."
+                            .into()
+                    },
                 )
-                .child(
-                    button("All weeks for this app", |s| change(s, |e| e.all = true))
-                        .disabled(e.all)
-                        .build(ui),
-                ),
-        );
+                .key("activity/editor/scope-note"),
+            );
     }
     if !e.all && e.row.range.end - e.row.range.start > MINUTE {
         let mut adjust = line();
@@ -517,23 +789,34 @@ fn editor(ui: &Ui, e: &Edit) -> El {
                     .build(ui),
             );
         }
-        panel = panel.child(adjust);
+        panel = panel.child(adjust.key("activity/editor/adjust"));
     }
-    panel = panel.child(note(
-        ui,
-        if e.row.app.is_empty() {
-            "Tag this time. It will still count as Away."
-        } else if e.all {
-            "Choose a default for this app, including past weeks. Range edits take priority."
-        } else {
-            "Choose a category for this time only."
-        },
-    ));
+    panel = panel.child(
+        row()
+            .key("activity/editor/category")
+            .w_full()
+            .center_y()
+            .gap(8.0)
+            .child(text("CATEGORY").font(ty::SECTION).color(ui.c.soft))
+            .child(el().grow(1.0))
+            .child(note(ui, format!("Current: {current}"))),
+    );
+    if e.row.app.is_empty() {
+        panel = panel.child(
+            note(
+                ui,
+                "Tagging this time does not change that it counts as Away.",
+            )
+            .key("activity/editor/away-note"),
+        );
+    }
     for group in CATEGORIES.chunks(3) {
         let mut choices = line();
         for &name in group {
-            choices = choices.child(
-                button(name, move |s| {
+            let selected = e.row.category == name;
+            let mut b = Button::new(format!("activity/category/{name}"), name).compact();
+            if !selected {
+                b = b.quiet().on_press(move |s: &mut AppState| {
                     if let Some(e) = s.activity.as_ref().and_then(|p| p.edit.as_ref()) {
                         let action = if e.all {
                             Action::Rule(e.row.app.clone(), name)
@@ -542,13 +825,14 @@ fn editor(ui: &Ui, e: &Edit) -> El {
                         };
                         request(s, action)
                     }
-                })
-                .build(ui),
-            );
+                });
+            }
+            choices = choices.child(b.build(ui));
         }
-        panel = panel.child(choices);
+        panel = panel.child(choices.key(format!("activity/editor/categories/{}", group[0])));
     }
     let mut actions = line()
+        .key("activity/editor/actions")
         .child(
             button("Cancel", |s| {
                 if let Some(p) = &mut s.activity {

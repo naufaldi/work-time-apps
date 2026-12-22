@@ -25,21 +25,23 @@ use crate::scene::{self, Scene};
 use crate::today::{self, TodayCommand, TodayState};
 use crate::water::{self, WaterRequest, WaterState};
 
-/// The four main surfaces of the Work Time window, in switch order.
+/// The five main surfaces of the Work Time window, in switch order.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Surface {
     #[default]
     Today,
     Scene,
     History,
+    Activity,
     Water,
 }
 
 impl Surface {
-    pub const ALL: [Surface; 4] = [
+    pub const ALL: [Surface; 5] = [
         Surface::Today,
         Surface::Scene,
         Surface::History,
+        Surface::Activity,
         Surface::Water,
     ];
 
@@ -48,6 +50,7 @@ impl Surface {
             Surface::Today => "Today",
             Surface::Scene => "Scene",
             Surface::History => "History",
+            Surface::Activity => "Activity",
             Surface::Water => "Water",
         }
     }
@@ -58,6 +61,7 @@ impl Surface {
             Surface::Today => "nav/today",
             Surface::Scene => "nav/scene",
             Surface::History => "nav/history",
+            Surface::Activity => "nav/activity",
             Surface::Water => "nav/water",
         }
     }
@@ -279,10 +283,8 @@ impl AppState {
     fn leave(&mut self, from: Surface) {
         match from {
             Surface::Scene => self.scene.leave(),
-            Surface::History => {
-                self.activity = None;
-                history::hide(&mut self.history)
-            }
+            Surface::History => history::hide(&mut self.history),
+            Surface::Activity => self.activity = None,
             _ => {}
         }
     }
@@ -382,9 +384,6 @@ impl scene::Host for AppState {
 }
 
 impl history::Host for AppState {
-    fn open_activity(&mut self) {
-        crate::activity::open(self);
-    }
     fn snapshot(&self) -> &Snapshot {
         self.shell
             .snapshot
@@ -559,6 +558,9 @@ pub fn dispatch(state: &mut AppState, event: Event) -> bool {
     }
     let from = std::mem::replace(&mut state.surface, next);
     state.leave(from);
+    if next == Surface::Activity && state.snapshot().is_some() {
+        crate::activity::open(state);
+    }
     true
 }
 
@@ -591,11 +593,14 @@ pub fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
         changed |= water::poll(state, tx);
     }
     if state.surface == Surface::History && state.snapshot().is_some() {
-        if state.activity.is_some() {
-            crate::activity::poll(state)
-        } else {
-            changed |= history::poll(state, tx);
+        changed |= history::poll(state, tx);
+    }
+    if state.surface == Surface::Activity && state.snapshot().is_some() {
+        if state.activity.is_none() {
+            crate::activity::open(state);
+            changed = true;
         }
+        crate::activity::poll(state);
     }
     changed |= calendar::sync(&mut state.calendar);
     changed |= notifications::sync(&mut state.notifications);
