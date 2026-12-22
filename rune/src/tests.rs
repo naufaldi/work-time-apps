@@ -200,6 +200,42 @@ fn today_opens_activity_in_one_action_without_enabling_tracking() {
         "idle",
         "opening Activity never starts tracking"
     );
+    assert!(has_a11y_state(
+        &a11y_role(&rig.rt, "button", "Next week").expect("Next week control"),
+        "disabled"
+    ));
+    click(&mut rig, "button", "Previous week");
+    assert_eq!(region(&rig.rt).as_deref(), Some("Activity"));
+    assert!(says(&rig.rt, "Tracking is off"));
+    assert!(
+        !has_a11y_state(
+            &a11y_role(&rig.rt, "button", "Next week").expect("Next week control"),
+            "disabled"
+        ),
+        "an empty off week keeps the way back to saved weeks"
+    );
+    click(&mut rig, "button", "Next week");
+    assert_eq!(region(&rig.rt).as_deref(), Some("Activity"));
+    assert!(shown(&rig.rt, "button", "Enable tracking"));
+}
+
+#[test]
+fn activity_past_week_does_not_promise_new_minutes() {
+    let mut rig = launch();
+    click(&mut rig, "radio", "Activity");
+    click(&mut rig, "button", "Enable tracking");
+    rig.advance(MIN);
+    assert!(says(&rig.rt, "1 min active"));
+    click(&mut rig, "button", "Previous week");
+    assert!(says(&rig.rt, "0 min active"));
+    assert!(says(&rig.rt, "No app minutes were recorded for this week."));
+    assert!(!mentions(&rig.rt, "next minute"));
+    assert!(says(
+        &rig.rt,
+        "Not tracked is time that week before tracking started or while Work Time wasn’t open."
+    ));
+    click(&mut rig, "button", "Next week");
+    assert!(says(&rig.rt, "1 min active"));
 }
 
 #[test]
@@ -298,6 +334,61 @@ fn activity_pause_resume_and_turn_off_show_state_and_keep_records() {
         &rig.rt,
         "Turn it on to see which apps held your attention this week, and how much time you spent in each."
     ));
+}
+
+fn click_first_edit(rig: &mut Rig) {
+    let rect = rig
+        .rt
+        .elements()
+        .into_iter()
+        .filter(|e| {
+            !e.exiting
+                && e.role == "button"
+                && e.accessible_name.as_deref() == Some("Edit Minecraft")
+        })
+        .min_by(|a, b| a.rect[1].total_cmp(&b.rect[1]))
+        .expect("an Edit row")
+        .rect;
+    let (x, y) = (rect[0] + rect[2] * 0.5, rect[1] + rect[3] * 0.5);
+    rig.rt.pointer_move(x, y);
+    rig.rt.pointer_down(x, y);
+    rig.rt.pointer_up(x, y);
+    rig.sync();
+}
+
+#[test]
+fn activity_edit_can_promote_current_category_to_an_app_default() {
+    let mut rig = launch();
+    click(&mut rig, "radio", "Activity");
+    click(&mut rig, "button", "Enable tracking");
+    rig.advance(MIN);
+    click(&mut rig, "button", "Pause tracking");
+    rig.advance(MIN);
+    click(&mut rig, "button", "Resume tracking");
+    rig.advance(MIN);
+    assert!(says(&rig.rt, "2 min active"));
+    click_first_edit(&mut rig);
+    assert!(says(&rig.rt, "Current: Games"));
+    click(&mut rig, "button", "Learning");
+    assert!(says(&rig.rt, "Minecraft · 2 min"));
+    click(&mut rig, "button", "By category");
+    assert!(says(&rig.rt, "Learning · 1 min"));
+    assert!(says(&rig.rt, "Games · 1 min"));
+    click_first_edit(&mut rig);
+    assert!(says(&rig.rt, "Current: Learning"));
+    click(&mut rig, "button", "All weeks for this app");
+    click(&mut rig, "button", "Learning");
+    assert!(
+        !says(&rig.rt, "APPLY TO"),
+        "promoting a default closes the editor"
+    );
+    assert!(says(&rig.rt, "Learning · 2 min"));
+    assert!(!says(&rig.rt, "Games · 1 min"));
+    click_first_edit(&mut rig);
+    assert!(
+        says(&rig.rt, "Current: Learning"),
+        "the untagged stretch acquires the app default"
+    );
 }
 
 fn key_rect(rt: &Runtime<AppState>, key: &str) -> [f32; 4] {

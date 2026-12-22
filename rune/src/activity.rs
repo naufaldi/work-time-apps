@@ -361,27 +361,14 @@ pub fn view(p: &Pane, ui: &Ui) -> El {
         if let Some(edit) = &p.edit {
             page = page.child(editor(ui, edit).key("activity/editor-card"));
         } else if r.status == Status::Off && !has_records(r) {
-            page = page.child(off_empty(ui, pending).key("activity/off-empty"));
+            page = page
+                .child(off_empty(ui, pending).key("activity/off-empty"))
+                .child(week_nav(ui, r, p.weeks == 0, pending));
         } else {
             page = page
                 .child(controls(ui, r, pending).key("activity/controls"))
-                .child(
-                    line()
-                        .key("activity/week")
-                        .child(heading(ui, history::week_range(&r.monday)))
-                        .child(el().grow(1.0))
-                        .child(
-                            button("Previous week", |s| shift(s, 1))
-                                .disabled(pending)
-                                .build(ui),
-                        )
-                        .child(
-                            button("Next week", |s| shift(s, -1))
-                                .disabled(p.weeks == 0 || pending)
-                                .build(ui),
-                        ),
-                )
-                .child(summary(ui, r, p.by_category).key("activity/summary"));
+                .child(week_nav(ui, r, p.weeks == 0, pending))
+                .child(summary(ui, r, p.by_category, p.weeks == 0).key("activity/summary"));
             if let Some(list) = timeline(ui, p, r) {
                 page = page.child(list.key("activity/timeline"));
             }
@@ -390,6 +377,23 @@ pub fn view(p: &Pane, ui: &Ui) -> El {
         page = page.child(note(ui, "Reading this week…").key("activity/loading"));
     }
     shell(ui, scroll_key(p), page, &p.scroll)
+}
+
+fn week_nav(ui: &Ui, r: &Review, current_week: bool, pending: bool) -> El {
+    line()
+        .key("activity/week")
+        .child(heading(ui, history::week_range(&r.monday)))
+        .child(el().grow(1.0))
+        .child(
+            button("Previous week", |s| shift(s, 1))
+                .disabled(pending)
+                .build(ui),
+        )
+        .child(
+            button("Next week", |s| shift(s, -1))
+                .disabled(current_week || pending)
+                .build(ui),
+        )
 }
 
 fn off_empty(ui: &Ui, pending: bool) -> El {
@@ -475,7 +479,7 @@ fn controls(ui: &Ui, r: &Review, pending: bool) -> El {
         .child(note(ui, detail))
 }
 
-fn summary(ui: &Ui, r: &Review, by_category: bool) -> El {
+fn summary(ui: &Ui, r: &Review, by_category: bool, current_week: bool) -> El {
     let totals = line()
         .child(
             heading(ui, format!("{} active", duration(r.active)))
@@ -511,14 +515,19 @@ fn summary(ui: &Ui, r: &Review, by_category: bool) -> El {
     if r.active == 0 {
         let copy = if r.rows.is_empty() {
             match r.status {
-                Status::On => "No app minutes yet. The first appears after the next minute ends.",
-                Status::Paused => {
+                Status::On if current_week => {
+                    "No app minutes yet. The first appears after the next minute ends."
+                }
+                Status::Paused if current_week => {
                     "No app minutes yet. Resume tracking; the first appears after the next minute ends."
                 }
-                _ => "No foreground app minutes this week.",
+                _ if current_week => "No foreground app minutes this week.",
+                _ => "No app minutes were recorded for this week.",
             }
-        } else {
+        } else if current_week {
             "No foreground app minutes this week."
+        } else {
+            "No app minutes were recorded for this week."
         };
         body = body.child(note(ui, copy));
     }
@@ -566,7 +575,11 @@ fn summary(ui: &Ui, r: &Review, by_category: bool) -> El {
     if r.untracked > 0 {
         body = body.child(note(
             ui,
-            "Not tracked is time this week before tracking started or while Work Time wasn’t open.",
+            if current_week {
+                "Not tracked is time this week before tracking started or while Work Time wasn’t open."
+            } else {
+                "Not tracked is time that week before tracking started or while Work Time wasn’t open."
+            },
         ));
     }
     if r.deleted > 0 {
@@ -816,17 +829,21 @@ fn editor(ui: &Ui, e: &Edit) -> El {
             let selected = e.row.category == name;
             let mut b = Button::new(format!("activity/category/{name}"), name).compact();
             if !selected {
-                b = b.quiet().on_press(move |s: &mut AppState| {
-                    if let Some(e) = s.activity.as_ref().and_then(|p| p.edit.as_ref()) {
-                        let action = if e.all {
-                            Action::Rule(e.row.app.clone(), name)
-                        } else {
-                            Action::Tag(e.range.clone(), name)
-                        };
-                        request(s, action)
-                    }
-                });
+                b = b.quiet();
             }
+            b = b.on_press(move |s: &mut AppState| {
+                if let Some(e) = s.activity.as_ref().and_then(|p| p.edit.as_ref()) {
+                    if !e.all && e.row.category == name {
+                        return;
+                    }
+                    let action = if e.all {
+                        Action::Rule(e.row.app.clone(), name)
+                    } else {
+                        Action::Tag(e.range.clone(), name)
+                    };
+                    request(s, action)
+                }
+            });
             choices = choices.child(b.build(ui));
         }
         panel = panel.child(choices.key(format!("activity/editor/categories/{}", group[0])));
