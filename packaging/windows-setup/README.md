@@ -10,7 +10,9 @@ An optional, opt-in setup for Windows x64 that installs Work Time for the curren
 
 ## Build and test
 
-`.github/workflows/rune-windows-setup.yml` is separate from the desktop packaging workflow. On pull requests and manual non-production runs it builds an offline test setup. A manual run from `main` with **production** checked builds a private production candidate with the same reviewed settings and guard as `packaging/rune/build.py`; it does not publish a release. It also requires the console-free GUI Work Time executable and a `handoff_public_key` input: the production setup is encrypted with RSA-OAEP-SHA256 wrapping an AES-256-CBC/HMAC-SHA256 envelope, the plaintext setup is deleted on the runner, and only the encrypted handoff and checksums are uploaded as the production artifact. No plaintext production binary is placed in public artifacts. Test builds also run an encryption/decryption roundtrip check.
+`.github/workflows/rune-windows-setup.yml` builds an offline test setup on pull requests and manual non-production runs. A manual run from `main` with **production** checked builds a private production candidate with the same reviewed settings and guard as `packaging/rune/build.py`; it does not publish a release. It also requires the console-free GUI Work Time executable and a `handoff_public_key` input: the production setup is encrypted with RSA-OAEP-SHA256 wrapping an AES-256-CBC/HMAC-SHA256 envelope, the plaintext setup is deleted on the runner, and only the encrypted handoff and checksums are uploaded as the production artifact. No plaintext production binary is placed in public artifacts. Test builds also run an encryption/decryption roundtrip check.
+
+For public release candidates, the `windows-x64-setup` job in `.github/workflows/rune-package.yml` builds the same per-user setup in parallel with the Linux, Windows portable and macOS jobs and includes its checksummed plaintext setup in the combined release-assets artifact; the encrypted setup workflow remains the way to produce a private handoff before publication.
 
 On `windows-latest`, the workflow:
 
@@ -25,8 +27,8 @@ Interactive Windows Start menu search/indexing is not driven on a hosted runner;
 
 ```pwsh
 python -B -m unittest discover -s packaging/windows-setup -p "test_*.py"
-./packaging/windows-setup/build.ps1 -Version 0.1.0-alpha.3 -Exe rune/target/release/work-time.exe -OutputDir windows-setup-out
-./packaging/windows-setup/test-install.ps1 -SetupExe windows-setup-out/WorkTime-0.1.0-alpha.3-windows-x64-setup.exe -PortableExe rune/target/release/work-time.exe -Version 0.1.0-alpha.3 -EvidenceDir windows-setup-evidence
+./packaging/windows-setup/build.ps1 -Version 0.1.0-alpha.4 -Exe rune/target/release/work-time.exe -OutputDir windows-setup-out
+./packaging/windows-setup/test-install.ps1 -SetupExe windows-setup-out/WorkTime-0.1.0-alpha.4-windows-x64-setup.exe -PortableExe rune/target/release/work-time.exe -Version 0.1.0-alpha.4 -EvidenceDir windows-setup-evidence
 ```
 
 The setup source is `work-time-setup.iss`; `build.ps1` invokes `ISCC.exe` from Inno Setup 6.3 or newer (the `windows-latest` runner ships Inno Setup 6.7.1). Do not add an Inno Setup install step to the workflow or downgrade the runner's version.

@@ -25,7 +25,7 @@ on:
       handoff_public_key:
         description: Base64 PEM RSA public key for the encrypted production handoff (required when production)
         type: string
-        default: ''
+        default: ""
 
 permissions:
   contents: read
