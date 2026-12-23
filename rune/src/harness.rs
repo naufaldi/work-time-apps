@@ -3,7 +3,7 @@
 //! notification centre and no keychain, browser or network. Synthetic data only.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicI64, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 use rune::{Env, Runtime};
@@ -27,11 +27,17 @@ pub const MIN: i64 = 60_000;
 #[derive(Default)]
 pub struct Centre {
     pub posted: Mutex<Vec<(String, String)>>,
+    /// The person turned Work Time's notifications off in the system's settings.
+    pub blocked: AtomicBool,
 }
 
 impl Os for Centre {
     fn permission(&self, _: bool) -> Option<Permission> {
-        Some(Permission::Allowed)
+        Some(if self.blocked.load(Ordering::SeqCst) {
+            Permission::Denied
+        } else {
+            Permission::Allowed
+        })
     }
     fn post(&self, id: &str, message: &AlertMessage) -> bool {
         self.posted
