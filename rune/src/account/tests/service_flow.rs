@@ -8,10 +8,10 @@ use std::sync::atomic::Ordering;
 use work_time_core::export::ExportFormat;
 use work_time_core::profile::{account_profile, database, local_profile};
 
-use super::support::{Computer, computer, fixture, temp_base, until, wall};
+use super::support::{Computer, computer, fixture, reopened, temp_base, until, wall};
 use crate::account::auth::{AuthMode, AuthStatus, TokenStore};
 use crate::account::service::{AccountUpdate, Outcome, Request};
-use crate::account::sync::SyncStatus;
+use crate::account::sync::{SyncStatus, store};
 
 fn sign_in(c: &Computer) {
     assert_eq!(
@@ -395,4 +395,112 @@ fn a_request_run_off_the_window_answers_with_the_new_view_then_the_reply() {
             outcome: Outcome::Exported(_)
         }
     ));
+}
+
+const MIN: i64 = 60_000;
+
+/// The clock reads `at`, then the sync worker takes one step after a press of Sync now.
+fn sync_now_at(c: &Computer, at: i64) {
+    c.gate.clock.store(at, Ordering::SeqCst);
+    c.accounts.handle(&Request::SyncNow);
+    c.accounts.step();
+}
+
+fn last_sync(c: &Computer) -> Option<i64> {
+    c.accounts.view().sync.last_synced_at
+}
+
+#[test]
+fn the_last_sync_time_moves_only_when_the_server_answers() {
+    let f = fixture();
+    let start = wall();
+    let a = computer(temp_base("last-sync"), Some(&f.issuer), Some(&f.sync));
+    sign_in(&a);
+    assert_eq!(last_sync(&a), None, "nothing has reached the server yet");
+
+    sync_now_at(&a, start);
+    assert_eq!(last_sync(&a), Some(start));
+    sync_now_at(&a, start + MIN);
+    assert_eq!(last_sync(&a), Some(start + MIN), "Sync now updates it");
+
+    // An edit that turns out to have nothing to upload, before the next check is due.
+    let db = store::open(&database(&account_profile(&a.base, "user_ana"))).unwrap();
+    db.execute(
+        "INSERT INTO sync_dirty VALUES ('session', 'never-finished', 'core', ?1)",
+        [start],
+    )
+    .unwrap();
+    a.gate.clock.store(start + MIN + 10_000, Ordering::SeqCst);
+    a.accounts.step();
+    assert_eq!(a.accounts.view().sync.pending, 0, "the queue emptied");
+    assert_eq!(
+        last_sync(&a),
+        Some(start + MIN),
+        "no server contact, no new time"
+    );
+
+    // The server goes away with work waiting: the failure shows and the time stays.
+    drop(f);
+    a.add("Written offline");
+    sync_now_at(&a, start + 5 * MIN);
+    let sync = a.accounts.view().sync;
+    assert_eq!((sync.state, sync.pending), (SyncStatus::Offline, 1));
+    assert_eq!(sync.last_synced_at, Some(start + MIN));
+}
+
+#[test]
+fn the_last_sync_time_survives_reopening_the_app_offline() {
+    let f = fixture();
+    let start = wall();
+    let a = computer(
+        temp_base("last-sync-reopen"),
+        Some(&f.issuer),
+        Some(&f.sync),
+    );
+    sign_in(&a);
+    sync_now_at(&a, start);
+    let (issuer, sync) = (f.issuer.clone(), f.sync.clone());
+    drop(f);
+
+    let a = reopened(a, &issuer, &sync);
+    sync_now_at(&a, start + 30 * MIN);
+    let view = a.accounts.view();
+    assert_eq!(view.auth.status, AuthStatus::SignedIn);
+    assert_eq!(view.sync.state, SyncStatus::Offline);
+    assert_eq!(view.sync.last_synced_at, Some(start));
+}
+
+#[test]
+fn another_account_never_shows_this_accounts_last_sync_time() {
+    let f = fixture();
+    let start = wall();
+    let c = computer(
+        temp_base("last-sync-switch"),
+        Some(&f.issuer),
+        Some(&f.sync),
+    );
+    sign_in(&c);
+    sync_now_at(&c, start);
+
+    // Ben signs in before the sync worker has caught up with the switch.
+    f.next_person("user_ben", "ben@example.com");
+    c.accounts.sign_out(false).unwrap();
+    sign_in(&c);
+    let ben = c.accounts.view();
+    assert_eq!(
+        ben.auth.account.and_then(|a| a.email).as_deref(),
+        Some("ben@example.com")
+    );
+    assert_eq!(ben.sync.last_synced_at, None);
+    assert_ne!(ben.sync.state, SyncStatus::Synced);
+    sync_now_at(&c, start + 10 * MIN);
+    assert_eq!(last_sync(&c), Some(start + 10 * MIN));
+
+    // Back to Ana with the server gone: her own time, not Ben's.
+    f.next_person("user_ana", "ana@example.com");
+    c.accounts.sign_out(false).unwrap();
+    sign_in(&c);
+    drop(f);
+    sync_now_at(&c, start + 20 * MIN);
+    assert_eq!(last_sync(&c), Some(start));
 }

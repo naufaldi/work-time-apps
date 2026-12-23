@@ -494,6 +494,7 @@ const EPOCH: &str = "sync_epoch";
 const DELETE_REQUEST: &str = "account_delete_request";
 const CREATED_AT: &str = "created_at";
 const ACCOUNT_DELETED: &str = "account_deleted";
+const LAST_SYNCED: &str = "last_synced_at";
 
 /// The account epoch this profile syncs against, once the service told it (US-131).
 pub fn epoch(conn: &Connection) -> StoreResult<Option<i64>> {
@@ -523,6 +524,26 @@ pub fn created_at(conn: &Connection) -> StoreResult<Option<i64>> {
         })
         .optional()?;
     Ok(v.and_then(|v| v.parse().ok()))
+}
+
+/// When the sync service last answered this profile. It stays on this computer.
+pub fn last_synced(conn: &Connection) -> StoreResult<Option<i64>> {
+    let v: Option<String> = conn
+        .query_row(
+            "SELECT value FROM meta WHERE key = ?1",
+            [LAST_SYNCED],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(v.and_then(|v| v.parse().ok()))
+}
+
+pub fn set_last_synced(conn: &Connection, at: i64) -> StoreResult<()> {
+    conn.execute(
+        "INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)",
+        params![LAST_SYNCED, at.to_string()],
+    )?;
+    Ok(())
 }
 
 /// Records that the account's synced data was deleted: this profile never contacts the
