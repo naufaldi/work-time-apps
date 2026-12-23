@@ -573,6 +573,7 @@ class SigningWorkflowWiring(unittest.TestCase):
             "sign-windows.ps1",
             "verify-windows-signature.ps1",
             "HashMismatch",
+            "No installed Windows code signing certificate",
             "wrong publisher",
             "unsigned",
             "RFC3161",

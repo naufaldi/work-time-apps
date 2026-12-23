@@ -109,6 +109,34 @@ try {
         ConvertTo-Json |
         Set-Content -LiteralPath $tempSettings -Encoding utf8
 
+    Write-Output "selftest_stage=missing_certificate_begin"
+    $missingTrust = Join-Path $workDir "missing-signer.json"
+    @{ publishers = @(@{ subject = "CN=Work Time Missing Signer " + [guid]::NewGuid().ToString("N"); identity = $null }) } |
+        ConvertTo-Json -Depth 4 |
+        Set-Content -LiteralPath $missingTrust -Encoding utf8
+    $missingCopy = Join-Path $workDir "work-time-missing-cert.exe"
+    Copy-Item -LiteralPath $exePath -Destination $missingCopy
+    $missingHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $missingCopy).Hash
+    $rejected = $false
+    try {
+        & $signScript -Path $missingCopy -TrustPath $missingTrust -SettingsPath $tempSettings | Out-Null
+    }
+    catch {
+        if ([string]$_.Exception.Message -match "No installed Windows code signing certificate") {
+            $rejected = $true
+        }
+        else {
+            throw
+        }
+    }
+    if (-not $rejected) {
+        throw "Missing signing credentials were not rejected"
+    }
+    if ((Get-FileHash -Algorithm SHA256 -LiteralPath $missingCopy).Hash -ne $missingHash) {
+        throw "Missing signing credentials changed the artifact"
+    }
+    Write-Output "selftest_stage=missing_certificate_done"
+
     $copy = Join-Path $workDir "work-time-signed.exe"
     Copy-Item -LiteralPath $exePath -Destination $copy
     Write-Output "selftest_stage=sign_begin"
@@ -245,7 +273,7 @@ try {
         throw "Wrong setup version metadata was not rejected"
     }
 
-    Write-Output "windows_signing_selftest=ok valid=ok tampered_rejected=HashMismatch unsigned_rejected=ok wrong_publisher_rejected=ok missing_rfc3161_rejected=ok version_metadata_rejected=ok"
+    Write-Output "windows_signing_selftest=ok valid=ok tampered_rejected=HashMismatch unsigned_rejected=ok wrong_publisher_rejected=ok missing_rfc3161_rejected=ok version_metadata_rejected=ok missing_credentials_rejected=ok"
 }
 finally {
     if ($signed) {
