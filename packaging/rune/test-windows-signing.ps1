@@ -56,39 +56,47 @@ function Remove-TestCertificate {
         [Parameter(Mandatory = $true)]
         [string]$Thumbprint
     )
-    $store = [System.Security.Cryptography.X509Certificates.X509Store]::new($StoreName, "CurrentUser")
-    $store.Open([System.Security.Cryptography.X509Certificates.OpenFlags]::ReadWrite)
+    $certutil = Join-Path $env:WINDIR "System32\certutil.exe"
+    if (-not (Test-Path -LiteralPath $certutil -PathType Leaf)) {
+        return
+    }
     try {
-        $found = $store.Certificates.Find([System.Security.Cryptography.X509Certificates.X509FindType]::FindByThumbprint, $Thumbprint, $false)
-        foreach ($item in $found) {
-            $store.Remove($item)
+        $process = Start-Process -FilePath $certutil -ArgumentList @("-user", "-delstore", $StoreName, $Thumbprint) -NoNewWindow -PassThru
+        if (-not $process.WaitForExit(15000)) {
+            try { $process.Kill() } catch { }
         }
     }
-    finally {
-        $store.Close()
+    catch {
+        Write-Output "selftest_cleanup_certificate=$StoreName"
     }
 }
 
 function Add-TestCertificateToRoot {
     param(
         [Parameter(Mandatory = $true)]
-        [System.Security.Cryptography.X509Certificates.X509Certificate2]$Certificate
+        [string]$CertificatePath
     )
-    $publicOnly = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($Certificate.RawData)
-    $store = [System.Security.Cryptography.X509Certificates.X509Store]::new("Root", "CurrentUser")
-    $store.Open([System.Security.Cryptography.X509Certificates.OpenFlags]::ReadWrite)
-    try {
-        $store.Add($publicOnly)
+    $certutil = Join-Path $env:WINDIR "System32\certutil.exe"
+    if (-not (Test-Path -LiteralPath $certutil -PathType Leaf)) {
+        throw "certutil.exe was not found"
     }
-    finally {
-        $store.Close()
+    $process = Start-Process -FilePath $certutil -ArgumentList @("-user", "-addstore", "-f", "Root", "`"$CertificatePath`"") -NoNewWindow -PassThru
+    if (-not $process.WaitForExit(30000)) {
+        try { $process.Kill() } catch { }
+        throw "Adding the isolated test certificate to CurrentUser Root timed out"
+    }
+    if ($process.ExitCode -ne 0) {
+        throw "Adding the isolated test certificate to CurrentUser Root failed with exit code $($process.ExitCode)"
     }
 }
 
 $signed = $false
 try {
     Write-Output "selftest_stage=certificate_created"
-    Add-TestCertificateToRoot -Certificate $certificate
+    $cerPath = Join-Path $workDir "test-signer.cer"
+    Export-Certificate -Cert $certificate -FilePath $cerPath | Out-Null
+    Write-Output "selftest_stage=certificate_exported"
+    Add-TestCertificateToRoot -CertificatePath $cerPath
     Write-Output "selftest_stage=certificate_trusted"
 
     $tempTrust = Join-Path $workDir "windows-trust.json"

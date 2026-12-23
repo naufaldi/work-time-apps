@@ -569,7 +569,7 @@ class SigningWorkflowWiring(unittest.TestCase):
         for expected in (
             "New-SelfSignedCertificate",
             "Add-TestCertificateToRoot",
-            "X509Store",
+            "certutil",
             "sign-windows.ps1",
             "verify-windows-signature.ps1",
             "HashMismatch",
