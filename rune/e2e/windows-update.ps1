@@ -274,6 +274,21 @@ try {
     Assert-Equal (Get-Todos $otherDatabase) "Other account to-do" "the other account's to-dos after the update"
     Assert-Equal @(Get-Names | Where-Object { $_.Contains("Other account") }).Count 0 "the other account's to-dos on this screen"
     Assert-Equal @(Get-Names | Where-Object { $_.StartsWith("Update: ") }).Count 0 "updates offered to the newest version"
+
+    # What a person sees if a failed setup's old program couldn't be put back: its copy opens.
+    Get-App | Stop-Process -Force -PassThru | Wait-Process
+    $updates = New-Item -ItemType Directory -Force -Path (Join-Path $data "updates")
+    $copied = Join-Path $updates "work-time-update.exe"
+    Copy-Item -LiteralPath $app -Destination $copied -Force
+    Set-Content -LiteralPath (Join-Path $updates "outcome.json") -Value (@{ version = "0.1.0-e2e.3"; problem = "setup" } | ConvertTo-Json -Compress) -NoNewline
+    Remove-Item -LiteralPath $app
+    $app = $copied
+    Start-Process -FilePath $copied
+    Wait-Text "the installed Work Time can't open. This is a temporary copy"
+    Wait-Text "Open release page"
+    Wait-Text "Synthetic to-do"
+    Start-Sleep -Seconds 1
+    Save-Screen "7-repair"
     Say "windows_update=passed"
 }
 catch {

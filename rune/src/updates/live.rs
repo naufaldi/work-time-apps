@@ -109,7 +109,13 @@ impl Updates {
         let edition = if rune::is_headless() {
             Edition::Elsewhere
         } else {
-            installed::running()
+            let copy = std::env::current_exe()
+                .is_ok_and(|me| apply::is_helper(&me, &data_dir.join("updates")));
+            if copy {
+                Edition::StandIn
+            } else {
+                installed::running()
+            }
         };
         Self::new(data_dir, edition, source(data_dir), trust(data_dir))
     }
@@ -127,6 +133,14 @@ impl Updates {
                         problem,
                     })
                 }),
+            // It is the last good copy, so it clears nothing and says so at every launch.
+            Edition::StandIn => apply::outcome(&data_dir.join("updates")).and_then(|last| {
+                Some(Stage::Failed {
+                    version: last.version.parse().ok()?,
+                    release: None,
+                    problem: last.problem?,
+                })
+            }),
             Edition::Portable | Edition::Elsewhere => None,
         }
         .unwrap_or(Stage::Quiet);

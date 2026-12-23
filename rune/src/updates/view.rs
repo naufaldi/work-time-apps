@@ -200,6 +200,9 @@ fn actions<S: Host>(ui: &Ui, view: &View, resting: bool) -> El {
             later,
             button("restart", copy::RESTART, restart::<S>).disabled(!resting),
         ],
+        Stage::Failed { .. } if view.edition == Edition::StandIn => {
+            return out.child(button("page", copy::PAGE, open_page::<S>).build(ui));
+        }
         Stage::Failed { .. } => [later, button("again", copy::TRY_AGAIN, download::<S>)],
         Stage::Unchecked => {
             return out.child(button("again", copy::TRY_AGAIN, check::<S>).build(ui));
@@ -232,7 +235,7 @@ pub fn about<S: Host>(s: &S, ui: &Ui) -> Option<El> {
     let view = &s.updates().view;
     let (line, action) = copy::about(view)?;
     let act: Act<S> = match (&view.edition, view.stage.version()) {
-        (Edition::Portable, _) => open_page::<S>,
+        (Edition::Portable, _) | (Edition::StandIn, None) => open_page::<S>,
         (_, Some(_)) => show::<S>,
         _ => check::<S>,
     };

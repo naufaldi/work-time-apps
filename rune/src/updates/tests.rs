@@ -430,6 +430,43 @@ fn a_setup_that_failed_is_explained_once_when_the_app_opens() {
     rig.quit();
 }
 
+/// The updates folder's copy, open because the installed program couldn't be put back.
+fn stand_in(base: &Path, server: &Server) -> Updates {
+    let folder = base.join("updates");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("work-time-update.exe"), "alpha.6").unwrap();
+    let outcome = Outcome {
+        version: "0.1.0-alpha.7".into(),
+        problem: Some(Problem::Setup),
+    };
+    let outcome = serde_json::to_vec(&outcome).unwrap();
+    std::fs::write(folder.join("outcome.json"), outcome).unwrap();
+    let signature = Box::new(Signature(Ok(())));
+    Updates::new(base, Edition::StandIn, server.source.clone(), signature)
+}
+
+#[test]
+fn a_copy_standing_in_for_a_broken_install_says_how_to_repair_it_at_every_launch() {
+    let base = temp_dir();
+    let server = Server::start(&["0.1.0-alpha.7"]);
+    for launched in 1..=2 {
+        let mut rig = launch(&base, T0, stand_in(&base, &server));
+        after_a_check(&mut rig);
+        let words = "the installed Work Time can't open. This is a temporary copy";
+        assert!(says(&rig, words), "launch {launched}: without being asked");
+        assert!(button(&rig, "Open release page"));
+        assert!(!button(&rig, "Try again") && !button(&rig, "Later"));
+        escape(&mut rig);
+        assert!(!button(&rig, "Open release page"));
+        open_account(&mut rig);
+        click(&mut rig, "See what happened");
+        assert!(button(&rig, "Open release page"), "still there when wanted");
+        rig.quit();
+    }
+    assert!(base.join("updates/work-time-update.exe").is_file());
+    assert_eq!(server.asked(), Vec::<String>::new());
+}
+
 #[test]
 fn a_build_without_a_publisher_names_the_version_but_downloads_nothing() {
     let base = temp_dir();
@@ -601,6 +638,11 @@ fn updates_renders() {
         wait_for(&mut rig, AVAILABLE);
         click(&mut rig, AVAILABLE);
         shot(&mut rig, "no-publisher");
+        rig.quit();
+
+        let base = temp_dir();
+        let mut rig = Rig::launch_with(&base, T0, size, stand_in(&base, &server));
+        shot(&mut rig, "repair");
         rig.quit();
     }
 }

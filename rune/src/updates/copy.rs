@@ -15,6 +15,8 @@ pub const PAGE: &str = "Open release page";
 pub const WHATS_NEW: &str = "What's new";
 pub const BUSY: &str = "Finish your session first. The update waits until you're done.";
 
+const STAND_IN: &str = "The setup didn't finish and the installed Work Time can't open. This is a temporary copy with your to-dos and history. To repair Work Time, download the setup from the release page, close this copy and run the setup.";
+
 pub fn chip_name(view: &View) -> String {
     match (&view.stage, view.stage.version()) {
         (Stage::Downloading { .. }, Some(v)) => format!("Update: downloading Work Time {v}"),
@@ -38,6 +40,9 @@ pub fn title(view: &View) -> String {
 }
 
 pub fn body(view: &View) -> String {
+    if view.edition == Edition::StandIn {
+        return STAND_IN.into();
+    }
     let Edition::Installed { version: have, .. } = &view.edition else {
         return String::new();
     };
@@ -85,6 +90,13 @@ pub fn about(view: &View) -> Option<(String, Option<String>)> {
             return Some((
                 "This portable copy doesn't update itself.".into(),
                 Some("Open downloads".into()),
+            ));
+        }
+        Edition::StandIn => {
+            let why = view.stage.version().map(|_| "See what happened");
+            return Some((
+                "This is a temporary copy.".into(),
+                Some(why.unwrap_or("Open downloads").into()),
             ));
         }
         Edition::Elsewhere => return None,

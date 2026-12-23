@@ -117,9 +117,10 @@ impl Job {
             app: home.join("work-time.exe"),
             version,
         };
-        let me = program.canonicalize().ok()? == job.helper().canonicalize().ok()?;
-        (args.next().is_none() && me && real(dir) && job.version.follows(&have.parse().ok()?))
-            .then_some(job)
+        (args.next().is_none()
+            && is_helper(program, dir)
+            && job.version.follows(&have.parse().ok()?))
+        .then_some(job)
     }
 
     fn folder(&self) -> &Path {
@@ -177,17 +178,33 @@ impl Job {
     /// Puts the old program back if the setup changed it, in one step, so a full disk or a crash
     /// never leaves half a program.
     fn restore(&self) {
-        let beside = self.app.with_extension("old");
         for _ in 0..RESTORES {
-            if same(&self.app, &self.helper()) {
-                break;
+            if same(&self.app, &self.helper()) || self.put_back().is_ok() {
+                return;
             }
-            let copied = fs::copy(self.helper(), &beside).is_ok() && same(&beside, &self.helper());
-            if !copied || fs::rename(&beside, &self.app).is_err() {
-                std::thread::sleep(Duration::from_millis(100));
-            }
+            std::thread::sleep(Duration::from_millis(100));
         }
-        let _ = fs::remove_file(&beside);
+    }
+
+    fn put_back(&self) -> io::Result<()> {
+        let name = format!("work-time.restore-{}", std::process::id());
+        let beside = self.app.with_file_name(name);
+        // Only ever a new file: one that is already there belongs to someone else.
+        let mut file = File::create_new(&beside)?;
+        let copied = io::copy(&mut File::open(self.helper())?, &mut file)
+            .and_then(|_| file.sync_all())
+            .and_then(|()| {
+                drop(file);
+                if same(&beside, &self.helper()) {
+                    fs::rename(&beside, &self.app)
+                } else {
+                    Err(io::ErrorKind::InvalidData.into())
+                }
+            });
+        if copied.is_err() {
+            let _ = fs::remove_file(&beside);
+        }
+        copied
     }
 }
 
@@ -238,12 +255,22 @@ fn closed(app: &Path, limit: Duration) -> Result<(), Problem> {
     Ok(())
 }
 
+/// Whether `program` is the copy in the updates folder `dir`. Opened as the app, it stands in for
+/// an installed program that couldn't be put back.
+pub fn is_helper(program: &Path, dir: &Path) -> bool {
+    let helper = dir.join(HELPER).canonicalize();
+    real(dir) && matches!((program.canonicalize(), helper), (Ok(a), Ok(b)) if a == b)
+}
+
+/// How the last update ended, left in place.
+pub fn outcome(dir: &Path) -> Option<Outcome> {
+    serde_json::from_slice(&fs::read(dir.join(OUTCOME)).ok()?).ok()
+}
+
 /// How the last update ended, once, then clears the updates folder. The helper may still be
 /// closing; what can't be removed now goes at the next launch.
 pub fn finish(dir: &Path) -> Option<Outcome> {
-    let outcome = fs::read(dir.join(OUTCOME))
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok());
+    let outcome = outcome(dir);
     clear(dir);
     outcome
 }

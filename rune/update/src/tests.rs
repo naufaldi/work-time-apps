@@ -8,7 +8,7 @@ use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use crate::apply::{FLAG, Job, Outcome, System, finish};
+use crate::apply::{FLAG, Job, Outcome, System, finish, is_helper, outcome};
 use crate::download::Source;
 use crate::installed::{Edition, edition};
 use crate::release::{Listed, newest};
@@ -329,9 +329,13 @@ fn swap(
     };
     fs::write(&job.app, "old").unwrap();
     fs::write(&job.setup, "setup").unwrap();
+    fs::write(home.join("work-time.old"), "someone's backup").unwrap();
     drop(job.stage().unwrap());
     let ended = job.apply(&trust, &computer);
     let app = fs::read_to_string(&job.app).unwrap();
+    let mut beside = files(&home);
+    beside.sort();
+    assert_eq!(beside, ["work-time.exe", "work-time.old"]);
     let outcome = finish(&updates).unwrap();
     assert_eq!(finish(&updates), None, "an outcome is told once");
     assert_eq!(files(&updates), Vec::<String>::new());
@@ -416,7 +420,10 @@ fn an_old_program_that_cannot_be_put_back_still_opens_from_its_copy() {
     };
     assert_eq!(job.apply(&Says(Ok(())), &computer), Err(Problem::Setup));
     assert_eq!(computer.did.into_inner(), ["setup", "open the copy"]);
-    assert_eq!(fs::read(helper).unwrap(), b"old");
+    assert_eq!(fs::read(&helper).unwrap(), b"old");
+    let updates = helper.parent().unwrap();
+    assert!(is_helper(&helper, updates) && !is_helper(&job.app, updates));
+    assert_eq!(outcome(updates).unwrap().problem, Some(Problem::Setup));
 }
 
 #[test]

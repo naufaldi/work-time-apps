@@ -17,7 +17,8 @@ mod tests;
 
 use rune::Tx;
 use work_time_update::apply::{FLAG, Job, Windows};
-use work_time_update::{installed, release};
+use work_time_update::installed::{self, Edition};
+use work_time_update::release;
 
 pub use live::{Updates, View};
 pub use view::{about, chip, shown};
@@ -45,10 +46,11 @@ pub struct UpdatesState {
 
 impl UpdatesState {
     pub fn new(live: Updates) -> Self {
+        let view = live.view(0);
         UpdatesState {
-            view: live.view(0),
+            open: view.edition == Edition::StandIn && view.stage.version().is_some(),
+            view,
             live,
-            open: false,
         }
     }
 

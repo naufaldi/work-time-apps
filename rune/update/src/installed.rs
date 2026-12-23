@@ -10,6 +10,8 @@ pub enum Edition {
     Installed { version: Version, app: PathBuf },
     /// A Windows copy the setup knows nothing about. It never changes itself.
     Portable,
+    /// The updates folder's copy, opened because the installed program couldn't be put back.
+    StandIn,
     /// macOS and Linux, whose packages have no updater.
     Elsewhere,
 }
