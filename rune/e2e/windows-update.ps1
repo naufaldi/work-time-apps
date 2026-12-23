@@ -210,7 +210,8 @@ try {
     $null = Wait-For { (Get-Todos) -eq "Synthetic to-do" } "the saved to-do"
     Invoke-Button "Start focus without a task"
     Start-Sleep -Seconds 3
-    Invoke-Button "Finish now, count as partial"
+    Invoke-Button "Finish now (partial)"
+    Invoke-Button "← Today"
     $null = Wait-For { (Get-History) -match "partial" } "the focus in history"
     $history = Get-History
     New-Item -ItemType Directory -Force -Path (Split-Path $otherDatabase) | Out-Null
