@@ -99,7 +99,7 @@ fn cents(n: f64) -> String {
 
 /// What is used and its limit, both in full where two decimals would make it look all gone.
 fn spent(used: f64, limit: f64, short: fn(f64) -> String) -> (String, String) {
-    if used < limit && (used * 100.0).round() >= (limit * 100.0).round() {
+    if used < limit && format!("{used:.2}") == format!("{limit:.2}") {
         (used.to_string(), limit.to_string())
     } else {
         (short(used), number(limit))
