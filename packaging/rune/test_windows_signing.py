@@ -468,6 +468,7 @@ class SigningWorkflowWiring(unittest.TestCase):
         self.assertIn("windows_signing.py status", job)
         self.assertIn("Sign Windows setup app executable", job)
         self.assertIn("$params.Sign = $true", job)
+        self.assertNotIn("SIGNING_REQUIRED", self.PACKAGE)
         self.assertIn("Verify Windows setup app signature", job)
         self.assertIn("Verify Windows setup signature", job)
         self.assertIn("verify-windows-signature.ps1", job)
@@ -522,6 +523,7 @@ class SigningWorkflowWiring(unittest.TestCase):
         self.assertIn("windows_signing.py status", wf)
         self.assertIn("Sign Windows setup app executable", wf)
         self.assertIn("$params.Sign = $true", wf)
+        self.assertNotIn("SIGNING_REQUIRED", wf)
         self.assertIn("Verify Windows setup app signature", wf)
         self.assertIn("Verify Windows setup signature", wf)
         self.assertIn("-Artifact setup", wf)
@@ -574,6 +576,7 @@ class SigningWorkflowWiring(unittest.TestCase):
             "verify-windows-signature.ps1",
             "HashMismatch",
             "No installed Windows code signing certificate",
+            "test-windows-signing.iss",
             "wrong publisher",
             "unsigned",
             "RFC3161",

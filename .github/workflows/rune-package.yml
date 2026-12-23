@@ -371,7 +371,6 @@ jobs:
         shell: pwsh
         env:
           REQUIRE_GUI: ${{ inputs.production && '1' || '0' }}
-          SIGNING_REQUIRED: ${{ inputs.production && steps.signing.outputs.configured == 'true' && '1' || '0' }}
           RELEASE_VERSION: ${{ inputs.release_version || '0.1.0-alpha.5' }}
         run: |
           $params = @{
@@ -380,7 +379,7 @@ jobs:
             OutputDir = "windows-setup-out"
           }
           if ($env:REQUIRE_GUI -eq "1") { $params.RequireGuiSubsystem = $true }
-          if ($env:SIGNING_REQUIRED -eq "1") { $params.Sign = $true }
+          if ($env:REQUIRE_GUI -eq "1" -and "${{ steps.signing.outputs.configured }}" -eq "true") { $params.Sign = $true }
           ./packaging/windows-setup/build.ps1 @params
 
       - name: Verify Windows setup signature

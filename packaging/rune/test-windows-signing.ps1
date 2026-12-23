@@ -256,6 +256,28 @@ try {
     }
 
     Write-Output "selftest_stage=missing_timestamp_done"
+
+    Write-Output "selftest_stage=legacy_timestamp_begin"
+    $legacyTimestamp = Join-Path $workDir "work-time-legacy-timestamp.exe"
+    Copy-Item -LiteralPath $exePath -Destination $legacyTimestamp
+    Set-AuthenticodeSignature -LiteralPath $legacyTimestamp -Certificate $certificate -TimestampServer "http://timestamp.digicert.com" | Out-Null
+    $rejected = $false
+    try {
+        & $verifyScript -Path $legacyTimestamp -Artifact portable -TrustPath $tempTrust | Out-Null
+    }
+    catch {
+        if ([string]$_.Exception.Message -match "RFC3161|legacy|timestamp") {
+            $rejected = $true
+        }
+        else {
+            throw
+        }
+    }
+    if (-not $rejected) {
+        throw "Legacy timestamp was not rejected"
+    }
+    Write-Output "selftest_stage=legacy_timestamp_done"
+
     Write-Output "selftest_stage=metadata_begin"
     $rejected = $false
     try {
@@ -273,7 +295,51 @@ try {
         throw "Wrong setup version metadata was not rejected"
     }
 
-    Write-Output "windows_signing_selftest=ok valid=ok tampered_rejected=HashMismatch unsigned_rejected=ok wrong_publisher_rejected=ok missing_rfc3161_rejected=ok version_metadata_rejected=ok missing_credentials_rejected=ok"
+    Write-Output "selftest_stage=setup_fixture_begin"
+    $isccCandidates = @()
+    $pf86 = [string]${env:ProgramFiles(x86)}
+    if (-not [string]::IsNullOrWhiteSpace($pf86)) {
+        $isccCandidates += Join-Path $pf86 "Inno Setup 6\ISCC.exe"
+    }
+    if (-not [string]::IsNullOrWhiteSpace($env:ProgramFiles)) {
+        $isccCandidates += Join-Path $env:ProgramFiles "Inno Setup 6\ISCC.exe"
+    }
+    $isccCommand = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+    if ($isccCommand) {
+        $isccCandidates += $isccCommand.Source
+    }
+    $iscc = $isccCandidates | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -First 1
+    if (-not $iscc) {
+        throw "ISCC.exe was not found for the isolated signed setup fixture"
+    }
+    $fixtureVersion = "0.1.0-alpha.5"
+    $fixtureBase = "WorkTime-$fixtureVersion-windows-x64-setup"
+    $fixtureOut = Join-Path $workDir "setup-out"
+    New-Item -ItemType Directory -Force -Path $fixtureOut | Out-Null
+    & $iscc "/DAppVersion=$fixtureVersion" "/DOutputDir=$($fixtureOut.Replace('\', '/'))" "/DOutputBaseFilename=$fixtureBase" "/DSourceExe=$($exePath.Replace('\', '/'))" (Join-Path $PSScriptRoot "test-windows-signing.iss")
+    if ($LASTEXITCODE -ne 0) {
+        throw "ISCC fixture build failed with exit code $LASTEXITCODE"
+    }
+    $setupFixture = Join-Path $fixtureOut "$fixtureBase.exe"
+    if (-not (Test-Path -LiteralPath $setupFixture -PathType Leaf)) {
+        throw "Isolated setup fixture was not produced"
+    }
+    Write-Output "selftest_stage=setup_fixture_built"
+    & $signScript -Path $setupFixture -TrustPath $tempTrust -SettingsPath $tempSettings
+    Write-Output "selftest_stage=setup_fixture_signed"
+    $setupReceipt = Join-Path $workDir "setup-receipt.json"
+    & $verifyScript -Path $setupFixture -Artifact setup -Version $fixtureVersion -TrustPath $tempTrust -ReceiptPath $setupReceipt
+    $setupData = Get-Content -Raw -LiteralPath $setupReceipt | ConvertFrom-Json
+    if (
+        $setupData.version_info.product_name -cne "Work Time" -or
+        $setupData.version_info.product_version -cne $fixtureVersion -or
+        $setupData.version_info.original_filename -cne "$fixtureBase.exe"
+    ) {
+        throw "Padded setup VersionInfo was not trimmed in the receipt"
+    }
+    Write-Output "selftest_stage=setup_fixture_verified"
+
+    Write-Output "windows_signing_selftest=ok valid=ok tampered_rejected=HashMismatch unsigned_rejected=ok wrong_publisher_rejected=ok missing_rfc3161_rejected=ok legacy_timestamp_rejected=ok version_metadata_rejected=ok missing_credentials_rejected=ok setup_fixture_verified=ok"
 }
 finally {
     if ($signed) {

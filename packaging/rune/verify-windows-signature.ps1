@@ -60,24 +60,33 @@ if ($null -eq $signature.TimeStamperCertificate) {
     throw "Windows signature is missing an RFC3161 timestamp"
 }
 $certificateBlob = Get-PeCertificateBlob -Path $resolved
-$rfc3161 = $false
+$timestampDetails = $null
 try {
-    $rfc3161 = Test-Rfc3161Timestamp -Blob $certificateBlob
+    $timestampDetails = Get-PeSignatureTimestamp -Blob $certificateBlob
 }
 catch {
-    $rfc3161 = $false
+    throw "Windows signature RFC3161 timestamp token could not be parsed"
 }
-if (-not $rfc3161) {
-    throw "Windows signature is missing an RFC3161 timestamp token"
+if ($timestampDetails.signer_count -ne 1) {
+    throw "Windows Authenticode signature must have exactly one signer"
+}
+if ($timestampDetails.legacy_count -ne 0) {
+    throw "Windows signature carries a legacy countersignature instead of only RFC3161"
+}
+if ($timestampDetails.rfc3161_count -ne 1) {
+    throw "Windows signature must carry exactly one RFC3161 timestamp"
+}
+if (-not $timestampDetails.token_valid) {
+    throw "Windows RFC3161 timestamp token signature is invalid"
 }
 
 $versionInfo = $null
 if ($Artifact -eq "setup") {
     $fileInfo = (Get-Item -LiteralPath $resolved).VersionInfo
     $versionInfo = [ordered]@{
-        product_name      = [string]$fileInfo.ProductName
-        product_version   = [string]$fileInfo.ProductVersion
-        original_filename = [string]$fileInfo.OriginalFilename
+        product_name      = ([string]$fileInfo.ProductName).TrimEnd()
+        product_version   = ([string]$fileInfo.ProductVersion).TrimEnd()
+        original_filename = ([string]$fileInfo.OriginalFilename).TrimEnd()
     }
     if ($versionInfo.product_name -cne "Work Time") {
         throw "Setup VersionInfo ProductName mismatch: '$($versionInfo.product_name)'"

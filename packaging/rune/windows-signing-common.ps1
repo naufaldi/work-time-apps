@@ -153,7 +153,7 @@ function Get-DerContent {
     return ,$trimmed
 }
 
-function Test-Rfc3161Timestamp {
+function Get-PeSignatureTimestamp {
     param(
         [Parameter(Mandatory = $true)]
         [byte[]]$Blob
@@ -168,12 +168,35 @@ function Test-Rfc3161Timestamp {
     $der = Get-DerContent -Blob $Blob
     $cms = [System.Security.Cryptography.Pkcs.SignedCms]::new()
     $cms.Decode($der)
+    $rfc3161Count = 0
+    $legacyCount = 0
+    $tokenValid = $false
     foreach ($signer in $cms.SignerInfos) {
         foreach ($attribute in $signer.UnsignedAttributes) {
             if ($attribute.Oid.Value -eq "1.3.6.1.4.1.311.3.3.1") {
-                return $true
+                $rfc3161Count++
+                try {
+                    if ($attribute.Values.Count -gt 0) {
+                        $tokenDer = Get-DerContent -Blob $attribute.Values[0].RawData
+                        $tokenCms = [System.Security.Cryptography.Pkcs.SignedCms]::new()
+                        $tokenCms.Decode($tokenDer)
+                        $tokenCms.CheckSignature($true)
+                        $tokenValid = $true
+                    }
+                }
+                catch {
+                    $tokenValid = $false
+                }
+            }
+            elseif ($attribute.Oid.Value -eq "1.2.840.113549.1.9.6") {
+                $legacyCount++
             }
         }
     }
-    return $false
+    return [pscustomobject]@{
+        signer_count = $cms.SignerInfos.Count
+        rfc3161_count = $rfc3161Count
+        legacy_count = $legacyCount
+        token_valid = $tokenValid
+    }
 }
