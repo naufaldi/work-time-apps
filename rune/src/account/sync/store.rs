@@ -526,12 +526,14 @@ pub fn created_at(conn: &Connection) -> StoreResult<Option<i64>> {
     Ok(v.and_then(|v| v.parse().ok()))
 }
 
-/// When the sync service last answered this profile. It stays on this computer.
-pub fn last_synced(conn: &Connection) -> StoreResult<Option<i64>> {
+/// When the sync service last answered this profile, if the profile belongs to `account_id`.
+/// It stays on this computer.
+pub fn last_synced(conn: &Connection, account_id: &str) -> StoreResult<Option<i64>> {
     let v: Option<String> = conn
         .query_row(
-            "SELECT value FROM meta WHERE key = ?1",
-            [LAST_SYNCED],
+            "SELECT m.value FROM meta m JOIN sync_state s ON s.id = 1
+             WHERE m.key = ?1 AND s.account_id = ?2",
+            [LAST_SYNCED, account_id],
             |r| r.get(0),
         )
         .optional()?;

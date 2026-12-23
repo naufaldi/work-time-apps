@@ -516,12 +516,11 @@ pub fn run_cycle<H: Host>(
         }
     }
     report.contacted = pull || report.pushed > 0;
-    report.pending = db(host, |c| {
-        if report.contacted {
-            store::set_last_synced(c, now)?;
-        }
-        store::pending(c)
-    })?;
+    if report.contacted {
+        // Best effort: the sync already happened, so failing to save its time can't undo it.
+        let _ = db(host, |c| store::set_last_synced(c, now));
+    }
+    report.pending = db(host, |c| store::pending(c))?;
     Ok(report)
 }
 

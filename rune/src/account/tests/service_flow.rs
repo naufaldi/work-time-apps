@@ -504,3 +504,49 @@ fn another_account_never_shows_this_accounts_last_sync_time() {
     sync_now_at(&c, start + 20 * MIN);
     assert_eq!(last_sync(&c), Some(start));
 }
+
+#[test]
+fn a_profile_that_belongs_to_another_account_never_lends_its_last_sync_time() {
+    let f = fixture();
+    let start = wall();
+    let c = computer(temp_base("last-sync-owner"), Some(&f.issuer), Some(&f.sync));
+    sign_in(&c);
+    sync_now_at(&c, start);
+    f.next_person("user_ben", "ben@example.com");
+    c.accounts.sign_out(false).unwrap();
+
+    // Ana's copy ends up where Ben's belongs, as after a mistaken restore from a backup.
+    let ben = account_profile(&c.base, "user_ben");
+    std::fs::create_dir_all(&ben).unwrap();
+    for file in std::fs::read_dir(account_profile(&c.base, "user_ana")).unwrap() {
+        let file = file.unwrap();
+        std::fs::copy(file.path(), ben.join(file.file_name())).unwrap();
+    }
+    sign_in(&c);
+    sync_now_at(&c, start + MIN);
+    let sync = c.accounts.view().sync;
+    assert_eq!(sync.state, SyncStatus::Error);
+    assert_eq!(sync.last_synced_at, None);
+}
+
+#[test]
+fn a_sync_still_counts_when_its_time_cant_be_saved() {
+    let f = fixture();
+    let start = wall();
+    let a = computer(
+        temp_base("last-sync-unsaved"),
+        Some(&f.issuer),
+        Some(&f.sync),
+    );
+    sign_in(&a);
+    let db = store::open(&database(&account_profile(&a.base, "user_ana"))).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER refuse BEFORE INSERT ON meta WHEN new.key = 'last_synced_at'
+         BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+    )
+    .unwrap();
+    sync_now_at(&a, start);
+    let sync = a.accounts.view().sync;
+    assert_eq!(sync.state, SyncStatus::Synced);
+    assert_eq!(sync.last_synced_at, Some(start));
+}

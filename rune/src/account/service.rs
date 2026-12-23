@@ -462,7 +462,7 @@ impl Accounts {
         };
         let host = self.host(generation, account.id.clone());
         if retarget(sync, Some(generation), SyncStatus::Syncing, None) {
-            if let Some(Ok(at)) = host.with_db(|c| store::last_synced(c)) {
+            if let Some(Ok(at)) = host.with_db(|c| store::last_synced(c, &account.id)) {
                 set_last_synced(sync, generation, at);
             }
             let local = work_time_core::profile::database(&local_profile(session.base()));
