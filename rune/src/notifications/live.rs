@@ -37,6 +37,10 @@ struct Shared {
     /// `None` until the system first answers.
     os: Option<(OsPermission, Option<String>)>,
     do_not_disturb: bool,
+    /// Reads still waiting on the system.
+    reading: usize,
+    /// The newest read or finished action; an older read's answer is dropped.
+    latest: u64,
     busy: bool,
     notice: Option<Notice>,
     revision: u64,
@@ -164,6 +168,7 @@ impl Notifications {
                 me.changed(|s| {
                     s.os = Some(os);
                     s.do_not_disturb = do_not_disturb;
+                    s.latest += 1;
                     s.busy = false;
                     s.notice = notice;
                 });
@@ -182,9 +187,45 @@ impl Notifications {
     }
 
     /// Reads what the system allows now (on launch, when the panel opens, when the window gets
-    /// focus back from System Settings).
-    pub fn refresh(&self) -> bool {
-        self.act(|_| (false, None))
+    /// focus back from System Settings). Nobody asked for it, so the switch and buttons keep
+    /// working and the last action's result stays.
+    pub fn refresh(&self) {
+        let ticket = {
+            let mut s = self.shared();
+            s.reading += 1;
+            s.latest += 1;
+            s.latest
+        };
+        let me = self.clone();
+        let started = std::thread::Builder::new()
+            .name("notifications".into())
+            .spawn(move || {
+                let os = me.read(false);
+                let do_not_disturb = me.0.os.do_not_disturb();
+                me.changed(|s| {
+                    s.reading -= 1;
+                    if s.latest == ticket {
+                        s.os = Some(os);
+                        s.do_not_disturb = do_not_disturb;
+                    }
+                });
+            });
+        if let Err(e) = started {
+            self.changed(|s| {
+                s.reading -= 1;
+                s.notice = Some(Notice {
+                    words: format!("Couldn't check notifications: {e}"),
+                    warn: true,
+                });
+            });
+        }
+    }
+
+    /// The system has answered and nothing is running.
+    #[cfg(test)]
+    pub(super) fn is_idle(&self) -> bool {
+        let s = self.shared();
+        s.os.is_some() && !s.busy && s.reading == 0
     }
 
     /// Saves the switch first. Turning it on is the person asking for alerts, so macOS shows

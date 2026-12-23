@@ -43,6 +43,8 @@ pub(super) struct FakeOs {
     pub settings_opened: AtomicUsize,
     /// Do not disturb: posts are taken, but show no banner and make no sound.
     pub dnd: AtomicBool,
+    /// Held by a test to keep the system from answering yet.
+    pub answering: Mutex<()>,
 }
 
 impl FakeOs {
@@ -55,6 +57,7 @@ impl FakeOs {
             asked: AtomicUsize::new(0),
             settings_opened: AtomicUsize::new(0),
             dnd: AtomicBool::new(false),
+            answering: Mutex::new(()),
         })
     }
 
@@ -81,6 +84,7 @@ impl FakeOs {
 
 impl Os for FakeOs {
     fn permission(&self, ask: bool) -> Option<Permission> {
+        let _answering = self.answering.lock().unwrap();
         if ask {
             self.asked.fetch_add(1, Ordering::SeqCst);
         }
@@ -144,7 +148,7 @@ impl Desktop for NoWindows {
 /// Waits for the service's worker to finish its action, as the window's poll would.
 pub(super) fn idle(n: &Notifications) {
     let end = Instant::now() + Duration::from_secs(10);
-    while n.panel().is_none_or(|p| p.busy) {
+    while !n.is_idle() {
         assert!(
             Instant::now() < end,
             "the notifications worker never finished"

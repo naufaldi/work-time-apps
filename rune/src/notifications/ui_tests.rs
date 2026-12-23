@@ -54,7 +54,7 @@ fn settle(rt: &mut Runtime<App>) {
         rt.frame(1.0 / 60.0);
         rt.settle_all();
         rt.frame(1.0 / 60.0);
-        if rt.state.notify.panel().is_some_and(|p| !p.busy) {
+        if rt.state.notify.live().is_idle() {
             super::sync(&mut rt.state.notify);
             rt.frame(1.0 / 60.0);
             rt.settle_all();
@@ -212,6 +212,35 @@ fn a_blocked_system_marks_the_bell_and_offers_its_settings() {
         status(&rt).as_deref(),
         Some("Windows allows Work Time's notifications.")
     );
+}
+
+#[test]
+fn returning_to_the_window_keeps_the_panel_usable_and_its_last_result() {
+    let d = tempdir::new("ui-return");
+    let os = FakeOs::allowing();
+    let n = Notifications::new(&d.0, os.clone(), "windows");
+    let mut rt = window(&n);
+    click(&mut rt, "button", "Notifications");
+    click(&mut rt, "button", "Send a test");
+    let sent = notice(&rt);
+    assert!(sent.is_some());
+
+    super::on_window_focus(&mut rt.state, true);
+    settle(&mut rt);
+    assert_eq!(notice(&rt), sent, "coming back keeps the test's result");
+
+    let slow_system = os.answering.lock().unwrap();
+    super::on_window_focus(&mut rt.state, true);
+    super::sync(&mut rt.state.notify);
+    rt.frame(1.0 / 60.0);
+    rt.click_by_role("switch", "Desktop notifications");
+    drop(slow_system);
+    settle(&mut rt);
+    assert!(
+        !n.enabled(),
+        "the click that came back to the window counts"
+    );
+    assert!(!switch_on(&rt));
 }
 
 #[test]
