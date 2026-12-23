@@ -10,8 +10,16 @@ import linux
 import macos_dmg
 import release
 
-VERSION = "0.1.0-alpha.4"
-FIXES = [
+VERSION = "0.1.0-alpha.5"
+HIGHLIGHTS = [
+    "Activity is a main tab beside History, with clearer off, empty and paused states, week navigation that still reaches saved weeks while tracking is off, and a scrollable weekly ledger.",
+    "Today can show optional AI usage limits reported by Codex, Claude Code and agy, off until enabled for each tool; readings appear only while current and never count as focus.",
+    "The Account panel shows when sync last reached the server, persists that time per account across restarts, and explains the automatic sync timing.",
+    "Water reminder previews use the local calendar so the next reminder time stays correct across daylight-saving changes.",
+    "The notification bell says when Windows Do not disturb is silencing alerts, and notifications, Calendar and AI limits recheck when the window regains focus.",
+    "Windows sign-in completes the local callback before closing the browser connection, so the browser returns without a connection reset.",
+]
+ALPHA4_FIXES = [
     "Space pauses and resumes focus without opening Sign in.",
     "Today shows positive sub-minute effort and partial credit for very short focus.",
     "The Today `T` keycap appears only on Scene, where `T` works.",
@@ -25,7 +33,7 @@ FIXES = [
 class ReleaseAssets(unittest.TestCase):
     def _inputs(self, root: Path):
         root.mkdir(parents=True, exist_ok=True)
-        setup = root / "WorkTime-0.1.0-alpha.4-windows-x64-setup.exe"
+        setup = root / f"WorkTime-{VERSION}-windows-x64-setup.exe"
         exe = root / "work-time.exe"
         appimage = root / "work-time-linux-x64.AppImage"
         dmg = root / "work-time-macos-arm64.dmg"
@@ -171,13 +179,36 @@ class ReleaseAssets(unittest.TestCase):
                 "unsupported on Wayland",
             ]:
                 self.assertIn(required, notes)
-            for fix in FIXES:
+            for fix in HIGHLIGHTS:
                 self.assertIn(fix, notes)
+            for required in [
+                "AI usage limits",
+                "last reached the server",
+                "daylight-saving",
+                "Do not disturb",
+                "live production registration",
+                "Weekly activity is optional and local-only",
+                "not been exercised on a real profile",
+            ]:
+                self.assertIn(required, notes)
 
-    def test_install_notes_do_not_carry_alpha_4_highlights_to_other_versions(self):
-        notes = release.install_notes("1.2.3-rc.1")
-        self.assertNotIn("What's new in this alpha", notes)
-        self.assertIn("Windows x64 setup (recommended)", notes)
+    def test_install_notes_keep_alpha_4_fixes_for_that_version_and_omit_other_highlights(
+        self,
+    ):
+        alpha4 = release.install_notes("0.1.0-alpha.4")
+        self.assertIn("The seven audit fixes in this build:", alpha4)
+        for fix in ALPHA4_FIXES:
+            self.assertIn(fix, alpha4)
+        for highlight in HIGHLIGHTS:
+            self.assertNotIn(highlight, alpha4)
+        alpha5 = release.install_notes(VERSION)
+        self.assertIn("Highlights in this alpha build:", alpha5)
+        self.assertNotIn("The seven audit fixes in this build:", alpha5)
+        other = release.install_notes("1.2.3-rc.1")
+        self.assertNotIn("What's new in this alpha", other)
+        for highlight in HIGHLIGHTS:
+            self.assertNotIn(highlight, other)
+        self.assertIn("Windows x64 setup (recommended)", other)
 
     def test_assemble_rejects_missing_or_empty_inputs(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -216,7 +247,7 @@ class RunePackageWorkflow(unittest.TestCase):
     def test_one_parallel_workflow_builds_and_assembles_the_windows_setup(self):
         workflow = self.WORKFLOW
         self.assertIn('      - "packaging/windows-setup/**"', workflow)
-        self.assertIn("default: 0.1.0-alpha.4", workflow)
+        self.assertIn("default: 0.1.0-alpha.5", workflow)
         setup_job = workflow.split("  windows-x64-setup:\n", 1)
         self.assertEqual(len(setup_job), 2, "missing windows-x64-setup job")
         setup_body = setup_job[1].split("\n  macos-arm64:\n", 1)[0]
