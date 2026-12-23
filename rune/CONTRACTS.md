@@ -4,17 +4,18 @@ Short and binding for every crate under `rune/`. Change this file only through t
 
 ## Crates and owners
 
-| Path         | Crate                                                    | Owner             | Depends on                               |
-| ------------ | -------------------------------------------------------- | ----------------- | ---------------------------------------- |
-| `rune/`      | `work-time-rune` (lib `work_time_rune`, bin `work-time`) | NAU-420 / NAU-434 | `rune`, `work-time-ui`, `work-time-core` |
-| `rune/ui/`   | `work-time-ui` (lib `wt_ui`)                             | NAU-421           | `rune` only                              |
-| `rune/core/` | `work-time-core`                                         | NAU-422           | no `rune`, no UI                         |
+| Path          | Crate                                                    | Owner             | Depends on                               |
+| ------------- | -------------------------------------------------------- | ----------------- | ---------------------------------------- |
+| `rune/`       | `work-time-rune` (lib `work_time_rune`, bin `work-time`) | NAU-420 / NAU-434 | `rune`, `work-time-ui`, `work-time-core` |
+| `rune/ui/`    | `work-time-ui` (lib `wt_ui`)                             | NAU-421           | `rune` only                              |
+| `rune/core/`  | `work-time-core`                                         | NAU-422           | no `rune`, no UI                         |
+| `rune/quota/` | `work-time-quota`                                        | NAU-31            | no `rune`, no UI, no `work-time-core`    |
 
 The root owns `rune/Cargo.toml`, `rune/Cargo.lock`, `rune/rust-toolchain.toml`, `rune/.gitignore`, `rune/src/lib.rs`, `rune/src/main.rs`, `rune/src/app.rs`, `rune/src/wiring.rs`, `rune/src/engine.rs`, `rune/src/harness.rs`, `rune/src/tests.rs`, `rune/README.md` and this file. Feature crates never edit them; they ask the root owner.
 
 ## Building alone, then together
 
-- `rune/` is one Cargo workspace: `members = ["ui", "core", "src/shell"]` plus the root package, one `rune/Cargo.lock`, one `rust-toolchain.toml`. Build and test everything with `cargo test --locked --workspace`, or one crate with `-p work-time-core` / `-p work-time-ui`.
+- `rune/` is one Cargo workspace: `members = ["ui", "core", "foreground", "quota", "src/shell"]` plus the root package, one `rune/Cargo.lock`, one `rust-toolchain.toml`. Build and test everything with `cargo test --locked --workspace`, or one crate with `-p work-time-core` / `-p work-time-ui`.
 - A new crate (for example the shell at `rune/src/shell/`) may start standalone: its own `[workspace]` table and `Cargo.lock`, the root manifest adding it to `exclude`. Once it lands, the root owner opens one follow-up PR that moves it into `members`, adds the `path` dependency, deletes its sub-lock and `[workspace]` table, and wires it in.
 - When folding a crate in, keep the versions its own lock tested (`cargo update -p <crate> --precise <version>`), so the merge changes the graph only where Cargo must.
 - Rune line, identical everywhere (same URL and rev, so the lock holds one Rune):
@@ -54,7 +55,7 @@ Keys with Cmd/Ctrl/Alt held are left to the platform. A focused text field consu
 
 ## Element keys
 
-Root keys use the `nav/`, `screen/` and `bar` prefixes. Feature crates prefix theirs with their surface (`today/`, `scene/`, `history/`, `water/`, `mini/`) so keys never collide.
+Root keys use the `nav/`, `screen/` and `bar` prefixes. Feature crates prefix theirs with their surface (`today/`, `scene/`, `history/`, `water/`, `mini/`, `limits/`) so keys never collide.
 
 ## Proof
 

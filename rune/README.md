@@ -39,6 +39,18 @@ bash e2e/linux-real-flow.sh target/release/work-time <work dir> <screens dir>
 
 It checks the tray-driven timer, notifications sent once (a launch alert included, after a crash), the saved Pomodoro and drink across relaunches, quit during a focus, and a refused notification server.
 
+### AI limits
+
+Today can show what Codex, Claude Code and agy report about their own limits. Every tool is off until the person switches it on in Today's AI limits panel; the switches live in `<data dir>/ai-limits.json`. While Claude is off, the status line command reads and prints nothing. Switching a tool off ends a check that is still running. Readings are never stored except Claude's, never synced or exported, and never touch the timer or Activity.
+
+| Tool   | Read-only source                                                | When it is read                                                                      |
+| ------ | --------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Codex  | `codex app-server`, `account/rateLimits/read`                   | Switched on, Check now, and opening or returning to the window, at most every 10 min |
+| Claude | `rate_limits` that Claude Code sends to its status line command | Whenever Claude Code runs `work-time --claude-statusline`, which the person sets up  |
+| agy    | `agy usage --json` (agy 1.5.22 or later)                        | Switched on and Check now only; Google asks other apps not to run it on a timer      |
+
+A reading older than 30 minutes, a window past its reset and anything missing or malformed show as unknown with the reason, never as a number. Work Time opens no credential file, keychain or cookie for this and never shows, stores or logs what a tool printed. `claude-limits.json` holds only Claude's percentages or spend, reset times, API wait time and when they arrived. A second idle Claude Code session that repeats an unchanged number can keep that number looking current, because the input doesn't say when it was measured.
+
 ### Platform notes
 
 - **Windows:** the MSVC toolchain needs only the Visual Studio C++ build tools. For the GNU toolchain see Rune's README (MinGW binutils on `PATH`). Release builds use the Windows GUI subsystem and open only the Work Time window; debug builds keep the console subsystem and diagnostics. Capture `--licenses` output with redirected stdout (for example `Start-Process ... -RedirectStandardOutput`).
@@ -54,6 +66,7 @@ It checks the tray-driven timer, notifications sent once (a launch alert include
 | Path         | Crate                          | What                                                                                                                    |
 | ------------ | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
 | `src/`       | `work-time-rune`               | The joined app: window, surfaces (Today, Scene, History, Water), Calendar, notifications, accounts, and the root wiring |
+| `quota/`     | `work-time-quota`              | AI limits: reads what Codex, Claude Code and agy report, with no UI                                                     |
 | `src/shell/` | `work-time-shell` (`wt_shell`) | The one timer service, tray, mini window, quit and single instance                                                      |
 | `core/`      | `work-time-core`               | Timer, to-do ledger and data engine, no shell                                                                           |
 | `ui/`        | `work-time-ui` (`wt_ui`)       | Scene & Ledger components and the bundled fonts                                                                         |

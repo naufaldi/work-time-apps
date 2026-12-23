@@ -121,6 +121,10 @@ pub trait Host: 'static {
     fn up_next(&self, _ui: &Ui, _layer: &mut Vec<El>) -> Option<Beside> {
         None
     }
+    /// What AI limits shows there, under Calendar's.
+    fn ai_limits(&self, _ui: &Ui, _layer: &mut Vec<El>) -> Option<Beside> {
+        None
+    }
 }
 
 /// Something another module draws by the tools row.

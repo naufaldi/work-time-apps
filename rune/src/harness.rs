@@ -10,12 +10,14 @@ use rune::{Env, Runtime};
 use rune_notify::Permission;
 use work_time_core::notify::AlertMessage;
 use work_time_core::profile;
+use work_time_quota::Tools;
 use wt_shell::TimerHandle;
 
 use crate::account::auth::{AuthConfig, MemoryStore};
 use crate::app::SIZE;
 use crate::calendar::Calendar;
 use crate::launch::{Launch, Launched, assemble};
+use crate::limits::Limits;
 use crate::notifications::{Notifications, Os};
 use crate::wiring::AppState;
 
@@ -77,9 +79,16 @@ impl Rig {
         let read = clock.clone();
         let downloads = base.join("Downloads");
         std::fs::create_dir_all(&downloads).unwrap();
+        let clock_now: wt_shell::timer::Clock = Arc::new(move || read.load(Ordering::SeqCst));
         let (app, launched) = assemble(Launch {
             data_dir: base.to_path_buf(),
-            clock: Arc::new(move || read.load(Ordering::SeqCst)),
+            clock: clock_now.clone(),
+            limits: Limits::new(
+                base,
+                clock_now,
+                Tools::within(vec![base.join("tools")]),
+                "/Applications/Work Time.app/Contents/MacOS/work-time".into(),
+            ),
             notifications: Notifications::new(base, centre.clone(), "linux"),
             calendar: Calendar::from_env(),
             auth: AuthConfig::parse(None, None, None),

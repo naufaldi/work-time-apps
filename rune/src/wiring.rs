@@ -20,6 +20,7 @@ use crate::account::{self, AccountUi, Accounts, Request};
 use crate::calendar::{self, Calendar, CalendarState};
 use crate::engine::{self, Command, CommandKind, EngineStatus, Inbox, Update, redraws};
 use crate::history::{self, HistoryReply, HistoryRequest, HistoryState};
+use crate::limits::{self, Limits, LimitsState};
 use crate::notifications::{self, Notifications, NotifyState};
 use crate::scene::{self, Scene};
 use crate::today::{self, TodayCommand, TodayState};
@@ -72,6 +73,7 @@ impl Surface {
 pub struct Services {
     pub notifications: Notifications,
     pub calendar: Calendar,
+    pub limits: Limits,
     /// `None` in a headless render, which shows no account.
     pub accounts: Option<Accounts>,
 }
@@ -100,6 +102,7 @@ pub struct AppState {
     pub water: WaterState,
     pub calendar: CalendarState,
     pub notifications: NotifyState,
+    pub limits: LimitsState,
     pub account: AccountUi,
     pub extra: ExtraSheet,
     /// A refused or failed command, shown until dismissed.
@@ -133,6 +136,7 @@ impl AppState {
             water: WaterState::default(),
             calendar: CalendarState::new(services.calendar),
             notifications: NotifyState::new(services.notifications),
+            limits: LimitsState::new(services.limits),
             account: AccountUi::default(),
             extra: ExtraSheet::default(),
             notice: None,
@@ -312,6 +316,8 @@ impl wt_shell::Host for AppState {
         let scenery = prev.as_ref().is_some_and(|p| p.scenery != next.scenery);
         let draws = prev.as_ref().is_none_or(|p| redraws(p, next));
         let follows = self.follow(prev.as_ref());
+        let now = calendar::Host::now_ms(self);
+        let limits = limits::sync(&mut self.limits, now);
         // A tick landing mid-crossfade must not snap the scenery, so it stays animated until
         // the fade is over; otherwise a snapshot lands at once.
         if scenery {
@@ -322,7 +328,7 @@ impl wt_shell::Host for AppState {
         } else {
             tx.instant();
         }
-        draws || follows
+        draws || follows || limits
     }
 }
 
@@ -353,6 +359,9 @@ impl today::Host for AppState {
             calendar::UpNext::Quiet(el) => today::Beside::Trigger(el),
             calendar::UpNext::Strip(el) => today::Beside::Strip(el),
         })
+    }
+    fn ai_limits(&self, ui: &Ui, layer: &mut Vec<El>) -> Option<today::Beside> {
+        limits::beside(self, ui, layer)
     }
 }
 
@@ -503,6 +512,18 @@ impl notifications::Host for AppState {
     }
 }
 
+impl limits::Host for AppState {
+    fn limits(&self) -> &LimitsState {
+        &self.limits
+    }
+    fn limits_mut(&mut self) -> &mut LimitsState {
+        &mut self.limits
+    }
+    fn now_ms(&self) -> i64 {
+        calendar::Host::now_ms(self)
+    }
+}
+
 impl account::Host for AppState {
     fn account(&self) -> &AccountUi {
         &self.account
@@ -609,6 +630,7 @@ pub fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
         changed = true;
     }
     state.calendar_checked = now;
+    changed |= limits::sync(&mut state.limits, now);
     changed
 }
 
