@@ -15,6 +15,7 @@ pub mod limits;
 pub mod notifications;
 pub mod scene;
 pub mod today;
+pub mod updates;
 pub mod water;
 pub mod wiring;
 

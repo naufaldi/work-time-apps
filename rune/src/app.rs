@@ -13,7 +13,7 @@ use wt_ui::{Button, Mood, Segment, Sky, TextField, Ui, ViewSwitch, typography as
 
 use crate::engine::EngineStatus;
 use crate::wiring::{AppState, Event, Surface, dispatch, key_event, poll};
-use crate::{account, calendar, history, limits, notifications, scene, today, water};
+use crate::{account, calendar, history, limits, notifications, scene, today, updates, water};
 
 pub const TITLE: &str = "Work Time";
 pub const SIZE: (f32, f32) = (1100.0, 720.0);
@@ -22,6 +22,11 @@ pub const BAR_HEIGHT: f32 = 56.0;
 /// At this width and below the bar takes two rows, the switch across the top, so every control
 /// stays on screen at the minimum window size.
 pub const NARROW: f32 = 720.0;
+
+/// Below this width the bar drops the name and the long day count while it holds the update chip.
+const WIDE_WITH_UPDATE: f32 = 1420.0;
+/// Up to this width one row can't hold the day count beside the update chip.
+const TIGHT_WITH_UPDATE: f32 = 780.0;
 
 /// The bar's height at this window width.
 pub fn bar_height(ui: &Ui) -> f32 {
@@ -185,7 +190,8 @@ fn header(s: &AppState, cx: &mut Cx<AppState>, ui: &Ui, on_scene: bool, layer: &
     let c = ui.c;
     let sky = Sky::of(mood(s.snapshot()));
     let ink = if on_scene { sky.ink } else { c.ink };
-    let wide = ui.width > 1000.0;
+    let update = updates::shown(&s.updates);
+    let wide = ui.width > if update { WIDE_WITH_UPDATE } else { 1000.0 };
     let narrow = ui.width <= NARROW;
     let mut bar = row()
         .key("bar/row")
@@ -281,10 +287,13 @@ fn header(s: &AppState, cx: &mut Cx<AppState>, ui: &Ui, on_scene: bool, layer: &
             .color(if on_scene { ink } else { c.soft })
             .a11y_hidden(),
         );
-    bar = bar.child(daycount);
+    if narrow || !update || ui.width > TIGHT_WITH_UPDATE {
+        bar = bar.child(daycount);
+    }
     if narrow {
         bar = bar.child(el().grow(1.0));
     }
+    bar = bar.children(updates::chip(s, ui, layer));
     bar = bar.child(mini_button(ui, on_scene));
     bar = bar.child(notifications::bell(s, ui, layer));
     if s.snapshot().is_some() {
@@ -570,7 +579,8 @@ fn setup(s: &mut AppState, waker: Waker) {
     s.inbox().set_waker(waker.clone());
     s.calendar.live().set_waker(waker.clone());
     s.notifications.live().set_waker(waker.clone());
-    s.limits.live().set_waker(waker);
+    s.limits.live().set_waker(waker.clone());
+    s.updates.live().set_waker(waker);
 }
 
 fn on_poll(s: &mut AppState, _: f64, tx: &mut Tx) -> bool {
@@ -585,6 +595,7 @@ fn detached() -> AppState {
         notifications: crate::notifications::Notifications::local(&dir),
         calendar: crate::calendar::Calendar::from_env(),
         limits: limits::Limits::local(&dir, wt_shell::timer::system_clock()),
+        updates: updates::Updates::local(&dir),
         accounts: None,
     })
 }

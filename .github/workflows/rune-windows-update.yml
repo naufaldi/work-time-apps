@@ -1,0 +1,66 @@
+name: Rune Windows update
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/rune-windows-update.yml"
+      - "packaging/windows-setup/build.ps1"
+      - "packaging/windows-setup/work-time-setup.iss"
+      - "rune/Cargo.lock"
+      - "rune/e2e/windows-update.ps1"
+      - "rune/src/launch.rs"
+      - "rune/src/main.rs"
+      - "rune/src/updates/**"
+      - "rune/update/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rune-windows-update-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-x64-update:
+    name: Windows x64 in-app update
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      WORK_TIME_CLERK_ISSUER: ""
+      WORK_TIME_CLERK_CLIENT_ID: ""
+      WORK_TIME_CLERK_SIGN_UP_URL: ""
+      WORK_TIME_SYNC_URL: ""
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+    steps:
+      - name: Check out source
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Check the update crate on Windows
+        working-directory: rune
+        run: |
+          cargo clippy --locked -p work-time-update --all-targets -- -D warnings
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          cargo test --locked -p work-time-update
+      - name: Build the test-only app and checker
+        working-directory: rune
+        run: |
+          cargo build --locked --release -p work-time-update --example verify-setup
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          cargo build --locked --release --bin work-time --features e2e-update
+      - name: Check that packaging refuses the test-only app
+        run: |
+          python -c "import sys; sys.path.insert(0, 'packaging/rune'); import build; build.verify_payload(open('rune/target/release/work-time.exe', 'rb').read(), dict.fromkeys(build.KEYS, ''))"
+          if ($LASTEXITCODE -eq 0) { throw "packaging accepted an e2e-update build" }
+          $global:LASTEXITCODE = 0
+      - name: Update an installed copy
+        run: ./rune/e2e/windows-update.ps1 -Exe rune/target/release/work-time.exe -Verify rune/target/release/examples/verify-setup.exe -EvidenceDir windows-update-evidence
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: rune-windows-update-evidence
+          path: windows-update-evidence
+          if-no-files-found: ignore

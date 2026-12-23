@@ -21,6 +21,7 @@ use crate::account::{self, AccountUpdate, Accounts, Browser, EngineGate, Parts, 
 use crate::calendar::Calendar;
 use crate::limits::Limits;
 use crate::notifications::Notifications;
+use crate::updates::Updates;
 use crate::wiring::{AppState, Services};
 
 /// Everything a launch is made of that differs between the real app and a test.
@@ -30,6 +31,7 @@ pub struct Launch {
     pub notifications: Notifications,
     pub calendar: Calendar,
     pub limits: Limits,
+    pub updates: Updates,
     pub auth: Result<AuthConfig, AuthError>,
     pub tokens: Box<dyn TokenStore>,
     pub sync: Result<Option<SyncConfig>, String>,
@@ -45,6 +47,7 @@ impl Launch {
         Launch {
             notifications: Notifications::local(&data_dir),
             limits: Limits::local(&data_dir, clock.clone()),
+            updates: Updates::local(&data_dir),
             data_dir,
             clock,
             calendar: Calendar::from_env(),
@@ -82,14 +85,19 @@ pub struct Launched {
     pub running: Running,
     pub accounts: Accounts,
     pub calendar: Calendar,
+    pub updates: Updates,
 }
 
 impl Launched {
-    /// After `App::run` returns: the quit step and the timer, then the background services.
+    /// After `App::run` returns: the quit step and the timer, then the background services,
+    /// then the update the person closed the app for.
     pub fn finish(self) {
         self.running.finish();
         self.accounts.stop();
         self.calendar.stop();
+        if let Some(job) = self.updates.leaving_for() {
+            let _ = job.hand_over();
+        }
     }
 }
 
@@ -103,6 +111,7 @@ pub fn assemble(launch: Launch) -> CmdResult<(App<AppState>, Launched)> {
         notifications,
         calendar,
         limits,
+        updates,
         auth,
         tokens,
         sync,
@@ -152,14 +161,19 @@ pub fn assemble(launch: Launch) -> CmdResult<(App<AppState>, Launched)> {
         },
     });
     let app = {
-        let (notifications, calendar, accounts) =
-            (notifications.clone(), calendar.clone(), accounts.clone());
+        let (notifications, calendar, updates, accounts) = (
+            notifications.clone(),
+            calendar.clone(),
+            updates.clone(),
+            accounts.clone(),
+        );
         app.init(move || {
             let first = accounts.view();
             let mut state = AppState::new(Services {
                 notifications,
                 calendar,
                 limits,
+                updates,
                 accounts: Some(accounts),
             });
             account::receive(&mut state.account, AccountUpdate::View(first));
@@ -182,6 +196,7 @@ pub fn assemble(launch: Launch) -> CmdResult<(App<AppState>, Launched)> {
             running,
             accounts,
             calendar,
+            updates,
         },
     ))
 }

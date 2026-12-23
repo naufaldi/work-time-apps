@@ -12,7 +12,8 @@
 use rune::{Color, El, Key, KeyEvent, TextEdit, Tx};
 use work_time_core::commands::{ExtraFocusArgs, ResolveGapArgs};
 use work_time_core::engine::Engine;
-use work_time_core::model::{Alert, CmdResult, CommandError, GapAnswer, GapEdit, Snapshot};
+use work_time_core::model::{Alert, CmdResult, CommandError, GapAnswer, GapEdit, Phase, Snapshot};
+use work_time_update::apply::Job;
 use wt_shell::{Published, Shell, TimerHandle};
 use wt_ui::Ui;
 
@@ -24,6 +25,7 @@ use crate::limits::{self, Limits, LimitsState};
 use crate::notifications::{self, Notifications, NotifyState};
 use crate::scene::{self, Scene};
 use crate::today::{self, TodayCommand, TodayState};
+use crate::updates::{self, Updates, UpdatesState};
 use crate::water::{self, WaterRequest, WaterState};
 
 /// The five main surfaces of the Work Time window, in switch order.
@@ -74,6 +76,7 @@ pub struct Services {
     pub notifications: Notifications,
     pub calendar: Calendar,
     pub limits: Limits,
+    pub updates: Updates,
     /// `None` in a headless render, which shows no account.
     pub accounts: Option<Accounts>,
 }
@@ -103,6 +106,7 @@ pub struct AppState {
     pub calendar: CalendarState,
     pub notifications: NotifyState,
     pub limits: LimitsState,
+    pub updates: UpdatesState,
     pub account: AccountUi,
     pub extra: ExtraSheet,
     /// A refused or failed command, shown until dismissed.
@@ -137,6 +141,7 @@ impl AppState {
             calendar: CalendarState::new(services.calendar),
             notifications: NotifyState::new(services.notifications),
             limits: LimitsState::new(services.limits),
+            updates: UpdatesState::new(services.updates),
             account: AccountUi::default(),
             extra: ExtraSheet::default(),
             notice: None,
@@ -318,6 +323,8 @@ impl wt_shell::Host for AppState {
         let follows = self.follow(prev.as_ref());
         let now = calendar::Host::now_ms(self);
         let limits = limits::sync(&mut self.limits, now);
+        let resting = updates::Host::resting(self);
+        let updates = updates::sync(&mut self.updates, now, resting);
         // A tick landing mid-crossfade must not snap the scenery, so it stays animated until
         // the fade is over; otherwise a snapshot lands at once.
         if scenery {
@@ -328,7 +335,7 @@ impl wt_shell::Host for AppState {
         } else {
             tx.instant();
         }
-        draws || follows || limits
+        draws || follows || limits || updates
     }
 }
 
@@ -524,6 +531,38 @@ impl limits::Host for AppState {
     }
 }
 
+impl updates::Host for AppState {
+    fn updates(&self) -> &UpdatesState {
+        &self.updates
+    }
+    fn updates_mut(&mut self) -> &mut UpdatesState {
+        &mut self.updates
+    }
+    fn now_ms(&self) -> i64 {
+        calendar::Host::now_ms(self)
+    }
+    fn resting(&self) -> bool {
+        self.snapshot()
+            .is_some_and(|s| matches!(s.phase, "idle" | "breakOver"))
+    }
+    /// The timer has the last word: a focus the window hasn't heard of yet keeps the app open.
+    /// One that starts after this answer turns the quit into the usual question.
+    fn restart(&mut self, job: Job) {
+        let resting = self.timer().filter(|timer| {
+            timer
+                .read_wait(|e, _| matches!(e.phase(), Ok(Phase::Idle | Phase::BreakOver { .. })))
+                .unwrap_or(false)
+        });
+        if let Some(timer) = resting {
+            self.updates.live().leave_for(job);
+            timer.request_quit();
+        }
+    }
+    fn leave_account(&mut self) {
+        account::close(self);
+    }
+}
+
 impl account::Host for AppState {
     fn account(&self) -> &AccountUi {
         &self.account
@@ -533,6 +572,16 @@ impl account::Host for AppState {
     }
     fn phase(&self) -> Option<&str> {
         self.shell.snapshot.as_ref().map(|s| s.phase)
+    }
+    fn chip_width(&self, ui: &Ui) -> f32 {
+        if updates::shown(&self.updates) && ui.width > crate::app::NARROW {
+            (ui.width - 640.0).clamp(82.0, 260.0)
+        } else {
+            260.0
+        }
+    }
+    fn about(&self, ui: &Ui) -> Option<El> {
+        updates::about(self, ui)
     }
     fn send(&mut self, request: Request) {
         if let Some(accounts) = &self.accounts {
@@ -631,6 +680,10 @@ pub fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
     }
     state.calendar_checked = now;
     changed |= limits::sync(&mut state.limits, now);
+    if state.snapshot().is_some() {
+        let resting = updates::Host::resting(state);
+        changed |= updates::sync(&mut state.updates, now, resting);
+    }
     changed
 }
 

@@ -31,6 +31,14 @@ pub trait Host: 'static {
     fn account_mut(&mut self) -> &mut AccountUi;
     /// The open snapshot's phase name (`Snapshot::phase`), once the engine is ready.
     fn phase(&self) -> Option<&str>;
+    /// The widest the chip in the bar may be; a longer address is cut short.
+    fn chip_width(&self, _: &Ui) -> f32 {
+        260.0
+    }
+    /// The panel's last lines: this copy's version and its updates, when it has any.
+    fn about(&self, _: &Ui) -> Option<El> {
+        None
+    }
     /// Hands a request to the accounts service ([`super::Accounts::run`]).
     fn send(&mut self, request: Request);
 }
@@ -150,7 +158,7 @@ fn send<S: Host>(s: &mut S, request: Request) {
     s.send(request);
 }
 
-fn close<S: Host>(s: &mut S) {
+pub fn close<S: Host>(s: &mut S) {
     let a = s.account_mut();
     a.open = false;
     a.stage = Stage::Idle;
@@ -291,7 +299,7 @@ pub fn view<S: Host>(s: &S, cx: &mut Cx<S>, layer: &mut Vec<El>) -> Option<El> {
         .pr(14.0)
         .gap(8.0)
         .center_y()
-        .max_w(260.0)
+        .max_w(s.chip_width(&ui))
         .radius(radius::ROUND)
         .fill(ui.c.surface)
         .border(1.5, ui.c.line2)
@@ -367,6 +375,7 @@ fn panel<S: Host>(s: &S, ui: &Ui, v: &AccountView, title: &str) -> El {
         AuthStatus::Pending => pending::<S>(ui, v),
         _ => signed_out::<S>(ui, v, a, blocker),
     });
+    body.extend(s.about(ui));
     // As tall as the window allows, scrolling inside past that.
     wt_ui::overlay::panel(ui)
         .px(0.0)

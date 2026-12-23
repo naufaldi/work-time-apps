@@ -51,6 +51,20 @@ Today can show what Codex, Claude Code and agy report about their own limits. Ev
 
 A reading older than 30 minutes, a window past its reset and anything missing or malformed show as unknown with the reason, never as a number. Work Time opens no credential file, keychain or cookie for this and never shows, stores or logs what a tool printed. `claude-limits.json` holds only Claude's percentages or spend, reset times, API wait time and when they arrived. A second idle Claude Code session that repeats an unchanged number can keep that number looking current, because the input doesn't say when it was measured.
 
+### Updates (Windows setup only)
+
+A copy installed by the Windows per-user setup looks for a newer version at launch and every 12 hours, by reading GitHub's public release list. It sends no account, device or usage data; GitHub sees the request's IP address. **Account → Check for updates** looks at once.
+
+- **Channel:** an alpha copy is offered newer alphas and stable releases. A stable copy is offered only stable releases. Drafts, equal or older versions and releases without a Windows setup are never offered.
+- **Asking:** nothing downloads until **Download update** and nothing installs until **Restart to update**, which waits while a focus or break is under way. **Later** hides that version for 7 days.
+- **Installing:** the app quits normally, a copy of it in `<data dir>/updates` runs the setup silently, then Work Time opens again. If the setup fails, the previous program is put back and the app says so. App data, settings and account profiles aren't touched.
+- **Trust:** a setup runs only if Windows accepts its signature, including a revocation check, its signer is a publisher compiled into the running app, and its signed version details name Work Time, the offered version and the setup file. It is checked after the download and again just before it runs. Release checksums aren't used as proof.
+- **Until a publisher exists:** `trust::publishers()` in `update/src/trust.rs` is empty, so release builds name the new version and open its release page, and never install it themselves.
+- **First update:** a build without this feature (alpha.5 and older), or without a publisher, needs its next setup downloaded and run by hand once. The setup upgrades it in place.
+- **Portable copies** never look for updates or change themselves. macOS and Linux have no updater.
+
+`e2e/windows-update.ps1` runs the whole flow on a hosted Windows runner with throwaway certificates and a build made with `--features e2e-update`. That feature is test-only and packaging refuses it.
+
 ### Platform notes
 
 - **Windows:** the MSVC toolchain needs only the Visual Studio C++ build tools. For the GNU toolchain see Rune's README (MinGW binutils on `PATH`). Release builds use the Windows GUI subsystem and open only the Work Time window; debug builds keep the console subsystem and diagnostics. Capture `--licenses` output with redirected stdout (for example `Start-Process ... -RedirectStandardOutput`).
@@ -67,6 +81,7 @@ A reading older than 30 minutes, a window past its reset and anything missing or
 | ------------ | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
 | `src/`       | `work-time-rune`               | The joined app: window, surfaces (Today, Scene, History, Water), Calendar, notifications, accounts, and the root wiring |
 | `quota/`     | `work-time-quota`              | AI limits: reads what Codex, Claude Code and agy report, with no UI                                                     |
+| `update/`    | `work-time-update`             | Windows updates: finds, downloads, verifies and installs newer versions, with no UI                                     |
 | `src/shell/` | `work-time-shell` (`wt_shell`) | The one timer service, tray, mini window, quit and single instance                                                      |
 | `core/`      | `work-time-core`               | Timer, to-do ledger and data engine, no shell                                                                           |
 | `ui/`        | `work-time-ui` (`wt_ui`)       | Scene & Ledger components and the bundled fonts                                                                         |

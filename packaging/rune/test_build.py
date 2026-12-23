@@ -70,6 +70,7 @@ class DesktopBuild(unittest.TestCase):
             b"work-time-sync-staging.example.invalid",
             b"e2e_advance",
             b"clock-offset-ms",
+            b"update-test.json",
             b"CLERK_SECRET_KEY",
             b"pk_test_",
             b"sk_live_",

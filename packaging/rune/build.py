@@ -27,6 +27,7 @@ FORBIDDEN_MARKERS = (
     b"clock-offset-ms",
     b"WORK_TIME_E2E",
     b"e2e-clock",
+    b"update-test.json",
     b"WORK_TIME_PREVIEW",
     b"work-time-sync-staging",
     b"clerk.accounts",
