@@ -41,6 +41,15 @@ class SetupScript(unittest.TestCase):
         ):
             self.assertNotIn(forbidden.lower(), ISS.lower())
 
+    def test_signed_setup_names_its_product_version_and_file_for_the_updater(self):
+        setup = section("Setup")
+        for line in (
+            "VersionInfoProductName=Work Time",
+            "VersionInfoProductTextVersion={#AppVersion}",
+            "VersionInfoOriginalFileName={#OutputBaseFilename}.exe",
+        ):
+            self.assertIn(line, setup.splitlines())
+
     def test_setup_creates_stable_shortcut_notices_and_uninstall(self):
         icons = section("Icons")
         self.assertRegex(

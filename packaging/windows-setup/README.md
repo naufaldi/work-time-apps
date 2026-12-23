@@ -8,6 +8,14 @@ An optional, opt-in setup for Windows x64 that installs Work Time for the curren
 - Notices: the installer copies `LICENSES/` beside the executable. The executable and setup are Authenticode-signed when a reviewed publisher is configured in `packaging/rune/windows-trust.json`; while that list is empty they are unsigned like the portable standalone exe, so SmartScreen may warn. Do not bypass security controls.
 - The setup never runs on portable launch, never installs machine-wide, and never starts Work Time automatically.
 
+## Updates from inside the app
+
+Work Time runs this setup itself to [update an installed copy](../../rune/README.md#updates-windows-setup-only). Three things here are part of that contract:
+
+- `AppId` and the default per-user folder stay the same, so a newer setup replaces the older copy in place.
+- The asset stays `WorkTime-<version>-windows-x64-setup.exe`, and `ProductName`, `ProductVersion` (with any `-alpha.N`) and `OriginalFilename` in its version details match. The app refuses a setup that says anything else.
+- The setup must be signed by a publisher the installed app already names. Changing publisher needs one release that names both.
+
 ## Build and test
 
 `.github/workflows/rune-windows-setup.yml` builds an offline test setup on pull requests and manual non-production runs. A manual run from `main` with **production** checked builds a private production candidate with the same reviewed settings and guard as `packaging/rune/build.py`; it does not publish a release. It also requires the console-free GUI Work Time executable and a `handoff_public_key` input: the production setup is encrypted with RSA-OAEP-SHA256 wrapping an AES-256-CBC/HMAC-SHA256 envelope, the plaintext setup is deleted on the runner, and only the encrypted handoff and checksums are uploaded as the production artifact. No plaintext production binary is placed in public artifacts. Test builds also run an encryption/decryption roundtrip check.

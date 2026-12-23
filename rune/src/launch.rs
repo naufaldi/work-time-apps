@@ -21,6 +21,7 @@ use crate::account::{self, AccountUpdate, Accounts, Browser, EngineGate, Parts, 
 use crate::calendar::Calendar;
 use crate::limits::Limits;
 use crate::notifications::Notifications;
+use crate::updates::Updates;
 use crate::wiring::{AppState, Services};
 
 /// Everything a launch is made of that differs between the real app and a test.
@@ -30,6 +31,7 @@ pub struct Launch {
     pub notifications: Notifications,
     pub calendar: Calendar,
     pub limits: Limits,
+    pub updates: Updates,
     pub auth: Result<AuthConfig, AuthError>,
     pub tokens: Box<dyn TokenStore>,
     pub sync: Result<Option<SyncConfig>, String>,
@@ -45,6 +47,7 @@ impl Launch {
         Launch {
             notifications: Notifications::local(&data_dir),
             limits: Limits::local(&data_dir, clock.clone()),
+            updates: Updates::local(&data_dir),
             data_dir,
             clock,
             calendar: Calendar::from_env(),
@@ -103,6 +106,7 @@ pub fn assemble(launch: Launch) -> CmdResult<(App<AppState>, Launched)> {
         notifications,
         calendar,
         limits,
+        updates,
         auth,
         tokens,
         sync,
@@ -152,14 +156,19 @@ pub fn assemble(launch: Launch) -> CmdResult<(App<AppState>, Launched)> {
         },
     });
     let app = {
-        let (notifications, calendar, accounts) =
-            (notifications.clone(), calendar.clone(), accounts.clone());
+        let (notifications, calendar, updates, accounts) = (
+            notifications.clone(),
+            calendar.clone(),
+            updates.clone(),
+            accounts.clone(),
+        );
         app.init(move || {
             let first = accounts.view();
             let mut state = AppState::new(Services {
                 notifications,
                 calendar,
                 limits,
+                updates,
                 accounts: Some(accounts),
             });
             account::receive(&mut state.account, AccountUpdate::View(first));
@@ -186,7 +195,17 @@ pub fn assemble(launch: Launch) -> CmdResult<(App<AppState>, Launched)> {
     ))
 }
 
-/// Runs the app with the real system. Returns when it quits.
+static UPDATES: OnceLock<Updates> = OnceLock::new();
+
+/// The process's last step, after the timer has closed its data: starts the update the person
+/// quit for. Rune ends the process here, so nothing after `App::run` would get to do it.
+fn hand_over_to_update() {
+    if let Some(update) = UPDATES.get().and_then(Updates::leaving_for) {
+        let _ = update.hand_over();
+    }
+}
+
+/// Runs the app with the real system.
 pub fn launch() {
     if !wt_shell::identity::claim() {
         return;
@@ -194,7 +213,10 @@ pub fn launch() {
     if let Err(e) = crate::notifications::register_identity() {
         eprintln!("work-time: notifications identity: {e}");
     }
-    let (app, launched) = match assemble(Launch::system()) {
+    let system = Launch::system();
+    let _ = UPDATES.set(system.updates.clone());
+    rune::fast_exit(hand_over_to_update);
+    let (app, launched) = match assemble(system) {
         Ok(started) => started,
         Err(e) => {
             eprintln!("work-time: couldn't start: {e}");

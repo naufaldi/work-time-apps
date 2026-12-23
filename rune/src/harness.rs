@@ -19,6 +19,7 @@ use crate::calendar::Calendar;
 use crate::launch::{Launch, Launched, assemble};
 use crate::limits::Limits;
 use crate::notifications::{Notifications, Os};
+use crate::updates::Updates;
 use crate::wiring::AppState;
 
 /// 2026-12-15 09:00 UTC.
@@ -80,6 +81,10 @@ impl Rig {
     }
 
     pub fn launch_at(base: &Path, now: i64, size: (f32, f32)) -> Rig {
+        Self::launch_with(base, now, size, Updates::local(base))
+    }
+
+    pub fn launch_with(base: &Path, now: i64, size: (f32, f32), updates: Updates) -> Rig {
         let clock = Arc::new(AtomicI64::new(now));
         let centre = Arc::new(Centre::default());
         let read = clock.clone();
@@ -95,6 +100,7 @@ impl Rig {
                 Tools::within(vec![base.join("tools")]),
                 "/Applications/Work Time.app/Contents/MacOS/work-time".into(),
             ),
+            updates,
             notifications: Notifications::new(base, centre.clone(), "linux"),
             calendar: Calendar::from_env(),
             auth: AuthConfig::parse(None, None, None),

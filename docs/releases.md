@@ -43,6 +43,12 @@ The baseline Windows build is unsigned. The Mac app uses an ad hoc signature and
 2. Reconnect. Choose **Account → Register** and expect **Create your account** without an invitation. Complete Google registration and return to Work Time. Sign out of the app and browser, then use **Sign in** with Google. Confirm the correct account returns without a Calendar grant.
 3. Verify [two-profile sync and account isolation](deployment.md#verify-before-distribution) with this build. Record the commit, package hashes, OS versions and results. Hold publication if any required flow fails or remains untested.
 
+## Offer the release as an update
+
+Installed Windows copies with the [updater](../rune/README.md#updates-windows-setup-only) see a release as soon as it is public with its Windows setup attached. They can install it only when the setup is signed by a publisher their build names. Until Work Time has a trusted publisher, they link to the release page instead. Say in the release notes that alpha.5 and older need one manual setup.
+
+Withdrawing a release or marking it as a draft stops new offers. It doesn't change copies that already updated, and the app never installs an older version over a newer one.
+
 ## Publish or withdraw
 
 Publish only with release approval. Tag the tested commit, attach the verified files, notices, install notes and checksums, and state platform requirements, signing status and known limits. Verify the public downloads against the recorded hashes. Don't change or replace an existing release's assets.

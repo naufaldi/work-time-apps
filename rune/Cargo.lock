@@ -1949,6 +1949,7 @@ dependencies = [
  "work-time-quota",
  "work-time-shell",
  "work-time-ui",
+ "work-time-update",
 ]
 
 [[package]]
@@ -1966,6 +1967,16 @@ version = "0.1.0"
 dependencies = [
  "rune",
  "rune-headless",
+]
+
+[[package]]
+name = "work-time-update"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "ureq",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

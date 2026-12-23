@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use rune::{PowerEvent, QuitReason, QuitResponse, Tx};
 use support::{App, MIN, Rig, T0, temp_dir};
 use work_time_core::mini::PrimaryAction;
+use work_time_core::model::Phase;
 use work_time_core::profile;
 use wt_shell::lifecycle;
 use wt_shell::timer::TrayAction;
@@ -155,6 +156,33 @@ fn quit_during_a_focus_asks_first_and_every_other_phase_quits_at_once() {
     let s = rig.until(|s| s.phase != "focus");
     assert_eq!(s.phase, "idle", "quit ends the focus as partial");
     assert_eq!(s.today.pomodoros, 0);
+    rig.stop();
+}
+
+#[test]
+fn closing_for_an_update_and_starting_a_focus_never_both_happen() {
+    let rig = Rig::start("update-first", T0);
+    assert!(rig.timer.close_if_resting());
+    assert_eq!(rig.windows.quit_now_at_least(1), 1);
+    rig.timer.tray(TrayAction::Primary);
+    rig.timer.mini_primary(PrimaryAction::StartFocus);
+    assert!(
+        rig.timer
+            .apply_wait(|e, now| e.start_focus(now, None))
+            .is_err()
+    );
+    let phase = rig.timer.read_wait(|e, _| e.phase().unwrap()).unwrap();
+    assert_eq!(phase, Phase::Idle, "no focus for the quit to end");
+    rig.stop();
+
+    let rig = Rig::start("focus-first", T0);
+    rig.timer.tray(TrayAction::Primary);
+    assert!(!rig.timer.close_if_resting());
+    assert_eq!(rig.windows.quit_now.load(Ordering::SeqCst), 0);
+    rig.clock.advance(MIN);
+    rig.timer.tray(TrayAction::Primary);
+    rig.until(|s| s.paused);
+    assert!(!rig.timer.close_if_resting(), "nor during a paused focus");
     rig.stop();
 }
 

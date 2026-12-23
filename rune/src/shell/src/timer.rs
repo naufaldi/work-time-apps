@@ -210,6 +210,19 @@ impl Timer {
         }
     }
 
+    /// Quits for an update if no focus, break or question is under way, and says whether it did.
+    pub fn close_if_resting(&mut self) -> bool {
+        let now = self.now();
+        if let Ok(alerts) = self.engine.tick(now) {
+            self.deliver(&alerts);
+        }
+        let resting = matches!(self.phase(), Ok(Phase::Idle | Phase::BreakOver { .. }));
+        if resting {
+            self.desktop.quit_now();
+        }
+        resting
+    }
+
     /// The last step before the process ends: closes an Outside-cycle gap (P7).
     pub fn confirm_quit(&mut self) -> CmdResult<Snapshot> {
         self.apply(|e, now| e.confirm_quit(now))
@@ -227,6 +240,7 @@ enum Cmd {
     Tray(TrayAction),
     Reconcile,
     QuitRequest,
+    CloseIfResting(Sender<bool>),
     Quit(Sender<()>),
 }
 
@@ -320,6 +334,31 @@ fn without_engine(desktop: &dyn Desktop, rx: Receiver<Cmd>) {
     }
 }
 
+/// After the timer agreed to close for an update: nothing may start or change a session any more,
+/// so the quit that is on its way can't end one.
+fn closing(mut timer: Timer, rx: Receiver<Cmd>) {
+    while let Ok(cmd) = rx.recv() {
+        match cmd {
+            Cmd::Read(f) => timer.read(f),
+            Cmd::QuitRequest => timer.desktop.quit_now(),
+            Cmd::CloseIfResting(reply) => {
+                let _ = reply.send(true);
+            }
+            Cmd::Quit(reply) => {
+                let _ = timer.confirm_quit();
+                let _ = reply.send(());
+                return;
+            }
+            Cmd::Apply(_, Some(reply)) => {
+                let _ = reply.send(Err(CommandError::NotAllowed(
+                    "Work Time is closing to update.".into(),
+                )));
+            }
+            _ => {}
+        }
+    }
+}
+
 fn run(mut timer: Timer, rx: Receiver<Cmd>) {
     let mut due = Instant::now() + TICK;
     loop {
@@ -353,6 +392,13 @@ fn run(mut timer: Timer, rx: Receiver<Cmd>) {
                 due = Instant::now() + TICK;
             }
             Ok(Cmd::QuitRequest) => timer.quit_request(),
+            Ok(Cmd::CloseIfResting(reply)) => {
+                let agreed = timer.close_if_resting();
+                let _ = reply.send(agreed);
+                if agreed {
+                    return closing(timer, rx);
+                }
+            }
             Ok(Cmd::Quit(reply)) => {
                 let _ = timer.confirm_quit();
                 let _ = reply.send(());
@@ -447,6 +493,13 @@ impl TimerHandle {
     /// False when the timer thread is gone, so the caller quits on its own.
     pub fn request_quit(&self) -> bool {
         self.tx.send(Cmd::QuitRequest).is_ok()
+    }
+
+    /// Closes the app for an update unless a session is under way ([`Timer::close_if_resting`]).
+    /// Once this says true, no session can start. Waits for the timer's answer.
+    pub fn close_if_resting(&self) -> bool {
+        let (reply, answer) = mpsc::channel();
+        self.tx.send(Cmd::CloseIfResting(reply)).is_ok() && answer.recv().unwrap_or(false)
     }
 
     /// Runs the quit step (`confirm_quit`) and stops the timer. Waits a few seconds at most.
