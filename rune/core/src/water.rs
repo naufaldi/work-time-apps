@@ -7,7 +7,7 @@
 //!
 //! A drink carries the amount of the serving it was logged with. Drinks logged before amounts
 //! existed keep a NULL amount: they still count as drinks and are never given a guessed volume.
-use chrono::{Local, LocalResult, TimeZone, Timelike};
+use chrono::{Local, LocalResult, NaiveDate, TimeZone, Timelike};
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -357,38 +357,97 @@ pub fn save_hours(conn: &mut Connection, hours: Option<(i64, i64)>) -> CmdResult
     Ok(())
 }
 
-/// Local midnight of the day `ms` falls on, and the minute of that day.
-fn local_minute(ms: i64) -> Option<(i64, i64)> {
-    match Local.timestamp_millis_opt(ms) {
-        LocalResult::Single(t) | LocalResult::Ambiguous(t, _) => {
-            let minute = i64::from(t.hour() * 60 + t.minute());
-            let midnight = crate::engine::local_midnight_bounds(ms).0;
-            Some((midnight, minute))
+/// Local wall clock: a civil day plus minutes after local midnight within that day.
+type LocalMinute = (NaiveDate, i64);
+
+/// Converts between epoch instants and local wall time, so work hours are resolved on the
+/// local calendar instead of by adding wall minutes to midnight.
+trait Zone {
+    fn local_minute(&self, ms: i64) -> Option<LocalMinute>;
+    fn at_minute(&self, day: NaiveDate, minute: i64) -> LocalResult<i64>;
+}
+
+struct LocalZone;
+
+impl Zone for LocalZone {
+    fn local_minute(&self, ms: i64) -> Option<LocalMinute> {
+        match Local.timestamp_millis_opt(ms) {
+            LocalResult::Single(t) | LocalResult::Ambiguous(t, _) => Some((
+                t.date_naive(),
+                i64::from(t.hour()) * 60 + i64::from(t.minute()),
+            )),
+            LocalResult::None => None,
         }
-        LocalResult::None => None,
+    }
+
+    fn at_minute(&self, day: NaiveDate, minute: i64) -> LocalResult<i64> {
+        let Some(naive) = day.and_hms_opt((minute / 60) as u32, (minute % 60) as u32, 0) else {
+            return LocalResult::None;
+        };
+        match Local.from_local_datetime(&naive) {
+            LocalResult::Single(t) => LocalResult::Single(t.timestamp_millis()),
+            LocalResult::Ambiguous(a, b) => {
+                LocalResult::Ambiguous(a.timestamp_millis(), b.timestamp_millis())
+            }
+            LocalResult::None => LocalResult::None,
+        }
     }
 }
 
-fn in_hours(window: Option<(i64, i64)>, now: i64) -> bool {
-    match (window, local_minute(now)) {
+/// The first instant after `after` at or past local wall time `minute` on `day`. A wall time a
+/// DST change skips moves on to the first valid local minute; a repeated wall time keeps its
+/// earliest occurrence after `after`.
+fn first_local_instant<Z: Zone>(zone: &Z, day: NaiveDate, minute: i64, after: i64) -> Option<i64> {
+    let mut day = day;
+    let mut minute = minute;
+    for _ in 0..(24 * 60) {
+        if minute >= 24 * 60 {
+            day = day.succ_opt()?;
+            minute -= 24 * 60;
+        }
+        match zone.at_minute(day, minute) {
+            LocalResult::Single(t) if t > after => return Some(t),
+            LocalResult::Ambiguous(a, b) => {
+                if a > after {
+                    return Some(a);
+                }
+                if b > after {
+                    return Some(b);
+                }
+            }
+            _ => {}
+        }
+        minute += 1;
+    }
+    None
+}
+
+fn in_hours_in<Z: Zone>(zone: &Z, window: Option<(i64, i64)>, now: i64) -> bool {
+    match (window, zone.local_minute(now)) {
         (Some((from, to)), Some((_, m))) => from <= m && m < to,
         _ => true,
     }
 }
 
+fn in_hours(window: Option<(i64, i64)>, now: i64) -> bool {
+    in_hours_in(&LocalZone, window, now)
+}
+
 /// The first moment at or after `at` that lies inside work hours.
-fn into_hours(window: Option<(i64, i64)>, at: i64) -> i64 {
+fn into_hours_in<Z: Zone>(zone: &Z, window: Option<(i64, i64)>, at: i64) -> i64 {
     let Some((from, to)) = window else {
         return at;
     };
-    let Some((midnight, m)) = local_minute(at) else {
+    let Some((day, m)) = zone.local_minute(at) else {
         return at;
     };
     if m < from {
-        midnight + from * 60_000
+        first_local_instant(zone, day, from, at).unwrap_or(at)
     } else if m >= to {
-        let next = crate::engine::local_midnight_bounds(at).1;
-        next + from * 60_000
+        let Some(next) = day.succ_opt() else {
+            return at;
+        };
+        first_local_instant(zone, next, from, at).unwrap_or(at)
     } else {
         at
     }
@@ -396,12 +455,16 @@ fn into_hours(window: Option<(i64, i64)>, at: i64) -> i64 {
 
 /// When a reminder due at `due` can actually come: as is inside work hours, or the next start
 /// of work hours. One already overdue while work hours are over comes at the next start.
-fn next_in_hours(window: Option<(i64, i64)>, due: i64, now: i64) -> i64 {
-    if due <= now && !in_hours(window, now) {
-        into_hours(window, now)
+fn next_in_hours_in<Z: Zone>(zone: &Z, window: Option<(i64, i64)>, due: i64, now: i64) -> i64 {
+    if due <= now && !in_hours_in(zone, window, now) {
+        into_hours_in(zone, window, now)
     } else {
-        into_hours(window, due)
+        into_hours_in(zone, window, due)
     }
+}
+
+fn next_in_hours(window: Option<(i64, i64)>, due: i64, now: i64) -> i64 {
+    next_in_hours_in(&LocalZone, window, due, now)
 }
 
 pub fn settings(conn: &Connection) -> CmdResult<WaterSettings> {
@@ -921,4 +984,135 @@ pub fn view(
         default_serving_id,
         drinks,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::Utc;
+
+    /// US Eastern in 2026: clocks jump forward on 2026-03-08 02:00 EST and fall back on
+    /// 2026-11-01 02:00 EDT.
+    struct Eastern2026 {
+        standard_ms: i64,
+        daylight_ms: i64,
+        spring_utc: i64,
+        fall_utc: i64,
+    }
+
+    impl Eastern2026 {
+        fn new() -> Self {
+            Self {
+                standard_ms: -5 * 60 * 60_000,
+                daylight_ms: -4 * 60 * 60_000,
+                spring_utc: 1_772_953_200_000,
+                fall_utc: 1_793_512_800_000,
+            }
+        }
+
+        fn offset(&self, ms: i64) -> i64 {
+            if (self.spring_utc..self.fall_utc).contains(&ms) {
+                self.daylight_ms
+            } else {
+                self.standard_ms
+            }
+        }
+    }
+
+    impl Zone for Eastern2026 {
+        fn local_minute(&self, ms: i64) -> Option<LocalMinute> {
+            let t = Utc.timestamp_millis_opt(ms + self.offset(ms)).single()?;
+            Some((
+                t.date_naive(),
+                i64::from(t.hour()) * 60 + i64::from(t.minute()),
+            ))
+        }
+
+        fn at_minute(&self, day: NaiveDate, minute: i64) -> LocalResult<i64> {
+            let Some(naive) = day.and_hms_opt((minute / 60) as u32, (minute % 60) as u32, 0) else {
+                return LocalResult::None;
+            };
+            let utc = Utc.from_utc_datetime(&naive).timestamp_millis();
+            let mut valid: Vec<i64> = [self.standard_ms, self.daylight_ms]
+                .into_iter()
+                .map(|offset| utc - offset)
+                .filter(|&candidate| self.offset(candidate) == utc - candidate)
+                .collect();
+            valid.sort_unstable();
+            match valid.as_slice() {
+                [] => LocalResult::None,
+                [t] => LocalResult::Single(*t),
+                [a, b, ..] => LocalResult::Ambiguous(*a, *b),
+            }
+        }
+    }
+
+    const WORK_HOURS: Option<(i64, i64)> = Some((9 * 60, 17 * 60));
+
+    fn date(y: i32, m: u32, d: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(y, m, d).unwrap()
+    }
+
+    #[test]
+    fn after_hours_preview_lands_on_local_nine_across_spring_forward() {
+        let z = Eastern2026::new();
+        let now = 1_772_938_800_000; // 2026-03-07 22:00 EST
+        let due = now + 30 * 60_000;
+        let next = next_in_hours_in(&z, WORK_HOURS, due, now);
+        assert_eq!(next, 1_772_974_800_000); // 2026-03-08 09:00 EDT
+        assert_eq!(next - now, 600 * 60_000);
+        assert_eq!(z.local_minute(next), Some((date(2026, 3, 8), 9 * 60)));
+    }
+
+    #[test]
+    fn after_hours_preview_lands_on_local_nine_across_fall_back() {
+        let z = Eastern2026::new();
+        let now = 1_793_498_400_000; // 2026-10-31 22:00 EDT
+        let due = now + 30 * 60_000;
+        let next = next_in_hours_in(&z, WORK_HOURS, due, now);
+        assert_eq!(next, 1_793_541_600_000); // 2026-11-01 09:00 EST
+        assert_eq!(next - now, 720 * 60_000);
+        assert_eq!(z.local_minute(next), Some((date(2026, 11, 1), 9 * 60)));
+    }
+
+    #[test]
+    fn after_hours_preview_stays_on_local_nine_on_an_ordinary_day() {
+        let z = Eastern2026::new();
+        let now = 1_797_303_600_000; // 2026-12-14 22:00 EST
+        let due = now + 30 * 60_000;
+        let next = next_in_hours_in(&z, WORK_HOURS, due, now);
+        assert_eq!(next, 1_797_343_200_000); // 2026-12-15 09:00 EST
+        assert_eq!(next - now, 660 * 60_000);
+        assert_eq!(z.local_minute(next), Some((date(2026, 12, 15), 9 * 60)));
+    }
+
+    #[test]
+    fn a_work_start_skipped_by_a_dst_gap_lands_at_the_first_valid_moment() {
+        let z = Eastern2026::new();
+        let at = 1_772_949_600_000; // 2026-03-08 01:00 EST, before 02:30
+        let next = into_hours_in(&z, Some((2 * 60 + 30, 5 * 60)), at);
+        assert_eq!(next, 1_772_953_200_000); // 03:00 EDT, the first valid local moment
+        assert_eq!(z.local_minute(next), Some((date(2026, 3, 8), 3 * 60)));
+        assert!(in_hours_in(&z, Some((2 * 60 + 30, 5 * 60)), next));
+    }
+
+    #[test]
+    fn an_ambiguous_work_start_uses_the_first_occurrence_after_now() {
+        let z = Eastern2026::new();
+        let window = Some((60 + 30, 5 * 60));
+        let before = 1_793_507_400_000; // 2026-11-01 00:30 EDT
+        assert_eq!(
+            into_hours_in(&z, window, before),
+            1_793_511_000_000, // 01:30 EDT, the first occurrence
+        );
+        let repeated = 1_793_513_700_000; // 2026-11-01 01:15 EST, after 01:30 EDT
+        assert_eq!(
+            into_hours_in(&z, window, repeated),
+            1_793_514_600_000, // 01:30 EST, the next occurrence
+        );
+        assert_eq!(
+            z.local_minute(1_793_514_600_000),
+            Some((date(2026, 11, 1), 60 + 30))
+        );
+    }
 }
