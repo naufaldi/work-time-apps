@@ -11,6 +11,7 @@ pub mod calendar;
 pub mod engine;
 pub mod history;
 pub mod launch;
+pub mod limits;
 pub mod notifications;
 pub mod scene;
 pub mod today;

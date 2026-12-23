@@ -1912,6 +1912,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "work-time-quota"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "rustix",
+ "serde",
+ "serde_json",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "work-time-rune"
 version = "0.1.0"
 dependencies = [
@@ -1935,6 +1946,7 @@ dependencies = [
  "winresource",
  "work-time-core",
  "work-time-foreground",
+ "work-time-quota",
  "work-time-shell",
  "work-time-ui",
 ]

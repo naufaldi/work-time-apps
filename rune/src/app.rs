@@ -13,7 +13,7 @@ use wt_ui::{Button, Mood, Segment, Sky, TextField, Ui, ViewSwitch, typography as
 
 use crate::engine::EngineStatus;
 use crate::wiring::{AppState, Event, Surface, dispatch, key_event, poll};
-use crate::{account, calendar, history, notifications, scene, today, water};
+use crate::{account, calendar, history, limits, notifications, scene, today, water};
 
 pub const TITLE: &str = "Work Time";
 pub const SIZE: (f32, f32) = (1100.0, 720.0);
@@ -131,6 +131,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     with_layer(app, layer).on_window_focus(|s: &mut AppState, focused, _| {
         calendar::on_window_focus(s, focused);
         notifications::on_window_focus(s, focused);
+        limits::on_window_focus(s, focused);
     })
 }
 
@@ -568,7 +569,8 @@ fn on_key(s: &mut AppState, key: &KeyEvent, _: &mut Tx) -> bool {
 fn setup(s: &mut AppState, waker: Waker) {
     s.inbox().set_waker(waker.clone());
     s.calendar.live().set_waker(waker.clone());
-    s.notifications.live().set_waker(waker);
+    s.notifications.live().set_waker(waker.clone());
+    s.limits.live().set_waker(waker);
 }
 
 fn on_poll(s: &mut AppState, _: f64, tx: &mut Tx) -> bool {
@@ -582,6 +584,7 @@ fn detached() -> AppState {
     AppState::new(crate::wiring::Services {
         notifications: crate::notifications::Notifications::local(&dir),
         calendar: crate::calendar::Calendar::from_env(),
+        limits: limits::Limits::local(&dir, wt_shell::timer::system_clock()),
         accounts: None,
     })
 }

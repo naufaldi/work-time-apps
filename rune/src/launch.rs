@@ -19,6 +19,7 @@ use crate::account::session::Session;
 use crate::account::sync::SyncConfig;
 use crate::account::{self, AccountUpdate, Accounts, Browser, EngineGate, Parts, Revoke};
 use crate::calendar::Calendar;
+use crate::limits::Limits;
 use crate::notifications::Notifications;
 use crate::wiring::{AppState, Services};
 
@@ -28,6 +29,7 @@ pub struct Launch {
     pub clock: Clock,
     pub notifications: Notifications,
     pub calendar: Calendar,
+    pub limits: Limits,
     pub auth: Result<AuthConfig, AuthError>,
     pub tokens: Box<dyn TokenStore>,
     pub sync: Result<Option<SyncConfig>, String>,
@@ -42,6 +44,7 @@ impl Launch {
         let clock = wall_clock(&data_dir);
         Launch {
             notifications: Notifications::local(&data_dir),
+            limits: Limits::local(&data_dir, clock.clone()),
             data_dir,
             clock,
             calendar: Calendar::from_env(),
@@ -99,6 +102,7 @@ pub fn assemble(launch: Launch) -> CmdResult<(App<AppState>, Launched)> {
         clock,
         notifications,
         calendar,
+        limits,
         auth,
         tokens,
         sync,
@@ -155,6 +159,7 @@ pub fn assemble(launch: Launch) -> CmdResult<(App<AppState>, Launched)> {
             let mut state = AppState::new(Services {
                 notifications,
                 calendar,
+                limits,
                 accounts: Some(accounts),
             });
             account::receive(&mut state.account, AccountUpdate::View(first));
