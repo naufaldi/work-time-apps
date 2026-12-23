@@ -5,6 +5,8 @@ import shutil
 import zipfile
 from pathlib import Path
 
+import windows_signing as signing
+
 REPOSITORY = "naufaldi/work-time-apps"
 VERSION_PATTERN = re.compile(
     r"^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
@@ -46,7 +48,7 @@ def release_highlights(version):
     return RELEASE_HIGHLIGHTS.get(validate_version(version), ())
 
 
-def install_notes(version):
+def install_notes(version, publisher_subject=None):
     names = asset_names(version)
     base = f"https://github.com/{REPOSITORY}/releases/download/v{version}"
     highlights = release_highlights(version)
@@ -62,6 +64,34 @@ The seven audit fixes in this build:
 
 Windows release builds also use the GUI subsystem (no console window), and the optional per-user setup adds a Start menu shortcut.
 """
+    if publisher_subject is None:
+        windows_setup_signing = "Not code-signed."
+        windows_exe_signing = "Not code-signed."
+        windows_verify_signing = (
+            "Verify the SHA-256. The setup and exe are unsigned, so Windows SmartScreen "
+            "may warn. Do not disable SmartScreen or other security settings; if it "
+            "blocks the download or launch, stop."
+        )
+        windows_signing_limits = (
+            "Windows is unsigned and macOS is ad hoc signed only (not notarized); "
+            "Linux is unsigned. There are no auto-updates. Keep backups of your Work "
+            "Time data."
+        )
+    else:
+        windows_setup_signing = f"Authenticode-signed by {publisher_subject}."
+        windows_exe_signing = f"Authenticode-signed by {publisher_subject}."
+        windows_verify_signing = (
+            f"Verify the SHA-256 and check the signer is {publisher_subject}. The setup "
+            "and exe are Authenticode-signed with an RFC 3161 timestamp. Windows "
+            "SmartScreen reputation builds over time, so a first download may still "
+            "warn. Do not disable SmartScreen or other security settings; if it blocks "
+            "the download or launch, stop."
+        )
+        windows_signing_limits = (
+            f"Windows builds are Authenticode-signed by {publisher_subject}; macOS is "
+            "ad hoc signed only (not notarized); Linux is unsigned. There are no "
+            "auto-updates. Keep backups of your Work Time data."
+        )
     return f"""# Work Time v{version} — install notes
 
 These are pre-release alpha builds of Work Time for Windows, macOS and Linux.
@@ -69,8 +99,8 @@ Back up any existing Work Time data and quit older builds before testing a new o
 
 ## Downloads
 
-- Windows x64 setup (recommended): [{names["windows_setup"]}]({base}/{names["windows_setup"]}) — per-user installer for the current user, no administrator prompt. Installs Work Time with Start menu shortcuts and uninstalls cleanly while preserving app data. Not code-signed.
-- Windows x64 portable exe: [{names["windows_exe"]}]({base}/{names["windows_exe"]}) — single standalone console-free executable; run it directly, no installation. Not code-signed.
+- Windows x64 setup (recommended): [{names["windows_setup"]}]({base}/{names["windows_setup"]}) — per-user installer for the current user, no administrator prompt. Installs Work Time with Start menu shortcuts and uninstalls cleanly while preserving app data. {windows_setup_signing}
+- Windows x64 portable exe: [{names["windows_exe"]}]({base}/{names["windows_exe"]}) — single standalone console-free executable; run it directly, no installation. {windows_exe_signing}
 - Windows notices: [{names["windows_licenses"]}]({base}/{names["windows_licenses"]}) — required notices for the standalone portable exe; extract beside it as `LICENSES\\`. The setup installs `LICENSES\\` beside the installed app.
 - macOS 13+ Apple Silicon: [{names["macos_dmg"]}]({base}/{names["macos_dmg"]}) — open the DMG and drag Work Time to Applications. Ad hoc signed only and not notarized.
 - Linux x64: [{names["linux_appimage"]}]({base}/{names["linux_appimage"]}) — Ubuntu 24.04 x86_64 (glibc 2.39); make executable and run. Notices are inside the AppImage under `usr/share/work-time-rune/LICENSES/`.
@@ -86,7 +116,7 @@ Back up any existing Work Time data and quit older builds before testing a new o
 
 ### Windows x64
 
-1. Verify the SHA-256. The setup and exe are unsigned, so Windows SmartScreen may warn. Do not disable SmartScreen or other security settings; if it blocks the download or launch, stop.
+1. {windows_verify_signing}
 2. Back up `%APPDATA%\\dev.naufaldi.worktime` before running, and quit older Work Time builds. Work Time stores its profile database in `profiles\\local\\work-time.db` under that folder.
 3. Recommended setup: run `{names["windows_setup"]}`. It installs for the current user under `%LOCALAPPDATA%\\Programs\\Work Time`, adds `Work Time` and `Uninstall Work Time` Start menu shortcuts, and upgrades an older per-user setup in place (same application id). Setup does not close a running Work Time, so quit it first. It leaves `%APPDATA%\\dev.naufaldi.worktime` untouched; remove Work Time later from Windows Settings → Apps or the Start menu uninstall shortcut.
 4. Portable exe: run `{names["windows_exe"]}` directly; it never installs anything or creates a Start menu entry. Extract `{names["windows_licenses"]}` beside it as `LICENSES\\` for the notices.
@@ -122,7 +152,7 @@ Back up any existing Work Time data and quit older builds before testing a new o
 - Production account and sync settings are compiled in; no environment variables or launcher scripts are needed, and no staging settings are included. Work Time works locally and offline without signing in.
 - Clerk sign-in and registration are configured in this build, but the live Google registration/sign-in callback, token refresh after expiry, and authenticated task sync against the production service have not been verified end-to-end; treat sign-in and sync as unverified alpha functionality. Google Calendar is not configured in this build.
 - Weekly activity is optional and local-only: it is stored in `work-time.activity.sqlite3` beside the local profile, is not synced, and is not included in exports. It is implemented for Windows, macOS and Linux X11; only the Linux X11 flow has been exercised live in isolation. Weekly activity is unsupported on Wayland.
-- Windows is unsigned and macOS is ad hoc signed only (not notarized); Linux is unsigned. There are no auto-updates. Keep backups of your Work Time data.
+- {windows_signing_limits}
 """
 
 
@@ -162,6 +192,14 @@ def _write_notices_zip(source, destination):
             archive.writestr(info, path.read_bytes())
 
 
+def _require_receipt(receipt_path, label, **kwargs):
+    if not receipt_path:
+        raise ValueError(
+            f"Windows signing is configured but the {label} signature receipt is missing"
+        )
+    return signing.read_receipt(receipt_path, **kwargs)
+
+
 def assemble(
     version,
     output,
@@ -171,12 +209,13 @@ def assemble(
     windows_exe,
     windows_licenses,
     macos_dmg,
+    trust_path=None,
+    windows_exe_receipt=None,
+    windows_setup_receipt=None,
+    windows_installed_receipt=None,
+    windows_installed_sha256=None,
 ):
     names = asset_names(version)
-    output = Path(output)
-    if output.exists():
-        shutil.rmtree(output)
-    output.mkdir(parents=True)
     sources = {
         names["windows_setup"]: _require_file(windows_setup, "Windows setup"),
         names["windows_exe"]: _require_file(windows_exe, "Windows executable"),
@@ -184,6 +223,50 @@ def assemble(
         names["linux_appimage"]: _require_file(linux_appimage, "Linux AppImage"),
     }
     notices = _require_notices(windows_licenses)
+    trust = signing.load_trust(trust_path)
+    publisher_subject = None
+    if trust["configured"]:
+        if not windows_installed_sha256:
+            raise ValueError(
+                "Windows signing is configured but the installed app SHA-256 is missing"
+            )
+        portable = _require_receipt(
+            windows_exe_receipt,
+            "portable executable",
+            artifact="portable",
+            trust=trust,
+            expected_sha256=sha256_file(sources[names["windows_exe"]]),
+        )
+        setup = _require_receipt(
+            windows_setup_receipt,
+            "setup",
+            artifact="setup",
+            trust=trust,
+            expected_sha256=sha256_file(sources[names["windows_setup"]]),
+            version=version,
+        )
+        installed = _require_receipt(
+            windows_installed_receipt,
+            "installed executable",
+            artifact="installed",
+            trust=trust,
+            expected_sha256=windows_installed_sha256,
+        )
+        subjects = {
+            portable["publisher_subject"],
+            setup["publisher_subject"],
+            installed["publisher_subject"],
+        }
+        if len(subjects) != 1:
+            raise ValueError(
+                "Windows signing receipts report different publishers within one release"
+            )
+        publisher_subject = setup["publisher_subject"]
+
+    output = Path(output)
+    if output.exists():
+        shutil.rmtree(output)
+    output.mkdir(parents=True)
     created = {}
     for name, source in sources.items():
         destination = output / name
@@ -195,7 +278,7 @@ def assemble(
     _write_notices_zip(notices, notices_zip)
     created[names["windows_licenses"]] = notices_zip
     notes = output / names["install_notes"]
-    notes.write_text(install_notes(version))
+    notes.write_text(install_notes(version, publisher_subject))
     created[names["install_notes"]] = notes
     checksums = output / names["checksums"]
     lines = [f"{sha256_file(path)}  {name}" for name, path in created.items()]
@@ -215,6 +298,11 @@ def main():
     assemble_command.add_argument("--windows-exe", required=True)
     assemble_command.add_argument("--windows-licenses", required=True)
     assemble_command.add_argument("--macos-dmg", required=True)
+    assemble_command.add_argument("--trust", default=None)
+    assemble_command.add_argument("--windows-exe-receipt", default=None)
+    assemble_command.add_argument("--windows-setup-receipt", default=None)
+    assemble_command.add_argument("--windows-installed-receipt", default=None)
+    assemble_command.add_argument("--windows-installed-sha256", default=None)
     args = parser.parse_args()
     created = assemble(
         args.version,
@@ -224,6 +312,11 @@ def main():
         windows_exe=args.windows_exe,
         windows_licenses=args.windows_licenses,
         macos_dmg=args.macos_dmg,
+        trust_path=args.trust,
+        windows_exe_receipt=args.windows_exe_receipt,
+        windows_setup_receipt=args.windows_setup_receipt,
+        windows_installed_receipt=args.windows_installed_receipt,
+        windows_installed_sha256=args.windows_installed_sha256,
     )
     for name in sorted(created):
         print(name)
