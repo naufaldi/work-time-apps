@@ -43,7 +43,7 @@ impl Group {
             JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
             SetInformationJobObject,
         };
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        use windows_sys::Win32::System::Threading::{CREATE_NO_WINDOW, CREATE_SUSPENDED};
 
         // SAFETY: no name or attributes; the handle is owned as soon as it is known to be one.
         let raw = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
@@ -66,16 +66,22 @@ impl Group {
         if set == 0 {
             return Err(io::Error::last_os_error());
         }
-        let mut child = command.creation_flags(CREATE_NO_WINDOW).spawn()?;
+        // It starts suspended, so it can't start anything before it is in the job.
+        let mut child = command
+            .creation_flags(CREATE_NO_WINDOW | CREATE_SUSPENDED)
+            .spawn()?;
         // SAFETY: both handles are open for the length of the call.
-        if unsafe { AssignProcessToJobObject(job.as_raw_handle(), child.as_raw_handle()) } == 0 {
-            let error = io::Error::last_os_error();
-            // A tool that already finished can't join and has nothing left to end.
-            if !matches!(child.try_wait(), Ok(Some(_))) {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(error);
-            }
+        let joined =
+            unsafe { AssignProcessToJobObject(job.as_raw_handle(), child.as_raw_handle()) } != 0;
+        let started = if joined {
+            resume(child.id())
+        } else {
+            Err(io::Error::last_os_error())
+        };
+        if let Err(error) = started {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(error);
         }
         Ok((child, Group(job)))
     }
@@ -91,4 +97,53 @@ impl Group {
             windows_sys::Win32::System::JobObjects::TerminateJobObject(self.0.as_raw_handle(), 1);
         }
     }
+}
+
+/// Lets a process started suspended run. std keeps no handle to its one thread, so the thread is
+/// found by its owner.
+#[cfg(windows)]
+#[expect(unsafe_code, reason = "std can't resume a suspended process")]
+fn resume(process: u32) -> io::Result<()> {
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
+    };
+    use windows_sys::Win32::System::Threading::{OpenThread, ResumeThread, THREAD_SUSPEND_RESUME};
+
+    // SAFETY: takes no pointers; the handle is owned as soon as it is known to be one.
+    let raw = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) };
+    if raw == INVALID_HANDLE_VALUE {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: `raw` is a snapshot handle nothing else owns.
+    let threads = unsafe { OwnedHandle::from_raw_handle(raw) };
+    let mut entry = THREADENTRY32 {
+        dwSize: size_of::<THREADENTRY32>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: the snapshot is open and `entry` carries its own size, here and below.
+    let mut more = unsafe { Thread32First(threads.as_raw_handle(), &mut entry) };
+    while more != 0 {
+        if entry.th32OwnerProcessID == process {
+            // SAFETY: takes no pointers; a null result is checked.
+            let raw = unsafe { OpenThread(THREAD_SUSPEND_RESUME, 0, entry.th32ThreadID) };
+            if raw.is_null() {
+                return Err(io::Error::last_os_error());
+            }
+            // SAFETY: `raw` is a thread handle nothing else owns, open for the call.
+            let resumed = unsafe {
+                let thread = OwnedHandle::from_raw_handle(raw);
+                ResumeThread(thread.as_raw_handle())
+            };
+            return if resumed == u32::MAX {
+                Err(io::Error::last_os_error())
+            } else {
+                Ok(())
+            };
+        }
+        // SAFETY: as above.
+        more = unsafe { Thread32Next(threads.as_raw_handle(), &mut entry) };
+    }
+    Err(io::ErrorKind::NotFound.into())
 }

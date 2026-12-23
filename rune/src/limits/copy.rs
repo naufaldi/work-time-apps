@@ -97,12 +97,12 @@ fn cents(n: f64) -> String {
     }
 }
 
-/// What is used of a limit, in full where two decimals would make it look all gone.
-fn spent(used: f64, limit: f64) -> String {
+/// What is used and its limit, both in full where two decimals would make it look all gone.
+fn spent(used: f64, limit: f64, short: fn(f64) -> String) -> (String, String) {
     if used < limit && (used * 100.0).round() >= (limit * 100.0).round() {
-        used.to_string()
+        (used.to_string(), limit.to_string())
     } else {
-        cents(used)
+        (short(used), number(limit))
     }
 }
 
@@ -115,14 +115,13 @@ fn amount(a: Amount) -> String {
             used,
             limit,
             usd: true,
-        } => format!("${} of ${} used", spent(used, limit), number(limit)),
+        } => {
+            let (used, limit) = spent(used, limit, cents);
+            format!("${used} of ${limit} used")
+        }
         Amount::Spent { used, limit, .. } => {
-            let used = if used.fract() == 0.0 {
-                number(used)
-            } else {
-                spent(used, limit)
-            };
-            format!("{used} of {} credits used", number(limit))
+            let (used, limit) = spent(used, limit, number);
+            format!("{used} of {limit} credits used")
         }
     }
 }

@@ -162,6 +162,7 @@ pub fn ask_codex(p: &Program, method: &str, limit: Duration) -> Result<Result<Va
         }
     };
     let mut say = |v: Value| {
+        p.go_on(by)?;
         writeln!(stdin, "{v}")
             .and_then(|()| stdin.flush())
             .map_err(|_| Why::Unreadable)

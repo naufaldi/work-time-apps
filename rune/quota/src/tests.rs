@@ -492,6 +492,24 @@ fn a_status_line_call_waits_for_the_one_before_it() {
 }
 
 #[test]
+fn a_status_line_call_that_cant_confirm_consent_prints_nothing() {
+    let dir = claude_on();
+    let _held = crate::prefs::turn(&dir).unwrap();
+    let input = claude(used(23.5, HOUR_S), json!(null), 1);
+    assert_eq!(capture::status_line(&*input, &dir, NOW), "");
+}
+
+#[test]
+fn a_status_line_call_that_finishes_late_never_lowers_newer_usage() {
+    let dir = claude_on();
+    let (newer, older) = (used(100.0, HOUR_S), used(60.0, HOUR_S));
+    capture::status_line(&*claude(newer, json!(null), 20), &dir, NOW + 1_000);
+    capture::status_line(&*claude(older, json!(null), 10), &dir, NOW);
+    let shown = told(&capture::read(&dir), NOW + 1_000);
+    assert_eq!(shown[0].1, State::Exhausted);
+}
+
+#[test]
 fn a_claude_window_that_is_over_is_neither_kept_nor_printed() {
     let dir = claude_on();
     let input = claude(used(100.0, 0), used(41.2, HOUR_S), 1);
@@ -817,6 +835,20 @@ fn switching_off_ends_a_running_tool_and_sends_it_nothing_more() {
     assert!(!dir.join("ran").exists());
     let never = t.agy(&dir, || NOW, &|| false);
     assert_eq!(never, Err(Why::NotChecked));
+}
+
+#[test]
+fn codex_answering_just_after_the_switch_goes_off_is_asked_nothing() {
+    let dir = folder();
+    install_codex(&dir, &json!({"id": 1, "result": codex_result()}));
+    // On when it starts and when the wait for its first answer begins, off once that arrives.
+    let checks = std::cell::Cell::new(0);
+    let on = || {
+        checks.set(checks.get() + 1);
+        checks.get() <= 3
+    };
+    assert_eq!(tools(&dir).codex(&dir, || NOW, &on), Err(Why::NotChecked));
+    assert!(!dir.join("asked").exists());
 }
 
 #[test]

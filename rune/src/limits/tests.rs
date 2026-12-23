@@ -284,6 +284,10 @@ fn a_spend_never_rounds_to_nothing_or_to_its_whole_limit() {
     };
     assert_eq!(words(0.001, 10.0, false), "0.001 of 10 credits used");
     assert_eq!(words(9.999, 10.0, false), "9.999 of 10 credits used");
+    assert_eq!(
+        words(10.001, 10.004, false),
+        "10.001 of 10.004 credits used"
+    );
     assert_eq!(words(9.999, 10.0, true), "$9.999 of $10 used");
     assert_eq!(words(12.5, 50.0, false), "12.50 of 50 credits used");
     assert_eq!(words(314.12, 500.0, true), "$314.12 of $500 used");

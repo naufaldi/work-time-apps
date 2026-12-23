@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::parse::{ClaudeInput, ClaudeLimits, ClaudeWindow};
 use crate::prefs::{replace, turn};
-use crate::{Amount, Limit, Prefs, Reading, STALE_MS, Why, percent};
+use crate::{Amount, Limit, Prefs, Reading, SKEW_MS, STALE_MS, Why, percent};
 
 const FILE: &str = "claude-limits.json";
 /// The most input the command reads.
@@ -60,7 +60,8 @@ fn merge(
         if k.used_percentage == used && k.resets_at == sent.resets_at && k.api_ms == api_ms {
             return kept;
         }
-        let fresh = (0..STALE_MS).contains(&(now - k.seen_ms));
+        // A call that started earlier can finish later, so what is kept may be a little newer.
+        let fresh = (-SKEW_MS..STALE_MS).contains(&(now - k.seen_ms));
         if fresh && let (Some(a), Some(b)) = (sent.resets_at, k.resets_at) {
             let apart = a.saturating_sub(b);
             if apart < -SAME_WINDOW_S || (apart <= SAME_WINDOW_S && used < k.used_percentage) {
@@ -98,7 +99,7 @@ pub fn status_line(input: impl Read, dir: &Path, now: i64) -> String {
         return String::new();
     };
     let api_ms = input.cost.and_then(|c| c.total_api_duration_ms);
-    if !keep(&limits, api_ms, dir, now, consent).unwrap_or(true) {
+    if !keep(&limits, api_ms, dir, now, consent).unwrap_or(false) {
         return String::new();
     }
     [
@@ -112,7 +113,8 @@ pub fn status_line(input: impl Read, dir: &Path, now: i64) -> String {
     .join(", ")
 }
 
-/// Merges the limits into what is kept. False when Claude was switched since `consent`.
+/// Merges the limits into what is kept. False when Claude was switched since `consent`; an error
+/// leaves that unknown or the limits unsaved.
 fn keep(
     limits: &ClaudeLimits,
     api_ms: Option<f64>,
