@@ -85,19 +85,14 @@ pub struct Launched {
     pub running: Running,
     pub accounts: Accounts,
     pub calendar: Calendar,
-    pub updates: Updates,
 }
 
 impl Launched {
-    /// After `App::run` returns: the quit step and the timer, then the background services,
-    /// then the update the person closed the app for.
+    /// After `App::run` returns: the quit step and the timer, then the background services.
     pub fn finish(self) {
         self.running.finish();
         self.accounts.stop();
         self.calendar.stop();
-        if let Some(job) = self.updates.leaving_for() {
-            let _ = job.hand_over();
-        }
     }
 }
 
@@ -196,12 +191,21 @@ pub fn assemble(launch: Launch) -> CmdResult<(App<AppState>, Launched)> {
             running,
             accounts,
             calendar,
-            updates,
         },
     ))
 }
 
-/// Runs the app with the real system. Returns when it quits.
+static UPDATES: OnceLock<Updates> = OnceLock::new();
+
+/// The process's last step, after the timer has closed its data: starts the update the person
+/// quit for. Rune ends the process here, so nothing after `App::run` would get to do it.
+fn hand_over_to_update() {
+    if let Some(job) = UPDATES.get().and_then(Updates::leaving_for) {
+        let _ = job.hand_over();
+    }
+}
+
+/// Runs the app with the real system.
 pub fn launch() {
     if !wt_shell::identity::claim() {
         return;
@@ -209,7 +213,10 @@ pub fn launch() {
     if let Err(e) = crate::notifications::register_identity() {
         eprintln!("work-time: notifications identity: {e}");
     }
-    let (app, launched) = match assemble(Launch::system()) {
+    let system = Launch::system();
+    let _ = UPDATES.set(system.updates.clone());
+    rune::fast_exit(hand_over_to_update);
+    let (app, launched) = match assemble(system) {
         Ok(started) => started,
         Err(e) => {
             eprintln!("work-time: couldn't start: {e}");
