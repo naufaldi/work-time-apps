@@ -2,9 +2,8 @@
 //! file.
 
 use std::ffi::{CStr, c_void};
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::os::windows::ffi::OsStrExt;
-use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::AsRawHandle;
 use std::path::Path;
 use std::ptr::null_mut;
@@ -15,17 +14,17 @@ use windows_sys::Win32::Foundation::{
 use windows_sys::Win32::Security::Cryptography::{
     CERT_CONTEXT, CERT_FIND_EXT_ONLY_ENHKEY_USAGE_FLAG, CERT_NAME_RDN_TYPE,
     CERT_NAME_STR_REVERSE_FLAG, CERT_X500_NAME_STR, CTL_USAGE, CertGetEnhancedKeyUsage,
-    CertGetNameStringW,
+    CertGetNameStringW, szOID_RFC3161_counterSign, szOID_RSA_counterSign,
 };
 use windows_sys::Win32::Security::WinTrust::{
-    WINTRUST_ACTION_GENERIC_VERIFY_V2, WINTRUST_DATA, WINTRUST_DATA_0, WINTRUST_FILE_INFO,
-    WTD_CHOICE_FILE, WTD_DISABLE_MD2_MD4, WTD_REVOCATION_CHECK_CHAIN_EXCLUDE_ROOT,
-    WTD_REVOKE_WHOLECHAIN, WTD_STATEACTION_CLOSE, WTD_STATEACTION_VERIFY, WTD_UI_NONE,
-    WTD_UICONTEXT_INSTALL, WTHelperGetProvSignerFromChain, WTHelperProvDataFromStateData,
-    WinVerifyTrust,
+    CRYPT_PROVIDER_SGNR, SGNR_TYPE_TIMESTAMP, WINTRUST_ACTION_GENERIC_VERIFY_V2, WINTRUST_DATA,
+    WINTRUST_DATA_0, WINTRUST_FILE_INFO, WTD_CHOICE_FILE, WTD_DISABLE_MD2_MD4,
+    WTD_REVOCATION_CHECK_CHAIN_EXCLUDE_ROOT, WTD_REVOKE_WHOLECHAIN, WTD_STATEACTION_CLOSE,
+    WTD_STATEACTION_VERIFY, WTD_UI_NONE, WTD_UICONTEXT_INSTALL, WTHelperGetProvSignerFromChain,
+    WTHelperProvDataFromStateData, WinVerifyTrust,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    FILE_SHARE_READ, GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
+    GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
 };
 
 use super::Signed;
@@ -33,15 +32,6 @@ use crate::Problem;
 
 pub fn wide(s: impl AsRef<std::ffi::OsStr>) -> Vec<u16> {
     s.as_ref().encode_wide().chain([0]).collect()
-}
-
-/// Opens the setup so that others may read and run it but not write, rename or delete it.
-pub fn hold(setup: &Path) -> Result<File, Problem> {
-    OpenOptions::new()
-        .read(true)
-        .share_mode(FILE_SHARE_READ)
-        .open(setup)
-        .map_err(|_| Problem::Storage)
 }
 
 pub fn signed(file: &File, path: &Path) -> Result<Signed, Problem> {
@@ -57,7 +47,8 @@ pub fn signed(file: &File, path: &Path) -> Result<Signed, Problem> {
     })
 }
 
-/// The subject and extended key usages of the certificate Windows verified the file with.
+/// The subject and extended key usages of the certificate Windows verified the file with. A
+/// signature without a good RFC 3161 timestamp is refused.
 fn signer(file: &File, name: &[u16]) -> Result<(String, Vec<String>), Problem> {
     let mut setup = WINTRUST_FILE_INFO {
         cbStruct: size_of::<WINTRUST_FILE_INFO>() as u32,
@@ -113,7 +104,8 @@ unsafe fn verified_signer(state: *mut c_void) -> Option<(String, Vec<String>)> {
             return None;
         }
         let signer = WTHelperGetProvSignerFromChain(provider, 0, 0, 0).as_ref()?;
-        if signer.csCertChain == 0 {
+        let stamp = WTHelperGetProvSignerFromChain(provider, 0, 1, 0).as_ref()?;
+        if signer.csCertChain == 0 || !timestamped(signer, stamp) {
             return None;
         }
         let certificate = signer.pasCertChain.as_ref()?.pCert;
@@ -122,6 +114,33 @@ unsafe fn verified_signer(state: *mut c_void) -> Option<(String, Vec<String>)> {
         }
         Some((subject(certificate)?, key_usages(certificate)))
     }
+}
+
+/// Whether the signature carries one RFC 3161 timestamp and no older kind, and `stamp`, the
+/// timestamp Windows checked with it, was found good.
+///
+/// # Safety
+/// `signer` belongs to a WinVerifyTrust state that hasn't been closed.
+unsafe fn timestamped(signer: &CRYPT_PROVIDER_SGNR, stamp: &CRYPT_PROVIDER_SGNR) -> bool {
+    // SAFETY: the attribute list and its names live as long as the state.
+    let kinds: Vec<&CStr> = unsafe {
+        let Some(info) = signer.psSigner.as_ref() else {
+            return false;
+        };
+        (0..info.UnauthAttrs.cAttr as usize)
+            .map(|i| CStr::from_ptr((*info.UnauthAttrs.rgAttr.add(i)).pszObjId.cast()))
+            .collect()
+    };
+    // SAFETY: both names are constants that end in a zero.
+    let count = |kind: *const u8| {
+        let kind = unsafe { CStr::from_ptr(kind.cast()) };
+        kinds.iter().filter(|k| **k == kind).count()
+    };
+    count(szOID_RFC3161_counterSign) == 1
+        && count(szOID_RSA_counterSign) == 0
+        && stamp.dwSignerType == SGNR_TYPE_TIMESTAMP
+        && stamp.dwError == 0
+        && stamp.csCertChain > 0
 }
 
 /// # Safety

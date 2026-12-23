@@ -69,7 +69,7 @@ pub trait Trust: Send + Sync {
     fn check(&self, setup: &Path, version: &Version) -> Result<Held, Problem>;
 }
 
-/// Windows' own signature check plus [`accept`].
+/// Windows' own signature check, with a required RFC 3161 timestamp, plus [`accept`].
 pub struct Authenticode {
     pub publishers: Vec<Publisher>,
 }
@@ -81,7 +81,7 @@ impl Trust for Authenticode {
 
     #[cfg(windows)]
     fn check(&self, setup: &Path, version: &Version) -> Result<Held, Problem> {
-        let file = windows::hold(setup)?;
+        let file = crate::apply::hold(setup).map_err(|_| Problem::Storage)?;
         let signed = windows::signed(&file, setup)?;
         accept(&signed, &self.publishers, version)?;
         Ok(Held::new(file))

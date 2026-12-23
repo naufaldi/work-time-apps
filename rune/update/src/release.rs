@@ -46,8 +46,8 @@ pub fn all_pages() -> String {
 
 fn offered(listed: &Listed, installed: &Version) -> Option<Release> {
     let version: Version = listed.tag_name.strip_prefix('v')?.parse().ok()?;
-    let early = listed.prerelease || version.is_prerelease();
-    if listed.draft || version <= *installed || (early && !installed.is_prerelease()) {
+    let early = listed.prerelease && !installed.is_prerelease();
+    if listed.draft || early || !version.follows(installed) {
         return None;
     }
     let name = setup_name(&version);

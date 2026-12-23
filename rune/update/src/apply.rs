@@ -1,9 +1,13 @@
 //! The swap. Windows won't replace a running program, so a copy of the installed one does it
 //! from the updates folder: it waits for the app to close, checks the setup again, runs it, puts
-//! the old program back if that failed, and opens the app either way.
+//! the old program back if that broke it, and opens the app.
+//!
+//! The copy is made when the person asks to restart and is held against changes until it runs.
+//! It is told only which version to install; it finds the setup and the app by itself.
 
 use std::ffi::OsString;
-use std::fs::{self, OpenOptions};
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -11,12 +15,13 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 
 use crate::trust::Trust;
-use crate::{Problem, Version, installed};
+use crate::{Problem, Version, installed, release};
 
 pub const FLAG: &str = "--apply-update";
 const HELPER: &str = "work-time-update.exe";
 const OUTCOME: &str = "outcome.json";
 const CLOSING: Duration = Duration::from_secs(60);
+const RESTORES: u32 = 50;
 
 /// One update, ready to go once the app has closed.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,12 +48,78 @@ pub trait System {
     fn open(&self, app: &Path);
 }
 
-impl Job {
-    /// Puts the helper beside the setup, so a full disk shows before the app closes.
-    pub fn prepare(&self) -> Result<(), Problem> {
-        fs::copy(&self.app, self.helper())
+/// An update whose helper is in place. While this lives nothing can change, replace or move the
+/// helper, so what starts is what was checked.
+#[derive(Debug)]
+pub struct Staged {
+    job: Job,
+    _helper: File,
+}
+
+impl Staged {
+    pub fn job(&self) -> &Job {
+        &self.job
+    }
+
+    /// Starts the helper. The app calls it as the last thing before its process ends.
+    pub fn hand_over(&self) -> Result<(), Problem> {
+        Command::new(self.job.helper())
+            .arg(FLAG)
+            .arg(self.job.version.to_string())
+            .current_dir(self.job.folder())
+            .spawn()
             .map(|_| ())
-            .map_err(|_| Problem::Storage)
+            .map_err(|_| {
+                self.job.record(Some(Problem::Storage));
+                Problem::Storage
+            })
+    }
+}
+
+impl Job {
+    /// Leaves only the setup and a fresh copy of the installed program in the updates folder.
+    pub fn stage(&self) -> Result<Staged, Problem> {
+        let failed = |_: io::Error| Problem::Storage;
+        let helper = self.helper();
+        if !real(self.folder()) {
+            return Err(Problem::Storage);
+        }
+        for file in fs::read_dir(self.folder()).map_err(failed)? {
+            let file = file.map_err(failed)?.path();
+            if file != self.setup {
+                remove(&file).map_err(failed)?;
+            }
+        }
+        fs::copy(&self.app, &helper).map_err(failed)?;
+        let held = hold(&helper).map_err(failed)?;
+        if !real(self.folder()) || !same(&self.app, &helper) {
+            return Err(Problem::Storage);
+        }
+        Ok(Staged {
+            job: self.clone(),
+            _helper: held,
+        })
+    }
+
+    /// The update the helper was started for: `args` after [`FLAG`], the running `program`, the
+    /// updates folder `dir` and the setup's uninstall entry. `None` for any other program, for
+    /// a version the installed copy wouldn't be offered, and when nothing is installed.
+    pub fn asked(
+        mut args: impl Iterator<Item = OsString>,
+        program: &Path,
+        dir: &Path,
+        entry: Option<(PathBuf, String)>,
+    ) -> Option<Self> {
+        let version: Version = args.next()?.to_str()?.parse().ok()?;
+        let (home, have) = entry?;
+        let job = Job {
+            setup: dir.join(release::setup_name(&version)),
+            app: home.join("work-time.exe"),
+            version,
+        };
+        let me = program.canonicalize().ok()? == job.helper().canonicalize().ok()?;
+        (args.next().is_none() && me && real(dir) && job.version.follows(&have.parse().ok()?))
+            .then_some(job)
     }
 
     fn folder(&self) -> &Path {
@@ -57,36 +128,6 @@ impl Job {
 
     fn helper(&self) -> PathBuf {
         self.folder().join(HELPER)
-    }
-
-    fn args(&self) -> [OsString; 4] {
-        [
-            FLAG.into(),
-            self.setup.clone().into(),
-            self.version.to_string().into(),
-            self.app.clone().into(),
-        ]
-    }
-
-    pub fn from_args(mut args: impl Iterator<Item = OsString>) -> Option<Self> {
-        Some(Job {
-            setup: args.next()?.into(),
-            version: args.next()?.to_str()?.parse().ok()?,
-            app: args.next()?.into(),
-        })
-    }
-
-    /// Starts the helper. The app calls it as the last thing before its process ends.
-    pub fn hand_over(&self) -> Result<(), Problem> {
-        Command::new(self.helper())
-            .args(self.args())
-            .current_dir(self.folder())
-            .spawn()
-            .map(|_| ())
-            .map_err(|_| {
-                self.record(Some(Problem::Storage));
-                Problem::Storage
-            })
     }
 
     fn record(&self, problem: Option<Problem>) {
@@ -101,24 +142,87 @@ impl Job {
 
     /// The helper's whole life.
     pub fn apply(&self, trust: &dyn Trust, system: &dyn System) -> Result<(), Problem> {
-        let done = self.swap(trust, system);
+        let closed = closed(&self.app, CLOSING);
+        // Another program is there now, such as one from a setup run by hand: leave it alone.
+        if !same(&self.app, &self.helper()) {
+            return Err(Problem::Setup);
+        }
+        let done = closed.and_then(|()| self.swap(trust, system));
         self.record(done.err());
-        system.open(&self.app);
+        if done.is_ok() || same(&self.app, &self.helper()) {
+            system.open(&self.app);
+        } else {
+            // The old program couldn't be put back, and this copy of it still works.
+            system.open(&self.helper());
+        }
         done
     }
 
     fn swap(&self, trust: &dyn Trust, system: &dyn System) -> Result<(), Problem> {
-        closed(&self.app, CLOSING)?;
         let held = trust.check(&self.setup, &self.version)?;
         let folder = self.app.parent().ok_or(Problem::Storage)?;
+        let have = system.version().and_then(|v| v.parse().ok());
+        if !have.is_some_and(|have| self.version.follows(&have)) {
+            return Err(Problem::Setup);
+        }
         let finished = system.run(&self.setup, folder);
         drop(held);
         if finished && self.app.is_file() && system.version() == Some(self.version.to_string()) {
             return Ok(());
         }
-        // The helper is a copy of the program that was working before.
-        let _ = fs::copy(self.helper(), &self.app);
+        self.restore();
         Err(Problem::Setup)
+    }
+
+    /// Puts the old program back if the setup changed it, in one step, so a full disk or a crash
+    /// never leaves half a program.
+    fn restore(&self) {
+        let beside = self.app.with_extension("old");
+        for _ in 0..RESTORES {
+            if same(&self.app, &self.helper()) {
+                break;
+            }
+            let copied = fs::copy(self.helper(), &beside).is_ok() && same(&beside, &self.helper());
+            if !copied || fs::rename(&beside, &self.app).is_err() {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        }
+        let _ = fs::remove_file(&beside);
+    }
+}
+
+/// Opens a file so that others may read and run it but not write, rename or delete it (Windows
+/// only; elsewhere it is just opened).
+pub(crate) fn hold(file: &Path) -> io::Result<File> {
+    let mut options = OpenOptions::new();
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.share_mode(windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ);
+    }
+    options.read(true).open(file)
+}
+
+/// A folder itself, not a link to one somewhere else.
+fn real(dir: &Path) -> bool {
+    fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir())
+}
+
+/// Whether both files can be read and hold the same bytes.
+fn same(a: &Path, b: &Path) -> bool {
+    let read = |file: &Path| {
+        let mut bytes = Vec::new();
+        File::open(file)?.read_to_end(&mut bytes)?;
+        io::Result::Ok(bytes)
+    };
+    matches!((read(a), read(b)), (Ok(a), Ok(b)) if a == b)
+}
+
+fn remove(path: &Path) -> io::Result<()> {
+    if real(path) {
+        fs::remove_dir_all(path)
+    } else {
+        fs::remove_file(path).or_else(|_| fs::remove_dir(path))
     }
 }
 
@@ -145,8 +249,11 @@ pub fn finish(dir: &Path) -> Option<Outcome> {
 }
 
 pub fn clear(dir: &Path) {
+    if !real(dir) {
+        return;
+    }
     for file in fs::read_dir(dir).into_iter().flatten().flatten() {
-        let _ = fs::remove_file(file.path());
+        let _ = remove(&file.path());
     }
 }
 

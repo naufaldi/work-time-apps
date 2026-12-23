@@ -17,7 +17,7 @@ mod tests;
 
 use rune::Tx;
 use work_time_update::apply::{FLAG, Job, Windows};
-use work_time_update::release;
+use work_time_update::{installed, release};
 
 pub use live::{Updates, View};
 pub use view::{about, chip, shown};
@@ -59,11 +59,8 @@ impl UpdatesState {
 
 /// Starts a check when one is due and takes in what the service found. True when the window
 /// should redraw.
-pub fn sync(state: &mut UpdatesState, now: i64, resting: bool) -> bool {
+pub fn sync(state: &mut UpdatesState, now: i64) -> bool {
     state.live.tick(now);
-    if !resting {
-        state.live.call_off();
-    }
     let view = state.live.view(now);
     let changed = view != state.view;
     state.view = view;
@@ -71,8 +68,8 @@ pub fn sync(state: &mut UpdatesState, now: i64, resting: bool) -> bool {
 }
 
 fn refresh<S: Host>(s: &mut S) {
-    let (now, resting) = (s.now_ms(), s.resting());
-    sync(s.updates_mut(), now, resting);
+    let now = s.now_ms();
+    sync(s.updates_mut(), now);
 }
 
 fn toggle_panel<S: Host>(s: &mut S, _: &mut Tx) {
@@ -126,14 +123,22 @@ fn open_page<S: Host>(s: &mut S, tx: &mut Tx) {
 }
 
 /// `work-time --apply-update …`: the copy in the updates folder that swaps the closed app.
-/// Returns false when the program was started for anything else.
+/// Any other copy started this way, or one with no update to do, just ends. Returns false when
+/// the program was started for anything else.
 pub fn apply_if_asked() -> bool {
     let mut args = std::env::args_os().skip(1);
     if args.next().is_none_or(|a| a != FLAG) {
         return false;
     }
-    if let Some(job) = Job::from_args(args) {
-        let _ = job.apply(&*live::trust(&wt_shell::lifecycle::data_dir()), &Windows);
+    let data = wt_shell::lifecycle::data_dir();
+    let job = std::env::current_exe()
+        .ok()
+        .and_then(|me| Job::asked(args, &me, &data.join("updates"), installed::entry()));
+    if let Some(job) = job {
+        let trust = live::trust(&data);
+        if trust.ready() {
+            let _ = job.apply(&*trust, &Windows);
+        }
     }
     true
 }

@@ -10,6 +10,9 @@ use crate::{Problem, Release, Version};
 
 const WAIT: Duration = Duration::from_secs(20);
 const LIST_MAX: u64 = 8 * 1024 * 1024;
+/// Releases asked for at a time, GitHub's most.
+const PAGE: usize = 100;
+const PAGES: usize = 10;
 
 /// Where releases are listed and setups are downloaded.
 #[derive(Clone, Debug)]
@@ -24,8 +27,7 @@ pub struct Source {
 impl Source {
     pub fn github() -> Self {
         Source {
-            list: "https://api.github.com/repos/naufaldi/work-time-apps/releases?per_page=30"
-                .into(),
+            list: "https://api.github.com/repos/naufaldi/work-time-apps/releases".into(),
             files: "https://github.com/naufaldi/work-time-apps/releases/download".into(),
             plain: false,
         }
@@ -40,17 +42,29 @@ impl Source {
             .build()
     }
 
-    /// The version to offer to a copy at `installed`, if any.
+    /// The version to offer to a copy at `installed`, if any, out of every release listed.
     pub fn check(&self, installed: &Version) -> Result<Option<Release>, Problem> {
+        let mut list = Vec::new();
+        for page in 1..=PAGES {
+            let more = self.page(page)?;
+            let last = more.len() < PAGE;
+            list.extend(more);
+            if last {
+                return Ok(newest(&list, installed));
+            }
+        }
+        // Past the last page looked at, "nothing newer" would be a guess.
+        newest(&list, installed).map(Some).ok_or(Problem::Offline)
+    }
+
+    fn page(&self, page: usize) -> Result<Vec<Listed>, Problem> {
         let answer = self
             .agent()
-            .get(&self.list)
+            .get(&format!("{}?per_page={PAGE}&page={page}", self.list))
             .set("Accept", "application/vnd.github+json")
             .call()
             .map_err(|_| Problem::Offline)?;
-        let list: Vec<Listed> = serde_json::from_reader(answer.into_reader().take(LIST_MAX))
-            .map_err(|_| Problem::Offline)?;
-        Ok(newest(&list, installed))
+        serde_json::from_reader(answer.into_reader().take(LIST_MAX)).map_err(|_| Problem::Offline)
     }
 
     /// Saves the release's setup in `dir`. The file has its real name only once every byte the

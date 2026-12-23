@@ -20,6 +20,12 @@ impl Version {
     pub fn is_prerelease(&self) -> bool {
         !self.pre.is_empty()
     }
+
+    /// Whether a copy at `installed` may move to this version: a newer one, and no prerelease
+    /// for a stable copy.
+    pub fn follows(&self, installed: &Version) -> bool {
+        self > installed && (!self.is_prerelease() || installed.is_prerelease())
+    }
 }
 
 fn number(s: &str) -> Option<u64> {

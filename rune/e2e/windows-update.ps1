@@ -1,7 +1,8 @@
 # The installed Windows update flow on a throwaway computer (a hosted runner): install an older
 # test version, then update it from inside the app. Refused, offline and failing updates must
 # leave the old version working; the good one must keep the data. Two test certificates are made
-# here and trusted on this computer only; nothing is published and no real identity is used.
+# here and trusted on this computer only; nothing is published and no real identity is used. The
+# signatures get their timestamps from a public service, which sees only a hash.
 param(
     # Built with `--features e2e-update`.
     [Parameter(Mandatory = $true)][string]$Exe,
@@ -55,8 +56,14 @@ function New-Publisher([string]$Subject, [bool]$Trusted) {
     }
     return $cert
 }
-function Set-Signature([string]$Path, $Cert) {
-    $null = Set-AuthenticodeSignature -LiteralPath $Path -Certificate $Cert -HashAlgorithm SHA256
+$signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1 -ExpandProperty FullName
+function Set-Signature([string]$Path, $Cert, [string[]]$Stamp = @("/tr", "http://timestamp.digicert.com", "/td", "sha256")) {
+    foreach ($try in 1..5) {
+        & $signtool sign /q /sha1 $Cert.Thumbprint /s My /fd sha256 @Stamp $Path | Out-Host
+        if ($LASTEXITCODE -eq 0) { return }
+        Start-Sleep -Seconds (5 * $try)
+    }
+    throw "couldn't sign $Path"
 }
 function New-Setup([string]$Version, [string]$Program, [string]$To) {
     & $build -Version $Version -Exe $Program -OutputDir ([IO.Path]::GetRelativePath((Get-Location).Path, $To)) | Out-Null
@@ -102,10 +109,13 @@ function Start-Server {
     $null = Wait-For { try { (Invoke-WebRequest "http://127.0.0.1:$port/list" -UseBasicParsing).StatusCode -eq 200 } catch { $false } } "the release server"
 }
 function Publish-Setup([string]$From) { Copy-Item -LiteralPath $From -Destination $offered -Force }
-function Get-Todos {
-    $code = "import sqlite3,sys; print('|'.join(r[0] for r in sqlite3.connect(sys.argv[1]).execute('select title from tasks order by title')))"
-    python -c $code (Join-Path $data "profiles\local\work-time.db")
+$database = Join-Path $data "profiles\local\work-time.db"
+$otherDatabase = Join-Path $data "profiles\synthetic-account\work-time.db"
+function Get-Rows([string]$Path, [string]$Query) {
+    python -c "import sqlite3,sys; print('|'.join(' '.join(map(str, r)) for r in sqlite3.connect(sys.argv[1]).execute(sys.argv[2])))" $Path $Query
 }
+function Get-Todos([string]$Path = $database) { Get-Rows $Path "select title from tasks order by title" }
+function Get-History { Get-Rows $database "select id, outcome, started_at, ended_at from sessions order by started_at" }
 function Assert-OldVersion([string]$When) {
     Assert-Equal (Get-Sha $app) $oldSha "$When, the installed program is still the old one"
     Assert-Equal (Get-ItemProperty $uninstallKey).DisplayVersion $old "$When, the installed version"
@@ -146,10 +156,17 @@ try {
     $cut = & $copy "cut-short" $good
     $stream = [IO.File]::OpenWrite($cut); $stream.SetLength($stream.Length - 100000); $stream.Dispose()
     $relabelled = & $copy "older-version-relabelled" $oldSetup
+    $unstamped = & $copy "no-timestamp" $unsigned
+    Set-Signature $unstamped $ours @()
+    $legacy = & $copy "old-kind-of-timestamp" $unsigned
+    Set-Signature $legacy $ours @("/t", "http://timestamp.digicert.com")
+    foreach ($file in $unstamped, $legacy) {
+        Assert-Equal (Get-AuthenticodeSignature -LiteralPath $file).Status.ToString() "Valid" "Windows' own view of $(Split-Path -Leaf $file)"
+    }
     $program = & $copy "signed-program-not-setup" $newExe
 
     Assert-Equal (& $Verify $good $new $ours.Subject) "accepted" "the publisher's own setup"
-    foreach ($file in $unsigned, $wrong, $fake, $tampered, $cut, $relabelled, $program) {
+    foreach ($file in $unsigned, $wrong, $fake, $tampered, $cut, $relabelled, $unstamped, $legacy, $program) {
         Assert-Equal (& $Verify $file $new $ours.Subject) "Untrusted" "check of $(Split-Path -Leaf $file)"
     }
     Assert-Equal (& $Verify $good $new $ours.Subject "1.3.6.1.4.1.311.97.1.2.3") "Untrusted" "a missing provider identity"
@@ -171,17 +188,35 @@ try {
     Assert-Equal $install.ExitCode 0 "the older version's setup"
     Assert-OldVersion "after installing"
 
-    # Someone's data: a to-do made in the app, a setting, and another account's folder.
+    # Someone's data: a to-do and a focus made in the app, a setting, and another account.
     $env:WORK_TIME_DATA_DIR = $data
     Set-Content -LiteralPath (Join-Path $data "ai-limits.json") -Value '{"claude":true}' -NoNewline
-    $account = New-Item -ItemType Directory -Force -Path (Join-Path $data "profiles\synthetic-account")
-    Set-Content -LiteralPath (Join-Path $account "kept.txt") -Value "synthetic" -NoNewline
+
+    # Only the helper updates: started like it, any other copy just ends.
+    $portable = Join-Path $work "portable.exe"
+    Copy-Item -LiteralPath $app -Destination $portable
+    foreach ($copied in $app, $portable) {
+        $ended = Start-Process -FilePath $copied -ArgumentList "--apply-update", $new -PassThru
+        if (-not $ended.WaitForExit(20000)) { throw "$copied kept running" }
+        Assert-Equal @(Get-Process -Name "work-time", "portable", "work-time-update" -ErrorAction SilentlyContinue).Count 0 "programs opened by $(Split-Path -Leaf $copied) --apply-update"
+    }
+    Assert-OldVersion "after starting other copies as the helper"
+
     Start-Process -FilePath $app
     Wait-Text "Update: Work Time $new is available"
     $field = Wait-For { try { Get-Elements | Where-Object { $_.Current.Name -eq "New to-do" -and $_.Current.ControlType -eq [Windows.Automation.ControlType]::Edit } | Select-Object -First 1 } catch { $null } } "the to-do field"
     $field.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue("Synthetic to-do")
     Invoke-Button "Add"
     $null = Wait-For { (Get-Todos) -eq "Synthetic to-do" } "the saved to-do"
+    Invoke-Button "Start focus without a task"
+    Start-Sleep -Seconds 3
+    Invoke-Button "Finish now, count as partial"
+    $null = Wait-For { (Get-History) -match "partial" } "the focus in history"
+    $history = Get-History
+    New-Item -ItemType Directory -Force -Path (Split-Path $otherDatabase) | Out-Null
+    $code = 'import sqlite3,sys; a,b=map(sqlite3.connect,sys.argv[1:]); a.backup(b); b.execute("update tasks set title=?", ("Other account to-do",)); b.commit()'
+    python -c $code $database $otherDatabase
+    Assert-Equal (Get-Todos $otherDatabase) "Other account to-do" "the other account's to-dos"
 
     Invoke-Button "Update: Work Time $new is available"
     Wait-Text "You have $old."
@@ -212,9 +247,11 @@ try {
     finally { $busy.Dispose() }
     Invoke-Button "Update: Work Time $new wasn't installed"
     Wait-Text "The setup didn't finish. You still have $old."
+    Start-Sleep -Seconds 1
     Save-Screen "5-setup-failed"
     Assert-OldVersion "after a failed setup"
     Assert-Equal (Get-Todos) "Synthetic to-do" "the to-dos after a failed setup"
+    Assert-Equal (Get-History) $history "the history after a failed setup"
 
     Invoke-Button "Try again"
     Invoke-Button "Download update"
@@ -228,10 +265,13 @@ try {
     $chip = Wait-For { Get-Names | Where-Object { $_.StartsWith("Account: ") } | Select-Object -First 1 } "the Account chip"
     Invoke-Button $chip
     Wait-Text "Version $new"
+    Start-Sleep -Seconds 1
     Save-Screen "6-updated"
     Assert-Equal (Get-Todos) "Synthetic to-do" "the to-dos after the update"
     Assert-Equal (Get-Content -Raw (Join-Path $data "ai-limits.json")) '{"claude":true}' "the settings after the update"
-    Assert-Equal (Get-Content -Raw (Join-Path $account "kept.txt")) "synthetic" "the other account's folder after the update"
+    Assert-Equal (Get-History) $history "the history after the update"
+    Assert-Equal (Get-Todos $otherDatabase) "Other account to-do" "the other account's to-dos after the update"
+    Assert-Equal @(Get-Names | Where-Object { $_.Contains("Other account") }).Count 0 "the other account's to-dos on this screen"
     Assert-Equal @(Get-Names | Where-Object { $_.StartsWith("Update: ") }).Count 0 "updates offered to the newest version"
     Say "windows_update=passed"
 }

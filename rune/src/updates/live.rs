@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use rune::Waker;
 use serde::{Deserialize, Serialize};
-use work_time_update::apply::{self, Job};
+use work_time_update::apply::{self, Job, Staged};
 use work_time_update::download::Source;
 use work_time_update::installed::{self, Edition};
 use work_time_update::trust::{Authenticode, Trust};
@@ -79,7 +79,7 @@ struct Shared {
     /// Moves when a download starts or is cancelled, so an old one can't report into a new one.
     turn: u64,
     /// The update to run once the app has closed.
-    leaving_for: Option<Job>,
+    leaving_for: Option<Arc<Staged>>,
 }
 
 struct Inner {
@@ -115,22 +115,21 @@ impl Updates {
     }
 
     pub fn new(data_dir: &Path, edition: Edition, source: Source, trust: Box<dyn Trust>) -> Self {
-        let stage = match (&edition, apply::finish(&data_dir.join("updates"))) {
-            (
-                Edition::Installed { .. },
-                Some(apply::Outcome {
-                    version,
-                    problem: Some(problem),
+        // Only the installed copy: the folder isn't another copy's to clear.
+        let stage = match &edition {
+            Edition::Installed { version: have, .. } => apply::finish(&data_dir.join("updates"))
+                .and_then(|last| {
+                    let version: Version = last.version.parse().ok()?;
+                    let problem = last.problem?;
+                    version.follows(have).then_some(Stage::Failed {
+                        version,
+                        release: None,
+                        problem,
+                    })
                 }),
-            ) => version
-                .parse()
-                .map_or(Stage::Quiet, |version| Stage::Failed {
-                    version,
-                    release: None,
-                    problem,
-                }),
-            _ => Stage::Quiet,
-        };
+            Edition::Portable | Edition::Elsewhere => None,
+        }
+        .unwrap_or(Stage::Quiet);
         let later = std::fs::read(data_dir.join("updates.json"))
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok());
@@ -317,7 +316,7 @@ impl Updates {
         }
     }
 
-    /// The setup, downloaded and checked, with the helper beside it.
+    /// The setup, downloaded and checked.
     fn fetch(&self, release: &Release, app: PathBuf, turn: u64) -> Result<Job, Problem> {
         let _alone = self.0.folder.lock().unwrap_or_else(PoisonError::into_inner);
         let wanted = || self.shared().turn == turn;
@@ -346,15 +345,11 @@ impl Updates {
             version: release.version.clone(),
             app,
         };
-        let checked = self
-            .0
-            .trust
-            .check(&job.setup, &job.version)
-            .and_then(|_| job.prepare());
+        let checked = self.0.trust.check(&job.setup, &job.version);
         if checked.is_err() {
             apply::clear(&dir);
         }
-        checked.map(|()| job)
+        checked.map(|_| job)
     }
 
     fn fetched(&self, release: Release, turn: u64, got: Result<Job, Problem>) {
@@ -391,17 +386,32 @@ impl Updates {
         }
     }
 
-    /// The app is about to close for this update.
-    pub fn leave_for(&self, job: Job) {
-        self.shared().leaving_for = Some(job);
+    /// Gets this update ready to start once the app has closed. False, with the reason shown,
+    /// when it can't be.
+    pub fn leave_for(&self, job: &Job) -> bool {
+        let mut s = self.shared();
+        if s.leaving_for.is_some() {
+            return true;
+        }
+        match job.stage() {
+            Ok(staged) => s.leaving_for = Some(Arc::new(staged)),
+            Err(problem) => {
+                s.stage = Stage::Failed {
+                    version: job.version.clone(),
+                    release: None,
+                    problem,
+                }
+            }
+        }
+        s.leaving_for.is_some()
     }
 
-    /// A session began before the app closed: the update waits to be asked for again.
+    /// The timer kept the app open: the update waits to be asked for again.
     pub fn call_off(&self) {
         self.shared().leaving_for = None;
     }
 
-    pub fn leaving_for(&self) -> Option<Job> {
+    pub fn leaving_for(&self) -> Option<Arc<Staged>> {
         self.shared().leaving_for.clone()
     }
 }

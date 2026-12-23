@@ -200,8 +200,8 @@ static UPDATES: OnceLock<Updates> = OnceLock::new();
 /// The process's last step, after the timer has closed its data: starts the update the person
 /// quit for. Rune ends the process here, so nothing after `App::run` would get to do it.
 fn hand_over_to_update() {
-    if let Some(job) = UPDATES.get().and_then(Updates::leaving_for) {
-        let _ = job.hand_over();
+    if let Some(update) = UPDATES.get().and_then(Updates::leaving_for) {
+        let _ = update.hand_over();
     }
 }
 

@@ -12,7 +12,7 @@
 use rune::{Color, El, Key, KeyEvent, TextEdit, Tx};
 use work_time_core::commands::{ExtraFocusArgs, ResolveGapArgs};
 use work_time_core::engine::Engine;
-use work_time_core::model::{Alert, CmdResult, CommandError, GapAnswer, GapEdit, Phase, Snapshot};
+use work_time_core::model::{Alert, CmdResult, CommandError, GapAnswer, GapEdit, Snapshot};
 use work_time_update::apply::Job;
 use wt_shell::{Published, Shell, TimerHandle};
 use wt_ui::Ui;
@@ -323,8 +323,7 @@ impl wt_shell::Host for AppState {
         let follows = self.follow(prev.as_ref());
         let now = calendar::Host::now_ms(self);
         let limits = limits::sync(&mut self.limits, now);
-        let resting = updates::Host::resting(self);
-        let updates = updates::sync(&mut self.updates, now, resting);
+        let updates = updates::sync(&mut self.updates, now);
         // A tick landing mid-crossfade must not snap the scenery, so it stays animated until
         // the fade is over; otherwise a snapshot lands at once.
         if scenery {
@@ -545,17 +544,15 @@ impl updates::Host for AppState {
         self.snapshot()
             .is_some_and(|s| matches!(s.phase, "idle" | "breakOver"))
     }
-    /// The timer has the last word: a focus the window hasn't heard of yet keeps the app open.
-    /// One that starts after this answer turns the quit into the usual question.
+    /// The timer has the last word: a focus the window hasn't heard of yet keeps the app open,
+    /// and once the timer agrees no session can start.
     fn restart(&mut self, job: Job) {
-        let resting = self.timer().filter(|timer| {
-            timer
-                .read_wait(|e, _| matches!(e.phase(), Ok(Phase::Idle | Phase::BreakOver { .. })))
-                .unwrap_or(false)
-        });
-        if let Some(timer) = resting {
-            self.updates.live().leave_for(job);
-            timer.request_quit();
+        let Some(timer) = self.timer() else {
+            return;
+        };
+        let live = self.updates.live();
+        if live.leave_for(&job) && !timer.close_if_resting() {
+            live.call_off();
         }
     }
     fn leave_account(&mut self) {
@@ -681,8 +678,7 @@ pub fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
     state.calendar_checked = now;
     changed |= limits::sync(&mut state.limits, now);
     if state.snapshot().is_some() {
-        let resting = updates::Host::resting(state);
-        changed |= updates::sync(&mut state.updates, now, resting);
+        changed |= updates::sync(&mut state.updates, now);
     }
     changed |= account::tick(&mut state.account, now);
     changed

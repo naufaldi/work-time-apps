@@ -80,7 +80,11 @@ fn answer(
     let mut request = [0; 4096];
     let n = stream.read(&mut request).unwrap_or(0);
     let request = String::from_utf8_lossy(&request[..n]).into_owned();
-    let path = request.split(' ').nth(1).unwrap_or_default().to_owned();
+    let path = request
+        .split([' ', '?'])
+        .nth(1)
+        .unwrap_or_default()
+        .to_owned();
     asked.lock().unwrap().push(path.clone());
     let list: Vec<_> = versions
         .lock()
@@ -232,14 +236,35 @@ fn a_newer_version_is_offered_downloaded_and_installed_only_when_asked() {
         [format!("/v0.1.0-alpha.7/{SETUP}")],
         "one download"
     );
-    assert_eq!(service.leaving_for(), None, "not before the person says so");
+    assert!(
+        service.leaving_for().is_none(),
+        "not before the person says so"
+    );
 
+    // Something else took the helper's place while the update waited.
+    std::fs::write(base.join("updates/work-time-update.exe"), "not Work Time").unwrap();
     click(&mut rig, "Restart to update");
-    let job = service
+    let update = service
         .leaving_for()
         .expect("the app closes for the update");
+    let job = update.job();
     assert_eq!(job.version.to_string(), "0.1.0-alpha.7");
     assert_eq!(job.setup, base.join("updates").join(SETUP));
+    let helper = std::fs::read(base.join("updates/work-time-update.exe")).unwrap();
+    assert_eq!(helper, b"alpha.6", "the installed program does the update");
+    dispatch(
+        &mut rig.rt.state,
+        Event::Engine(Command::StartFocus(StartFocusArgs {
+            task_id: None,
+            category: None,
+        })),
+    );
+    rig.sync();
+    assert_eq!(
+        rig.rt.state.snapshot().unwrap().phase,
+        "idle",
+        "no session starts once the app is closing"
+    );
     rig.quit();
 }
 
@@ -293,19 +318,15 @@ fn a_running_session_is_never_interrupted() {
     let _ = rig.timer().read_wait(|_, _| ());
     assert!(rig.rt.state.resting(), "the window is behind the timer");
     let job = service.ready().unwrap();
-    rig.rt.state.restart(job.clone());
-    assert_eq!(service.leaving_for(), None);
+    rig.rt.state.restart(job);
+    assert!(service.leaving_for().is_none());
 
     rig.sync();
     assert!(says(&rig, "Finish your session first."));
     rig.rt.click_by_role("button", "Restart to update");
     rig.sync();
-    assert_eq!(service.leaving_for(), None);
+    assert!(service.leaving_for().is_none());
 
-    // A focus that begins between the answer and the quit calls the update off.
-    service.leave_for(job);
-    rig.advance(MIN);
-    assert_eq!(service.leaving_for(), None);
     assert_eq!(rig.rt.state.snapshot().unwrap().phase, "focus");
     rig.quit();
 }
@@ -445,12 +466,19 @@ fn a_portable_copy_never_looks_or_changes_itself() {
             Box::new(Signature(Ok(()))),
         )
     };
+    let kept = base.join("updates").join(SETUP);
+    std::fs::create_dir_all(kept.parent().unwrap()).unwrap();
+    std::fs::write(&kept, "setup").unwrap();
     let mut rig = launch(&base, T0, service(Edition::Portable));
     after_a_check(&mut rig);
     open_account(&mut rig);
     assert!(says(&rig, "This portable copy doesn't update itself."));
     assert!(button(&rig, "Open downloads"));
     rig.quit();
+    assert!(
+        kept.is_file(),
+        "the installed copy's update isn't its to clear"
+    );
     let mut rig = launch(&base, T0, service(Edition::Elsewhere));
     after_a_check(&mut rig);
     open_account(&mut rig);

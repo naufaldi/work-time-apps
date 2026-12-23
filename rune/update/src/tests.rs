@@ -8,7 +8,7 @@ use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use crate::apply::{Job, Outcome, System, finish};
+use crate::apply::{FLAG, Job, Outcome, System, finish};
 use crate::download::Source;
 use crate::installed::{Edition, edition};
 use crate::release::{Listed, newest};
@@ -282,6 +282,8 @@ struct Computer {
     writes: Option<&'static str>,
     finishes: bool,
     registers: &'static str,
+    /// Locks the program after breaking it, so it can't be put back.
+    stuck: bool,
     did: RefCell<Vec<&'static str>>,
 }
 
@@ -289,6 +291,12 @@ impl System for Computer {
     fn run(&self, _: &Path, folder: &Path) -> bool {
         self.did.borrow_mut().push("setup");
         let app = folder.join("work-time.exe");
+        if self.stuck {
+            // A folder that isn't empty can't be replaced by a file.
+            fs::remove_file(&app).unwrap();
+            fs::create_dir_all(app.join("in the way")).unwrap();
+            return false;
+        }
         match self.writes {
             Some(new) => fs::write(app, new).unwrap(),
             None => fs::remove_file(app).unwrap(),
@@ -296,10 +304,14 @@ impl System for Computer {
         self.finishes
     }
     fn version(&self) -> Option<String> {
-        Some(self.registers.into())
+        let ran = self.did.borrow().contains(&"setup");
+        Some(if ran { self.registers } else { "0.1.0-alpha.6" }.into())
     }
-    fn open(&self, _: &Path) {
-        self.did.borrow_mut().push("open");
+    fn open(&self, program: &Path) {
+        let helper = program.ends_with("work-time-update.exe");
+        self.did
+            .borrow_mut()
+            .push(if helper { "open the copy" } else { "open" });
     }
 }
 
@@ -317,7 +329,7 @@ fn swap(
     };
     fs::write(&job.app, "old").unwrap();
     fs::write(&job.setup, "setup").unwrap();
-    job.prepare().unwrap();
+    drop(job.stage().unwrap());
     let ended = job.apply(&trust, &computer);
     let app = fs::read_to_string(&job.app).unwrap();
     let outcome = finish(&updates).unwrap();
@@ -331,6 +343,7 @@ fn good() -> Computer {
         writes: Some("new"),
         finishes: true,
         registers: "0.1.0-alpha.7",
+        stuck: false,
         did: RefCell::new(Vec::new()),
     }
 }
@@ -379,4 +392,177 @@ fn a_setup_that_fails_leaves_the_old_program_working() {
         assert_eq!((did, app.as_str()), (vec!["setup", "open"], "old"));
         assert_eq!(outcome.problem, Some(Problem::Setup));
     }
+}
+
+fn waiting() -> (Job, PathBuf) {
+    let (home, updates) = (folder(), folder());
+    let job = Job {
+        setup: updates.join("WorkTime-0.1.0-alpha.7-windows-x64-setup.exe"),
+        version: v("0.1.0-alpha.7"),
+        app: home.join("work-time.exe"),
+    };
+    fs::write(&job.app, "old").unwrap();
+    fs::write(&job.setup, "setup").unwrap();
+    (job, updates.join("work-time-update.exe"))
+}
+
+#[test]
+fn an_old_program_that_cannot_be_put_back_still_opens_from_its_copy() {
+    let (job, helper) = waiting();
+    drop(job.stage().unwrap());
+    let computer = Computer {
+        stuck: true,
+        ..good()
+    };
+    assert_eq!(job.apply(&Says(Ok(())), &computer), Err(Problem::Setup));
+    assert_eq!(computer.did.into_inner(), ["setup", "open the copy"]);
+    assert_eq!(fs::read(helper).unwrap(), b"old");
+}
+
+#[test]
+fn a_program_someone_else_installed_meanwhile_is_left_alone() {
+    let (job, _) = waiting();
+    drop(job.stage().unwrap());
+    fs::write(&job.app, "newer").unwrap();
+    let computer = good();
+    assert!(job.apply(&Says(Ok(())), &computer).is_err());
+    assert!(computer.did.borrow().is_empty(), "nothing runs or opens");
+    assert_eq!(fs::read(&job.app).unwrap(), b"newer");
+}
+
+#[test]
+fn a_version_that_is_no_longer_newer_never_runs() {
+    struct Current(Computer);
+    impl System for Current {
+        fn run(&self, setup: &Path, folder: &Path) -> bool {
+            self.0.run(setup, folder)
+        }
+        fn version(&self) -> Option<String> {
+            Some("0.1.0-alpha.7".into())
+        }
+        fn open(&self, app: &Path) {
+            self.0.open(app);
+        }
+    }
+    let (job, _) = waiting();
+    drop(job.stage().unwrap());
+    let computer = Current(good());
+    assert_eq!(job.apply(&Says(Ok(())), &computer), Err(Problem::Setup));
+    assert_eq!(computer.0.did.into_inner(), ["open"]);
+}
+
+#[test]
+fn only_the_helper_does_an_update_and_only_to_a_newer_version_of_the_installed_copy() {
+    let (job, helper) = waiting();
+    drop(job.stage().unwrap());
+    let updates = helper.parent().unwrap();
+    let home = job.app.parent().unwrap().to_path_buf();
+    let asked = |args: &[&str], program: &Path, have: Option<&str>| {
+        let args: Vec<std::ffi::OsString> = args.iter().map(Into::into).collect();
+        let entry = have.map(|have| (home.clone(), have.to_owned()));
+        Job::asked(args.into_iter(), program, updates, entry)
+    };
+    let (new, old) = (["0.1.0-alpha.7"], Some("0.1.0-alpha.6"));
+    assert_eq!(asked(&new, &helper, old), Some(job.clone()));
+
+    let portable = folder().join("work-time.exe");
+    fs::write(&portable, "old").unwrap();
+    assert_eq!(asked(&new, &portable, old), None, "a portable copy");
+    assert_eq!(asked(&new, &job.app, old), None, "the installed copy");
+    assert_eq!(asked(&new, &helper, None), None, "nothing installed");
+    for have in ["0.1.0-alpha.7", "0.1.0-alpha.8", "0.0.9", "unknown"] {
+        assert_eq!(asked(&new, &helper, Some(have)), None, "over {have}");
+    }
+    assert_eq!(asked(&[], &helper, old), None);
+    assert_eq!(asked(&["../x"], &helper, old), None);
+    let extra = ["0.1.0-alpha.7", "C:\\other.exe"];
+    assert_eq!(asked(&extra, &helper, old), None, "a path to open");
+    assert_eq!(FLAG, "--apply-update");
+}
+
+#[test]
+fn the_helper_is_a_fresh_copy_of_the_installed_program_with_nothing_beside_it() {
+    let (job, helper) = waiting();
+    let updates = helper.parent().unwrap();
+    fs::write(&helper, "something else").unwrap();
+    fs::write(updates.join("version.dll"), "planted").unwrap();
+    fs::create_dir(updates.join("work-time-update.exe.local")).unwrap();
+    let staged = job.stage().unwrap();
+    assert_eq!(fs::read(&helper).unwrap(), b"old");
+    assert_eq!(files(updates).len(), 2, "the setup and the helper");
+    if cfg!(windows) {
+        assert!(fs::write(&helper, "changed").is_err());
+        assert!(fs::remove_file(&helper).is_err());
+        assert!(fs::rename(&helper, updates.join("moved.exe")).is_err());
+        assert!(fs::rename(updates, updates.with_extension("moved")).is_err());
+        assert_eq!(fs::read(&helper).unwrap(), b"old");
+    }
+    drop(staged);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_updates_folder_that_leads_elsewhere_is_not_used() {
+    let (mut job, helper) = waiting();
+    let link = folder().join("updates");
+    std::os::unix::fs::symlink(helper.parent().unwrap(), &link).unwrap();
+    job.setup = link.join(job.setup.file_name().unwrap());
+    assert_eq!(job.stage().unwrap_err(), Problem::Storage);
+}
+
+/// Serves each page in turn and keeps what was asked for.
+fn pages(pages: Vec<serde_json::Value>) -> (Source, std::thread::JoinHandle<Vec<String>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let at = format!("http://{}", listener.local_addr().unwrap());
+    let asked = std::thread::spawn(move || {
+        let answer = |page: serde_json::Value| {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0; 4096];
+            let n = stream.read(&mut request).unwrap();
+            let body = page.to_string();
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            stream.write_all(head.as_bytes()).unwrap();
+            stream.write_all(body.as_bytes()).unwrap();
+            let request = String::from_utf8_lossy(&request[..n]).into_owned();
+            request.split(' ').nth(1).unwrap().to_owned()
+        };
+        pages.into_iter().map(answer).collect()
+    });
+    let source = Source {
+        list: format!("{at}/list"),
+        files: at,
+        plain: true,
+    };
+    (source, asked)
+}
+
+#[test]
+fn a_stable_version_behind_a_page_of_prereleases_is_found() {
+    let row = |version: String, prerelease: bool| {
+        serde_json::json!({"tag_name": format!("v{version}"), "draft": false,
+            "prerelease": prerelease,
+            "assets": [{"name": format!("WorkTime-{version}-windows-x64-setup.exe"), "size": 9}]})
+    };
+    let early = |n: usize| -> Vec<_> {
+        (0..n)
+            .map(|i| row(format!("0.3.0-alpha.{i}"), true))
+            .collect()
+    };
+    let (source, asked) = pages(vec![
+        early(100).into(),
+        vec![row("0.2.0".into(), false)].into(),
+    ]);
+    let found = source.check(&v("0.1.0")).unwrap().unwrap();
+    assert_eq!(found.version, v("0.2.0"));
+    assert_eq!(
+        asked.join().unwrap(),
+        ["/list?per_page=100&page=1", "/list?per_page=100&page=2"]
+    );
+
+    // More pages than it reads: it can't say this is the newest.
+    let (source, _) = pages(vec![early(100).into(); 10]);
+    assert_eq!(source.check(&v("0.1.0")), Err(Problem::Offline));
 }
