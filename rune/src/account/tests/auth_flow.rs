@@ -1,7 +1,7 @@
 //! Sign-in flow against a local fake OIDC provider standing in for Clerk.
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpListener;
+use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -217,6 +217,65 @@ fn declining_in_the_browser_and_cancelling_both_end_signed_out() {
         pending.wait(&cancel, Duration::from_secs(5)),
         Err(AuthError::Cancelled)
     );
+}
+
+/// Sends raw bytes to the loopback callback and returns what came back, or the read error.
+fn raw_request(port: u16, bytes: &[u8], close_write: bool) -> std::io::Result<Vec<u8>> {
+    let mut s = TcpStream::connect(("127.0.0.1", port))?;
+    s.set_read_timeout(Some(Duration::from_secs(5)))?;
+    let _ = s.write_all(bytes);
+    if close_write {
+        let _ = s.shutdown(Shutdown::Write);
+    }
+    let mut out = Vec::new();
+    s.read_to_end(&mut out)?;
+    Ok(out)
+}
+
+#[test]
+fn a_callback_with_long_headers_gets_the_whole_page_and_bad_requests_cannot_finish_sign_in() {
+    let f = fake();
+    let cfg = config(&f, None);
+    let disc = auth::discover(&cfg).unwrap();
+    let pending = auth::begin(&cfg, &disc, AuthMode::SignIn).unwrap();
+    let redirect = Url::parse(&pending.redirect_uri).unwrap();
+    let port = redirect.port().unwrap();
+    let state = pending.state.clone();
+    let client = std::thread::spawn(move || {
+        // Over the 8 KiB cap with no end of headers: dropped without an answer.
+        let mut huge = format!("GET /callback?code=evil&state={state} HTTP/1.1\r\n");
+        huge.push_str(&format!("X-Pad: {}\r\n", "a".repeat(9 * 1024)));
+        let _ = raw_request(port, huge.as_bytes(), false);
+        // Cut off before the blank line: dropped even with a valid state.
+        let cut = format!("GET /callback?code=evil&state={state} HTTP/1.1\r\nHost: x\r\n");
+        let cut_reply = raw_request(port, cut.as_bytes(), true);
+        // A real browser request whose headers are well past one 1 KiB read.
+        let mut real = format!("GET /callback?code=code_1&state={state} HTTP/1.1\r\n");
+        real.push_str(&format!("Host: 127.0.0.1:{port}\r\n"));
+        real.push_str(&format!("Cookie: {}\r\n", "c".repeat(3 * 1024)));
+        real.push_str("Accept: text/html\r\n\r\n");
+        assert!(real.len() > 2 * 1024);
+        (cut_reply, raw_request(port, real.as_bytes(), false))
+    });
+    let code = pending.wait(NEVER, Duration::from_secs(10)).unwrap();
+    assert_eq!(code, "code_1", "only the complete request finishes sign-in");
+    let (cut_reply, reply) = client.join().unwrap();
+    assert!(
+        cut_reply.map(|r| r.is_empty()).unwrap_or(true),
+        "an incomplete request gets no page"
+    );
+    let reply = reply.expect("the page arrives and the connection ends cleanly, not reset");
+    let text = String::from_utf8(reply).unwrap();
+    let (head, body) = text.split_once("\r\n\r\n").unwrap();
+    assert!(head.starts_with("HTTP/1.1 200 OK\r\n"), "{head}");
+    let len: usize = head
+        .lines()
+        .find_map(|l| l.strip_prefix("Content-Length: "))
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert_eq!(body.len(), len, "the whole page arrives");
+    assert!(body.contains("Back to Work Time to finish signing in"));
 }
 
 #[test]
