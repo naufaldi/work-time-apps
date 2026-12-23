@@ -6,17 +6,17 @@ A focus earns one Pomodoro only when the timer reaches 25:00. Stop early and you
 
 ![Work Time Scene view: an orange illustrated hills backdrop behind a running 24:59 focus timer for the task "Audit flow gamma", with Pause, Finish now (partial) and Today controls and a quick-add bar.](docs/screenshots/scene-running.png)
 
-_Scene on `main`: a running focus with the illustrated backdrop and quick-add bar. All screenshots use synthetic example data._
+_Scene: a running focus with the illustrated backdrop and quick-add bar. All screenshots use synthetic example data. The Scene and Today images show those panels before the Activity tab was added; the current app adds an Activity tab between History and Water._
 
 ## Try the alpha
 
-The current public build is [v0.1.0-alpha.4](https://github.com/naufaldi/work-time-apps/releases/tag/v0.1.0-alpha.4), a prerelease test build. There is no stable release yet.
+The current public build is [v0.1.0-alpha.5](https://github.com/naufaldi/work-time-apps/releases/tag/v0.1.0-alpha.5), a prerelease test build. There is no stable release yet.
 
-- **Windows x64:** [WorkTime-0.1.0-alpha.4-windows-x64-setup.exe](https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.4/WorkTime-0.1.0-alpha.4-windows-x64-setup.exe) (recommended per-user setup with Start menu shortcuts) or [WorkTime-0.1.0-alpha.4-windows-x64.exe](https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.4/WorkTime-0.1.0-alpha.4-windows-x64.exe) (console-free portable exe)
-- **macOS (Apple silicon):** [WorkTime-0.1.0-alpha.4-macos-arm64.dmg](https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.4/WorkTime-0.1.0-alpha.4-macos-arm64.dmg), macOS 13 or later
-- **Linux x64:** [WorkTime-0.1.0-alpha.4-linux-x64.AppImage](https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.4/WorkTime-0.1.0-alpha.4-linux-x64.AppImage), Ubuntu 24.04 x86_64; weekly activity is X11-only and unsupported on Wayland
+- **Windows x64:** [WorkTime-0.1.0-alpha.5-windows-x64-setup.exe](https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.5/WorkTime-0.1.0-alpha.5-windows-x64-setup.exe) (recommended per-user setup with Start menu shortcuts) or [WorkTime-0.1.0-alpha.5-windows-x64.exe](https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.5/WorkTime-0.1.0-alpha.5-windows-x64.exe) (console-free portable exe)
+- **macOS (Apple silicon):** [WorkTime-0.1.0-alpha.5-macos-arm64.dmg](https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.5/WorkTime-0.1.0-alpha.5-macos-arm64.dmg), macOS 13 or later
+- **Linux x64:** [WorkTime-0.1.0-alpha.5-linux-x64.AppImage](https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.5/WorkTime-0.1.0-alpha.5-linux-x64.AppImage), Ubuntu 24.04 x86_64; Activity tracking is X11-only and unsupported on Wayland
 
-Install steps, checksums and the Windows license notices are on the [release page](https://github.com/naufaldi/work-time-apps/releases/tag/v0.1.0-alpha.4): [INSTALL.md](https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.4/INSTALL.md), [SHA256SUMS.txt](https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.4/SHA256SUMS.txt) and [WorkTime-0.1.0-alpha.4-windows-x64-LICENSES.zip](https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.4/WorkTime-0.1.0-alpha.4-windows-x64-LICENSES.zip).
+Install steps, checksums and the Windows license notices are on the [release page](https://github.com/naufaldi/work-time-apps/releases/tag/v0.1.0-alpha.5): [INSTALL.md](https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.5/INSTALL.md), [SHA256SUMS.txt](https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.5/SHA256SUMS.txt) and [WorkTime-0.1.0-alpha.5-windows-x64-LICENSES.zip](https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.5/WorkTime-0.1.0-alpha.5-windows-x64-LICENSES.zip).
 
 These are early test builds. The Windows setup and exe are unsigned and use the GUI subsystem, so no console window opens; the macOS app is ad-hoc signed and not notarized. SmartScreen or Gatekeeper may block the first launch. If your OS blocks it, don't disable its security controls; build from source or wait for a signed build. See [Release status](#release-status) for what is not ready yet.
 
@@ -24,11 +24,11 @@ These are early test builds. The Windows setup and exe are unsigned and use the 
 
 ![Work Time Today ledger: two open to-dos, Audit flow gamma and Audit flow delta, with partial effort; a completed section with Audit flow alpha and beta marked not started; and the add-to-do bar with an estimate selector.](docs/screenshots/today-ledger.png)
 
-_Today on `main`: open to-dos and completed work keep their Pomodoros and partial minutes._
+_Today: open to-dos and completed work keep their Pomodoros and partial minutes._
 
-![Work Time Weekly activity: tracking off with an Enable tracking button, 3 min active for work-time under Work, 2 min focus, 0 Pomodoros, and the week of 21 to 27 December 2026.](docs/screenshots/weekly-activity.png)
+![Work Time Activity tab: tracking off with an Enable tracking button, the main tabs Today, Scene, History, Activity and Water, and the week of 21 to 27 December 2026 with Previous week and Next week controls.](docs/screenshots/activity.png)
 
-_History → Weekly activity: unchanged from alpha.3, and tracking stays off until you press Enable tracking._
+_Activity on `main`: now a main tab beside Today, Scene, History and Water. Tracking stays off until you press Enable tracking, and saved weeks remain reachable while tracking is off._
 
 ## What it does
 
@@ -46,15 +46,23 @@ Today lists open to-dos on ruled-paper rows. Add a to-do with an optional estima
 
 Scene and Today share the same timer and task. Scene also has a quick-add bar, so you can jot a to-do without leaving the timer.
 
-### History and weekly activity
+### History and Activity
 
 History groups finished focus and breaks by local day. A week strip shows each day's total. The daily summary counts Pomodoros, tasks completed and drinks logged, and each card keeps partial focus, extra focus and its category. You can edit a card's category or link the session to a different to-do.
 
-**History → Weekly activity** is optional, local-only tracking. It is off until you press **Enable tracking**. Once on, Work Time samples the foreground app and idle time once a minute, continues while the window is hidden, and stops when you turn it off, quit or switch profiles. Reopening a profile does not restart tracking. The week view totals active time by app or category and keeps Away, Paused, Ignored and not-tracked minutes separate. You can edit a range or apply an app rule across weeks, ignore an app, or delete a range. Edits to activity never change focus totals or Pomodoros.
+**Activity** is a main tab beside Today, Scene, History and Water. It is optional, local-only tracking and stays off until you press **Enable tracking**. Once on, Work Time samples the foreground app and idle time once a minute, continues while the window is hidden, and stops when you turn it off, quit or switch profiles. Reopening a profile does not restart tracking. Off, empty and paused states explain what is tracked, and week navigation keeps saved weeks reachable while tracking is off. The week view totals active time by app (the default) or category, labels the timeline newest first, and keeps Away, Paused, Ignored and not-tracked minutes separate. You can edit a range or apply an app rule across weeks, ignore an app, or delete a range. Edits to activity never change focus totals or Pomodoros.
+
+### AI limits
+
+Today can optionally show the limits and reset windows that Codex, Claude Code and agy report for themselves. Every tool is off until you switch it on in Today's **AI limits** panel. Codex is read when you switch it on, on **Check now**, and on opening or returning to the window at most every 10 minutes; agy is read when switched on and on **Check now**; Claude Code shares limits through a status-line command you add to its settings. Work Time reads only what these tools report locally, never credential files, keychains or cookies, and never shows or logs what a tool printed. Only Claude's readings are kept, in `claude-limits.json`. A reading older than 30 minutes, past its reset, missing or malformed shows the reason instead of a number. Limits never count as focus time and are never synced or exported.
 
 ### Water
 
 Water logs drinks with amounts toward a target you set, with quick logging from the header. Reminders can be off, tied to breaks, on a clock, or both. Drinks appear in the header and in History's daily summary.
+
+### Accounts and sync
+
+Signing in is optional; local work stays offline. With sync configured, the Account panel shows the sync status, when the server last answered (for example `Last synced 30 min ago`, or `No sync confirmed yet` before the first confirmed contact), and a plain timing line: syncs about every 30 seconds while open, retries by itself within about 5 minutes after a failure, and **Sync now** checks immediately. The time moves only after real server contact, survives a restart with that account, and never carries over to another account.
 
 ### Desktop behavior
 
@@ -62,23 +70,27 @@ Work Time is one native window built in Rust on Rune. Closing the window hides i
 
 ## Privacy and local data
 
-Work Time is local-first. The timer, to-do ledger, History, Water and weekly activity work offline without an account. Each profile is a folder of SQLite files on this computer.
+Work Time is local-first. The timer, to-do ledger, History, Activity and Water work offline without an account. Each profile is a folder of SQLite files on this computer.
 
-Weekly activity is the only feature that observes other apps, and it stays off until you enable it. It records app names and idle time, with no window titles, keystrokes, screenshots, browser content or URLs. Browser time reads "site unknown" because no browser integration is installed. Activity data lives in its own SQLite file, `work-time.activity.sqlite3`, beside the timer database. It is not part of sync or timer exports and stays on disk until you delete ranges or remove the profile. Like the timer database, it relies on your OS account for local file protection.
+Activity tracking is the only feature that observes other apps, and it stays off until you enable it. It records app names and idle time, with no window titles, keystrokes, screenshots, browser content or URLs. Browser time reads "site unknown" because no browser integration is installed. Activity data lives in its own SQLite file, `work-time.activity.sqlite3`, beside the timer database. It is not part of sync or timer exports and stays on disk until you delete ranges or remove the profile. Like the timer database, it relies on your OS account for local file protection.
+
+AI limits are opt-in per tool and read-only. Work Time opens no credential file, keychain or cookie, never shows or logs what a tool printed, never stores Codex or agy readings, and keeps Claude's percentages or spend, reset times, API wait time and arrival time in `claude-limits.json`. AI limits are never synced or exported and never change the timer or Activity.
 
 The account panel can export your to-dos, focus history, breaks, categories and water logs as JSON or CSV. Exports carry no account identifiers or sign-in details, and activity data is not included.
 
 ## Release status
 
-The current public build is v0.1.0-alpha.4. It includes the seven alpha.4 fixes: Space pause and resume, sub-minute Today effort, a Scene-only `T` hint, `Finish now (partial)` in Scene, the compact-header live timer, Today's "Nothing left open" headline and History's focus empty-state wording. It also adds console-free Windows release builds and the optional per-user Windows setup. `main` matches the alpha.4 app source; later README and documentation changes do not change the app.
+The current public build is v0.1.0-alpha.5. It includes Activity as a main tab with clearer off, empty and paused states and a scrollable weekly ledger; optional AI usage limits on Today for Codex, Claude Code and agy; the Account panel's last-synced time (`Last synced 30 min ago` or `No sync confirmed yet`) with plain-language sync timing; daylight-saving-correct water reminder previews; the notification bell's Windows Do not disturb notice and refresh on return; and a Windows OAuth callback fix so the browser returns cleanly after sign-in. It also includes all seven alpha.4 fixes. `main` matches the alpha.5 app source; later README and documentation changes do not change the app.
 
-The Scene and Today screenshots on this page show `main`, identical to the alpha.4 app source. Weekly activity is unchanged from alpha.3. The rest of this README describes `main`.
+The Activity screenshot on this page shows `main`. The Scene and Today screenshots show those panels from alpha.4, before the Activity tab was added. The rest of this README describes `main`.
 
 Still not ready to rely on:
 
-- Clerk sign-in and registration are configured in alpha.4, but live account sign-in, the Google registration/sign-in callback, token refresh and authenticated cross-computer task sync have not been verified end to end. The timer, to-do ledger, History, Water and weekly activity work offline without them.
+- Clerk sign-in and registration are configured in alpha.5. The Account panel shows when sync last reached the server (`Last synced 30 min ago` or `No sync confirmed yet`), stored per account on this computer and verified against the local test sync service, but live production registration, the Google registration/sign-in callback, token refresh after expiry and authenticated cross-computer task sync have not been verified end to end. A Windows debug build of `ae40c06` completed two browser callbacks with an existing session; the production alpha.5 package itself was not live-signed-in. The timer, to-do ledger, History, Activity and Water work offline without them.
 - Google Calendar is not configured in this build and is not ready for general use.
-- Weekly activity is optional and local-only: it stays in `work-time.activity.sqlite3` beside the local profile, is not synced or exported, and is implemented for Windows, macOS and Linux X11. Only the Linux X11 flow has been exercised live; Wayland activity tracking is not supported.
+- Activity is optional and local-only: it stays in `work-time.activity.sqlite3` beside the local profile, is not synced or exported, and is implemented for Windows, macOS and Linux X11. Isolated live flows have been exercised on Linux X11 and a Windows standalone build; macOS Activity tracking was not exercised live, voluntary Windows lock/unlock behavior remains unchecked, and Wayland activity tracking is not supported.
+- AI limits are opt-in and read-only: packaged checks used stand-in tools and separate real signed-out tools showed signed out. Live readings from signed-in provider accounts, screen-reader speech and a full keyboard pass were not verified. Claude Code requires its status-line command.
+- Windows notification wording for Do not disturb was verified on hosted runners; real-profile loudness and Do not disturb playback were not checked.
 
 ## Develop
 
