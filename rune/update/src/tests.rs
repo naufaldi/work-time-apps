@@ -294,6 +294,9 @@ fn a_publisher_list_in_any_other_form_trusts_no_one() {
         Ok(()),
         "once Work Time has its own identity"
     );
+    // A publisher packaging may sign with, though no update installs by it alone.
+    let nameless = r#"{"publishers": [{"subject": "CN=Another", "identity": null}]}"#;
+    assert_eq!(pinned(nameless).len(), 1);
     let others = [
         String::new(),
         format!("[{entry}]"),
@@ -301,6 +304,15 @@ fn a_publisher_list_in_any_other_form_trusts_no_one() {
         format!(r#"{{"publishers": [{entry}], "also": []}}"#),
         format!(r#"{{"publishers": [{entry}, {{"thumbprint": "00"}}]}}"#),
         format!(r#"{{"publishers": [{entry}]"#),
+        format!(r#"[[{entry}]]"#),
+        format!(r#"{{"publishers": [["{SUBJECT}", "{IDENTITY}"]]}}"#),
+        format!(r#"{{"publishers": [{entry}, {entry}]}}"#),
+        format!(r#"{{"publishers": [{entry}, {{"subject": "CN=Another"}}]}}"#),
+        format!(r#"{{"publishers": [{entry}, {{"subject": " CN=Another", "identity": null}}]}}"#),
+        format!(r#"{{"publishers": [{entry}, {{"subject": "", "identity": null}}]}}"#),
+        format!(r#"{{"publishers": [{entry}, {{"subject": "CN=Another", "identity": "1.x"}}]}}"#),
+        format!(r#"{{"publishers": [{entry}, {{"subject": "CN=Another", "identity": ""}}]}}"#),
+        format!(r#"{{"publishers": [{entry}, {{"subject": "CN=Another", "identity": 1.3}}]}}"#),
     ];
     for json in others {
         assert_eq!(pinned(&json), Vec::new(), "{json}");

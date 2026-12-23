@@ -3,14 +3,13 @@
 use std::fs::File;
 use std::path::Path;
 
-use serde::Deserialize;
+use serde_json::Value;
 
 use crate::{Problem, Version};
 
 /// Who may sign Work Time's setup, fixed when the app is built and never learned from a
 /// download. More than one lets a planned change of identity overlap.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Publisher {
     /// The signing certificate's whole subject, as PowerShell prints it.
     pub subject: String,
@@ -53,14 +52,56 @@ pub fn publishers() -> Vec<Publisher> {
     pinned(PINNED)
 }
 
-/// A list that isn't exactly in the agreed form trusts no one.
+/// A list packaging would refuse trusts no one: the same rules as `load_trust` in
+/// `packaging/rune/windows_signing.py`, and one bad entry refuses all of them.
 pub(crate) fn pinned(json: &str) -> Vec<Publisher> {
-    #[derive(Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct List {
-        publishers: Vec<Publisher>,
+    let list = || {
+        let json: Value = serde_json::from_str(json).ok()?;
+        let entries = fields(&json, ["publishers"])?[0].as_array()?;
+        let mut found = Vec::new();
+        for entry in entries {
+            let publisher = publisher(entry)?;
+            if found.contains(&publisher) {
+                return None;
+            }
+            found.push(publisher);
+        }
+        Some(found)
+    };
+    list().unwrap_or_default()
+}
+
+fn publisher(entry: &Value) -> Option<Publisher> {
+    let [subject, identity] = fields(entry, ["subject", "identity"])?;
+    let subject = subject.as_str()?;
+    if subject.is_empty() || subject != subject.trim() {
+        return None;
     }
-    serde_json::from_str::<List>(json).map_or_else(|_| Vec::new(), |list| list.publishers)
+    let number = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+    let identity = match identity {
+        Value::Null => None,
+        id => {
+            let id = id.as_str()?;
+            if !id.contains('.') || !id.split('.').all(number) {
+                return None;
+            }
+            Some(id.to_owned())
+        }
+    };
+    Some(Publisher {
+        subject: subject.to_owned(),
+        identity,
+    })
+}
+
+/// The values of an object that has exactly these keys.
+fn fields<'a, const N: usize>(json: &'a Value, keys: [&str; N]) -> Option<[&'a Value; N]> {
+    let object = json.as_object().filter(|o| o.len() == N)?;
+    let mut found = [json; N];
+    for (at, key) in found.iter_mut().zip(keys) {
+        *at = object.get(key)?;
+    }
+    Some(found)
 }
 
 /// What a signed setup says about itself.
