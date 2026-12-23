@@ -293,7 +293,7 @@ try {
     Start-Process -FilePath $copied
     Wait-Text "the installed Work Time can't open. This is a temporary copy"
     Wait-Text "Open release page"
-    Wait-Text "Synthetic to-do"
+    Assert-Equal (Get-Todos) "Synthetic to-do" "the to-dos behind the temporary copy"
     Start-Sleep -Seconds 1
     Save-Screen "7-repair"
     Say "windows_update=passed"
