@@ -156,7 +156,11 @@ function Get-DerContent {
 function Get-PeSignatureTimestamp {
     param(
         [Parameter(Mandatory = $true)]
-        [byte[]]$Blob
+        [byte[]]$Blob,
+        [Parameter(Mandatory = $true)]
+        [System.Security.Cryptography.X509Certificates.X509Certificate2]$ExpectedSigner,
+        [Parameter(Mandatory = $true)]
+        [System.Security.Cryptography.X509Certificates.X509Certificate2]$ExpectedTimeStamper
     )
 
     try {
@@ -165,38 +169,99 @@ function Get-PeSignatureTimestamp {
     catch {
         Add-Type -AssemblyName System.Security -ErrorAction Stop
     }
+    if (-not ("System.Security.Cryptography.Pkcs.Rfc3161TimestampToken" -as [type])) {
+        throw "Rfc3161TimestampToken API is unavailable"
+    }
     $der = Get-DerContent -Blob $Blob
     $cms = [System.Security.Cryptography.Pkcs.SignedCms]::new()
     $cms.Decode($der)
+    $signerCount = $cms.SignerInfos.Count
+    $signerMatches = $false
+    if ($signerCount -eq 1) {
+        $signerCertificate = $cms.SignerInfos[0].Certificate
+        if ($null -ne $signerCertificate -and $signerCertificate.Thumbprint -ceq $ExpectedSigner.Thumbprint) {
+            $signerMatches = $true
+        }
+    }
     $rfc3161Count = 0
+    $singleValue = $true
     $legacyCount = 0
-    $tokenValid = $false
+    $tokenBound = $false
+    $timestampMatchesWindows = $false
+    $tokenTrusted = $false
+    $detail = ""
     foreach ($signer in $cms.SignerInfos) {
         foreach ($attribute in $signer.UnsignedAttributes) {
-            if ($attribute.Oid.Value -eq "1.3.6.1.4.1.311.3.3.1") {
+            if ($attribute.Oid.Value -eq "1.2.840.113549.1.9.6") {
+                $legacyCount++
+            }
+            elseif ($attribute.Oid.Value -eq "1.3.6.1.4.1.311.3.3.1") {
                 $rfc3161Count++
+                if ($attribute.Values.Count -ne 1) {
+                    $singleValue = $false
+                    $detail = "RFC3161 attribute has $($attribute.Values.Count) values"
+                    continue
+                }
+                if ($signerCount -ne 1) {
+                    continue
+                }
                 try {
-                    if ($attribute.Values.Count -gt 0) {
-                        $tokenDer = Get-DerContent -Blob $attribute.Values[0].RawData
-                        $tokenCms = [System.Security.Cryptography.Pkcs.SignedCms]::new()
-                        $tokenCms.Decode($tokenDer)
-                        $tokenCms.CheckSignature($true)
-                        $tokenValid = $true
+                    $tokenBytes = [byte[]]$attribute.Values[0].RawData
+                    $memory = [System.ReadOnlyMemory[byte]]::new($tokenBytes)
+                    $token = [System.Security.Cryptography.Pkcs.Rfc3161TimestampToken]$null
+                    $consumed = 0
+                    if (-not [System.Security.Cryptography.Pkcs.Rfc3161TimestampToken]::TryDecode($memory, [ref]$token, [ref]$consumed)) {
+                        throw "Rfc3161 timestamp token did not decode"
+                    }
+                    $tokenCms = $token.AsSignedCms()
+                    $extraCandidates = [System.Security.Cryptography.X509Certificates.X509Certificate2Collection]::new()
+                    foreach ($candidate in $tokenCms.Certificates) {
+                        [void]$extraCandidates.Add($candidate)
+                    }
+                    $tsaSigner = [System.Security.Cryptography.X509Certificates.X509Certificate2]$null
+                    if (-not $token.VerifySignatureForSignerInfo($signer, [ref]$tsaSigner, $extraCandidates)) {
+                        throw "Rfc3161 timestamp token does not verify for the signer"
+                    }
+                    if ($null -eq $tsaSigner) {
+                        throw "Rfc3161 timestamp token has no signer certificate"
+                    }
+                    $tokenBound = $true
+                    if ($tsaSigner.Thumbprint -ceq $ExpectedTimeStamper.Thumbprint) {
+                        $timestampMatchesWindows = $true
+                    }
+                    else {
+                        $detail = "timestamp signer differs from the Windows verified timestamp certificate"
+                    }
+                    $chain = [System.Security.Cryptography.X509Certificates.X509Chain]::new()
+                    $chain.ChainPolicy.RevocationMode = [System.Security.Cryptography.X509Certificates.X509RevocationMode]::Online
+                    $chain.ChainPolicy.RevocationFlag = [System.Security.Cryptography.X509Certificates.X509RevocationFlag]::ExcludeRoot
+                    $chain.ChainPolicy.VerificationFlags = [System.Security.Cryptography.X509Certificates.X509VerificationFlags]::NoFlag
+                    $chain.ChainPolicy.UrlRetrievalTimeout = [TimeSpan]::FromSeconds(30)
+                    foreach ($candidate in $extraCandidates) {
+                        [void]$chain.ChainPolicy.ExtraStore.Add($candidate)
+                    }
+                    if ($chain.Build($tsaSigner)) {
+                        $tokenTrusted = $true
+                    }
+                    else {
+                        $detail = "timestamp signer chain did not validate: " + (($chain.ChainStatus | ForEach-Object { $_.Status }) -join ",")
                     }
                 }
                 catch {
-                    $tokenValid = $false
+                    $detail = $_.Exception.Message
                 }
-            }
-            elseif ($attribute.Oid.Value -eq "1.2.840.113549.1.9.6") {
-                $legacyCount++
             }
         }
     }
     return [pscustomobject]@{
-        signer_count = $cms.SignerInfos.Count
+        signer_count = $signerCount
+        signer_matches = $signerMatches
         rfc3161_count = $rfc3161Count
+        single_value = $singleValue
         legacy_count = $legacyCount
-        token_valid = $tokenValid
+        token_bound = $tokenBound
+        timestamp_matches_windows = $timestampMatchesWindows
+        token_trusted = $tokenTrusted
+        detail = $detail
     }
 }

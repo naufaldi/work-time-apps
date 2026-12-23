@@ -577,6 +577,7 @@ class SigningWorkflowWiring(unittest.TestCase):
             "HashMismatch",
             "No installed Windows code signing certificate",
             "test-windows-signing.iss",
+            "legacy countersignature",
             "wrong publisher",
             "unsigned",
             "RFC3161",

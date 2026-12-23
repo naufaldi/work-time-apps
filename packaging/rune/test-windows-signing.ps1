@@ -258,15 +258,38 @@ try {
     Write-Output "selftest_stage=missing_timestamp_done"
 
     Write-Output "selftest_stage=legacy_timestamp_begin"
-    $legacyTimestamp = Join-Path $workDir "work-time-legacy-timestamp.exe"
-    Copy-Item -LiteralPath $exePath -Destination $legacyTimestamp
-    Set-AuthenticodeSignature -LiteralPath $legacyTimestamp -Certificate $certificate -TimestampServer "http://timestamp.digicert.com" | Out-Null
-    $rejected = $false
+    $legacyFile = Join-Path $workDir "work-time-stage2.exe"
+    Copy-Item -LiteralPath $exePath -Destination $legacyFile
+    Set-AuthenticodeSignature -LiteralPath $legacyFile -Certificate $certificate -TimestampServer "http://timestamp.digicert.com" | Out-Null
+    $legacySignature = Get-AuthenticodeSignature -LiteralPath $legacyFile
+    if ($legacySignature.Status -ne "Valid" -or $null -eq $legacySignature.TimeStamperCertificate) {
+        throw "Legacy timestamp fixture was not a Valid timestamped signature"
+    }
     try {
-        & $verifyScript -Path $legacyTimestamp -Artifact portable -TrustPath $tempTrust | Out-Null
+        Add-Type -AssemblyName System.Security.Cryptography.Pkcs -ErrorAction Stop
     }
     catch {
-        if ([string]$_.Exception.Message -match "RFC3161|legacy|timestamp") {
+        Add-Type -AssemblyName System.Security -ErrorAction Stop
+    }
+    $legacyCms = [System.Security.Cryptography.Pkcs.SignedCms]::new()
+    $legacyCms.Decode((Get-DerContent -Blob (Get-PeCertificateBlob -Path $legacyFile)))
+    $legacyCounter = 0
+    $legacyRfc = 0
+    foreach ($legacySigner in $legacyCms.SignerInfos) {
+        foreach ($legacyAttribute in $legacySigner.UnsignedAttributes) {
+            if ($legacyAttribute.Oid.Value -eq "1.2.840.113549.1.9.6") { $legacyCounter++ }
+            if ($legacyAttribute.Oid.Value -eq "1.3.6.1.4.1.311.3.3.1") { $legacyRfc++ }
+        }
+    }
+    if ($legacyCounter -ne 1 -or $legacyRfc -ne 0) {
+        throw "Legacy timestamp fixture did not have exactly one legacy countersignature and no RFC3161"
+    }
+    $rejected = $false
+    try {
+        & $verifyScript -Path $legacyFile -Artifact portable -TrustPath $tempTrust | Out-Null
+    }
+    catch {
+        if ([string]$_.Exception.Message -match "legacy countersignature") {
             $rejected = $true
         }
         else {
@@ -274,7 +297,7 @@ try {
         }
     }
     if (-not $rejected) {
-        throw "Legacy timestamp was not rejected"
+        throw "Legacy countersignature was not rejected for its legacy timestamp"
     }
     Write-Output "selftest_stage=legacy_timestamp_done"
 

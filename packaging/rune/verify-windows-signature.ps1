@@ -62,22 +62,31 @@ if ($null -eq $signature.TimeStamperCertificate) {
 $certificateBlob = Get-PeCertificateBlob -Path $resolved
 $timestampDetails = $null
 try {
-    $timestampDetails = Get-PeSignatureTimestamp -Blob $certificateBlob
+    $timestampDetails = Get-PeSignatureTimestamp -Blob $certificateBlob -ExpectedSigner $certificate -ExpectedTimeStamper $signature.TimeStamperCertificate
 }
 catch {
-    throw "Windows signature RFC3161 timestamp token could not be parsed"
+    throw "Windows signature RFC3161 timestamp token could not be parsed: $($_.Exception.Message)"
 }
 if ($timestampDetails.signer_count -ne 1) {
     throw "Windows Authenticode signature must have exactly one signer"
 }
+if (-not $timestampDetails.signer_matches) {
+    throw "Windows Authenticode signer certificate does not match the verified signer"
+}
 if ($timestampDetails.legacy_count -ne 0) {
     throw "Windows signature carries a legacy countersignature instead of only RFC3161"
 }
-if ($timestampDetails.rfc3161_count -ne 1) {
-    throw "Windows signature must carry exactly one RFC3161 timestamp"
+if ($timestampDetails.rfc3161_count -ne 1 -or -not $timestampDetails.single_value) {
+    throw "Windows signature must carry exactly one RFC3161 timestamp attribute with one value"
 }
-if (-not $timestampDetails.token_valid) {
-    throw "Windows RFC3161 timestamp token signature is invalid"
+if (-not $timestampDetails.token_bound) {
+    throw "Windows RFC3161 timestamp token does not verify for the verified signer: $($timestampDetails.detail)"
+}
+if (-not $timestampDetails.timestamp_matches_windows) {
+    throw "Windows RFC3161 timestamp signer does not match the Windows verified timestamp certificate: $($timestampDetails.detail)"
+}
+if (-not $timestampDetails.token_trusted) {
+    throw "Windows RFC3161 timestamp signer certificate chain is not trusted: $($timestampDetails.detail)"
 }
 
 $versionInfo = $null
