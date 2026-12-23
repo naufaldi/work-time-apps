@@ -164,6 +164,8 @@ pub struct NotifyView {
     /// True only where the OS has a prompt to show (macOS, not yet asked).
     pub can_request: bool,
     pub can_open_settings: bool,
+    /// The system takes alerts but hides their banner and sound (Windows Do not disturb).
+    pub do_not_disturb: bool,
     /// Why the state is what it is, in words a person can act on.
     pub detail: Option<String>,
 }
@@ -183,6 +185,7 @@ pub fn view(enabled: bool, permission: OsPermission, detail: Option<String>) -> 
         permission,
         can_request: PLATFORM == "macos" && permission == OsPermission::NotDetermined,
         can_open_settings: PLATFORM != "other",
+        do_not_disturb: false,
         detail,
     }
 }

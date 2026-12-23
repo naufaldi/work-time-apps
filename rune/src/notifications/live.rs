@@ -36,6 +36,7 @@ pub struct Panel {
 struct Shared {
     /// `None` until the system first answers.
     os: Option<(OsPermission, Option<String>)>,
+    do_not_disturb: bool,
     busy: bool,
     notice: Option<Notice>,
     revision: u64,
@@ -113,6 +114,7 @@ impl Notifications {
         view.platform = self.0.platform;
         view.can_request = self.0.platform == "macos" && permission == OsPermission::NotDetermined;
         view.can_open_settings = self.0.platform != "other";
+        view.do_not_disturb = s.do_not_disturb;
         Some(Panel {
             view,
             busy: s.busy,
@@ -158,8 +160,10 @@ impl Notifications {
             .spawn(move || {
                 let (ask, notice) = work(&me);
                 let os = me.read(ask);
+                let do_not_disturb = me.0.os.do_not_disturb();
                 me.changed(|s| {
                     s.os = Some(os);
+                    s.do_not_disturb = do_not_disturb;
                     s.busy = false;
                     s.notice = notice;
                 });
@@ -230,7 +234,12 @@ impl Notifications {
             }
             let notice = if me.0.os.post(TEST_ID, &notify::test_message()) {
                 Notice {
-                    words: copy::TEST_SENT.into(),
+                    words: if me.0.os.do_not_disturb() {
+                        copy::TEST_SENT_QUIETLY
+                    } else {
+                        copy::TEST_SENT
+                    }
+                    .into(),
                     warn: false,
                 }
             } else {

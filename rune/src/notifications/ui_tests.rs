@@ -215,6 +215,44 @@ fn a_blocked_system_marks_the_bell_and_offers_its_settings() {
 }
 
 #[test]
+fn do_not_disturb_says_why_windows_alerts_are_silent() {
+    let d = tempdir::new("ui-dnd");
+    let os = FakeOs::allowing();
+    os.dnd.store(true, Ordering::SeqCst);
+    let n = Notifications::new(&d.0, os.clone(), "windows");
+    let mut rt = window(&n);
+
+    click(&mut rt, "button", "Notifications");
+    assert_eq!(
+        status(&rt).as_deref(),
+        Some(
+            "Do not disturb is on in Windows. Alerts show no banner and make no sound unless Work Time is a priority app."
+        )
+    );
+    click(&mut rt, "button", "Send a test");
+    assert_eq!(
+        notice(&rt).as_deref(),
+        Some("Test sent. With Do not disturb on, look for it in Windows' notification center.")
+    );
+    click(&mut rt, "button", "Open notification settings");
+    assert_eq!(os.settings_opened.load(Ordering::SeqCst), 1);
+
+    os.dnd.store(false, Ordering::SeqCst);
+    super::on_window_focus(&mut rt.state, true);
+    settle(&mut rt);
+    assert_eq!(
+        status(&rt).as_deref(),
+        Some("Windows allows Work Time's notifications."),
+        "turned off in Windows: coming back clears the warning"
+    );
+    click(&mut rt, "button", "Send a test");
+    assert_eq!(
+        notice(&rt).as_deref(),
+        Some("Test sent. If nothing appeared, check notification settings.")
+    );
+}
+
+#[test]
 fn macos_not_yet_asked_offers_the_prompt() {
     let d = tempdir::new("ui-ask");
     let os = FakeOs::allowing();

@@ -41,6 +41,8 @@ pub(super) struct FakeOs {
     pub attempts: AtomicUsize,
     pub asked: AtomicUsize,
     pub settings_opened: AtomicUsize,
+    /// Do not disturb: posts are taken, but show no banner and make no sound.
+    pub dnd: AtomicBool,
 }
 
 impl FakeOs {
@@ -52,6 +54,7 @@ impl FakeOs {
             attempts: AtomicUsize::new(0),
             asked: AtomicUsize::new(0),
             settings_opened: AtomicUsize::new(0),
+            dnd: AtomicBool::new(false),
         })
     }
 
@@ -99,6 +102,9 @@ impl Os for FakeOs {
     fn open_settings(&self) -> Result<(), String> {
         self.settings_opened.fetch_add(1, Ordering::SeqCst);
         Ok(())
+    }
+    fn do_not_disturb(&self) -> bool {
+        self.dnd.load(Ordering::SeqCst)
     }
 }
 
@@ -243,7 +249,17 @@ fn every_alert_reaches_the_system_once_and_the_follow_up_is_quiet() {
     rig.start_focus();
     assert_eq!(os.titles(), ["Focus started"]);
 
-    rig.run(25 * MIN);
+    rig.run(5 * MIN);
+    rig.timer.apply(|e, now| e.pause(now)).unwrap();
+    rig.run(2 * MIN);
+    rig.timer.apply(|e, now| e.resume(now)).unwrap();
+    assert_eq!(
+        os.titles(),
+        ["Focus started"],
+        "pausing and resuming is not a new start"
+    );
+
+    rig.run(20 * MIN);
     rig.run(5 * MIN);
     rig.run(20 * MIN);
     let posted = os.posted();
@@ -280,6 +296,10 @@ fn every_alert_reaches_the_system_once_and_the_follow_up_is_quiet() {
     );
     assert!(titles[3].starts_with("Break started"));
     assert_eq!(titles[4], "Break over");
+    assert!(
+        os.posted()[3..].iter().all(|p| !p.silent),
+        "break alerts make a sound"
+    );
     assert_eq!(
         results(&dir),
         ["sent"; 5],
@@ -517,6 +537,7 @@ fn view(platform: &'static str, enabled: bool, answer: Option<Permission>) -> No
         permission,
         can_request: platform == "macos" && permission == OsPermission::NotDetermined,
         can_open_settings: platform != "other",
+        do_not_disturb: false,
         detail,
     }
 }

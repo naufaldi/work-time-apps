@@ -22,6 +22,10 @@ pub trait Os: Send + Sync + 'static {
     /// Posts one notification under `id`; true when the system took it.
     fn post(&self, id: &str, message: &AlertMessage) -> bool;
     fn open_settings(&self) -> Result<(), String>;
+    /// True while the system takes alerts but shows no banner and plays no sound for them.
+    fn do_not_disturb(&self) -> bool {
+        false
+    }
 }
 
 /// The real operating system, through `rune-notify`.
@@ -91,6 +95,10 @@ impl Os for RuneOs {
 
     fn open_settings(&self) -> Result<(), String> {
         rune_notify::open_settings().map_err(|e| e.to_string())
+    }
+
+    fn do_not_disturb(&self) -> bool {
+        work_time_foreground::do_not_disturb().unwrap_or(false)
     }
 }
 
