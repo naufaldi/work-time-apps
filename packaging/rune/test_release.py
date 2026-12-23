@@ -31,6 +31,11 @@ ALPHA4_FIXES = [
 
 
 class ReleaseAssets(unittest.TestCase):
+    def _empty_trust(self, root: Path) -> Path:
+        path = root / "empty-trust.json"
+        path.write_text('{"publishers": []}', encoding="utf-8")
+        return path
+
     def _inputs(self, root: Path):
         root.mkdir(parents=True, exist_ok=True)
         setup = root / f"WorkTime-{VERSION}-windows-x64-setup.exe"
@@ -87,8 +92,13 @@ class ReleaseAssets(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             inputs = self._inputs(root / "in")
-            first = release.assemble(VERSION, root / "out1", **inputs)
-            second = release.assemble(VERSION, root / "out2", **inputs)
+            trust = self._empty_trust(root)
+            first = release.assemble(
+                VERSION, root / "out1", trust_path=trust, **inputs
+            )
+            second = release.assemble(
+                VERSION, root / "out2", trust_path=trust, **inputs
+            )
             names = release.asset_names(VERSION)
             expected_hashes = {
                 names["windows_setup"]: hashlib.sha256(b"MZ-windows-setup").hexdigest(),
@@ -219,27 +229,31 @@ class ReleaseAssets(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             inputs = self._inputs(root / "in")
+            trust = self._empty_trust(root)
             with self.assertRaises(ValueError):
-                release.assemble("../bad", root / "out", **inputs)
+                release.assemble("../bad", root / "out", trust_path=trust, **inputs)
             missing = {**inputs, "macos_dmg": root / "in" / "missing.dmg"}
             with self.assertRaises(ValueError):
-                release.assemble(VERSION, root / "out", **missing)
+                release.assemble(VERSION, root / "out", trust_path=trust, **missing)
             empty = {**inputs, "linux_appimage": root / "in" / "empty"}
             Path(empty["linux_appimage"]).write_bytes(b"")
             with self.assertRaises(ValueError):
-                release.assemble(VERSION, root / "out", **empty)
+                release.assemble(VERSION, root / "out", trust_path=trust, **empty)
             missing_setup = {
                 **inputs,
                 "windows_setup": root / "in" / "missing-setup.exe",
             }
             with self.assertRaises(ValueError):
-                release.assemble(VERSION, root / "out", **missing_setup)
+                release.assemble(
+                    VERSION, root / "out", trust_path=trust, **missing_setup
+                )
             empty_licenses = root / "empty-licenses"
             empty_licenses.mkdir()
             with self.assertRaises(ValueError):
                 release.assemble(
                     VERSION,
                     root / "out",
+                    trust_path=trust,
                     **{**inputs, "windows_licenses": empty_licenses},
                 )
 

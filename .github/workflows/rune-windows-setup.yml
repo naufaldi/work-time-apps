@@ -6,6 +6,15 @@ on:
       - ".github/workflows/rune-windows-setup.yml"
       - "packaging/windows-setup/**"
       - "packaging/rune/build.py"
+      - "packaging/rune/windows_signing.py"
+      - "packaging/rune/windows-trust.json"
+      - "packaging/rune/windows-signing.json"
+      - "packaging/rune/windows-signing-common.ps1"
+      - "packaging/rune/sign-windows.ps1"
+      - "packaging/rune/verify-windows-signature.ps1"
+      - "packaging/rune/test-windows-signing.ps1"
+      - "packaging/rune/test-windows-signing.iss"
+      - "packaging/rune/test_windows_signing.py"
       - "packaging/rune/Rune-LICENSE.txt"
       - "packaging/rune/Rune-THIRD_PARTY_NOTICES.md"
       - "packaging/rune/icons/icon.ico"
@@ -65,11 +74,38 @@ jobs:
         shell: pwsh
         run: python -B -m unittest discover -s packaging/rune -p "test_build.py"
 
+      - name: Verify Windows signing guard tests
+        shell: pwsh
+        run: python -B -m unittest discover -s packaging/rune -p "test_windows_signing.py"
+
+      - name: Verify Windows signing in isolation
+        shell: pwsh
+        run: ./packaging/rune/test-windows-signing.ps1
+
       - name: Build Work Time release
         shell: bash
         env:
           RUSTFLAGS: "-C target-feature=+crt-static"
         run: python packaging/rune/build.py ${{ inputs.production && '--production' || '' }}
+
+      - name: Check Windows signing contract
+        id: signing
+        shell: pwsh
+        run: |
+          $raw = python packaging/rune/windows_signing.py status
+          if ($LASTEXITCODE -ne 0) { throw "Windows signing contract check failed" }
+          $status = $raw | ConvertFrom-Json
+          "configured=$($status.configured.ToString().ToLowerInvariant())" | Add-Content -Path $env:GITHUB_OUTPUT
+
+      - name: Sign Windows setup app executable
+        if: ${{ inputs.production && steps.signing.outputs.configured == 'true' }}
+        shell: pwsh
+        run: ./packaging/rune/sign-windows.ps1 -Path rune/target/release/work-time.exe
+
+      - name: Verify Windows setup app signature
+        if: ${{ inputs.production && steps.signing.outputs.configured == 'true' }}
+        shell: pwsh
+        run: ./packaging/rune/verify-windows-signature.ps1 -Path rune/target/release/work-time.exe -Artifact installed -ReceiptPath windows-setup-out/windows-app-signing.json
 
       - name: Build per-user setup
         shell: pwsh
@@ -83,7 +119,19 @@ jobs:
             OutputDir = "windows-setup-out"
           }
           if ($env:REQUIRE_GUI -eq "1") { $params.RequireGuiSubsystem = $true }
+          if ($env:REQUIRE_GUI -eq "1" -and "${{ steps.signing.outputs.configured }}" -eq "true") { $params.Sign = $true }
           ./packaging/windows-setup/build.ps1 @params
+
+      - name: Verify Windows setup signature
+        if: ${{ inputs.production && steps.signing.outputs.configured == 'true' }}
+        shell: pwsh
+        run: |
+          $info = Get-Content windows-setup-out/build-info.json -Raw | ConvertFrom-Json
+          ./packaging/rune/verify-windows-signature.ps1 -Path $info.setup_exe -Artifact setup -Version $info.version -ReceiptPath windows-setup-out/windows-setup-signing.json
+          $setupReceipt = Get-Content -Raw windows-setup-out/windows-setup-signing.json | ConvertFrom-Json
+          $appReceipt = Get-Content -Raw windows-setup-out/windows-app-signing.json | ConvertFrom-Json
+          if ($setupReceipt.sha256 -ne $info.setup_exe_sha256) { throw "Setup signature receipt hash does not match build-info.json" }
+          if ($appReceipt.sha256 -ne $info.source_exe_sha256) { throw "App signature receipt hash does not match build-info.json" }
 
       - name: Check console-free production guard
         shell: pwsh
@@ -204,6 +252,8 @@ jobs:
             windows-setup-out/WorkTime-*-windows-x64-setup.exe
             windows-setup-out/SHA256SUMS.txt
             windows-setup-out/build-info.json
+            windows-setup-out/windows-app-signing.json
+            windows-setup-out/windows-setup-signing.json
             windows-setup-evidence/evidence.json
             windows-setup-evidence/before-start-menu.png
             windows-setup-evidence/after-start-menu.png
@@ -221,4 +271,6 @@ jobs:
             windows-setup-handoff/SHA256SUMS.txt
             windows-setup-out/SHA256SUMS.txt
             windows-setup-out/build-info.json
+            windows-setup-out/windows-app-signing.json
+            windows-setup-out/windows-setup-signing.json
           if-no-files-found: error

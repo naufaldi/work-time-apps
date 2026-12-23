@@ -5,7 +5,8 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$Exe,
     [string]$OutputDir = "windows-setup-out",
-    [switch]$RequireGuiSubsystem
+    [switch]$RequireGuiSubsystem,
+    [switch]$Sign
 )
 
 $ErrorActionPreference = "Stop"
@@ -86,6 +87,17 @@ if (-not (Test-Path -LiteralPath $setupPath -PathType Leaf) -or (Get-Item -Liter
 $setupSubsystem = Get-PeSubsystem -Path $setupPath
 if ($setupSubsystem -ne 2) {
     throw "Expected a Windows GUI setup executable (PE subsystem 2), found subsystem $setupSubsystem"
+}
+
+if ($Sign) {
+    $signScript = Join-Path $repoRoot "packaging\rune\sign-windows.ps1"
+    if (-not (Test-Path -LiteralPath $signScript -PathType Leaf)) {
+        throw "Missing Windows signing script: $signScript"
+    }
+    & $signScript -Path $setupPath
+    if (-not (Test-Path -LiteralPath $setupPath -PathType Leaf) -or (Get-Item -LiteralPath $setupPath).Length -eq 0) {
+        throw "Signed Windows setup executable is missing or empty: $setupPath"
+    }
 }
 
 $info = [ordered]@{

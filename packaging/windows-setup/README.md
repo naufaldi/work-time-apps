@@ -5,12 +5,14 @@ An optional, opt-in setup for Windows x64 that installs Work Time for the curren
 - Default install folder: `%LOCALAPPDATA%\Programs\Work Time` (current user only, no administrator prompt).
 - Start menu: `Work Time` shortcut under the current user's Start Menu Programs folder, targeting the installed `work-time.exe`; an `Uninstall Work Time` shortcut sits beside it.
 - Removal: Windows Settings → Apps → Work Time → Uninstall, or the Start menu uninstall shortcut. Removal deletes the installed files, shortcuts and per-user uninstall entry, and leaves Work Time app data in `%APPDATA%\dev.naufaldi.worktime` untouched.
-- Notices: the installer copies `LICENSES/` beside the executable. The executable is unsigned, like the portable standalone exe, so SmartScreen may warn; do not bypass security controls.
+- Notices: the installer copies `LICENSES/` beside the executable. The executable and setup are Authenticode-signed when a reviewed publisher is configured in `packaging/rune/windows-trust.json`; while that list is empty they are unsigned like the portable standalone exe, so SmartScreen may warn. Do not bypass security controls.
 - The setup never runs on portable launch, never installs machine-wide, and never starts Work Time automatically.
 
 ## Build and test
 
 `.github/workflows/rune-windows-setup.yml` builds an offline test setup on pull requests and manual non-production runs. A manual run from `main` with **production** checked builds a private production candidate with the same reviewed settings and guard as `packaging/rune/build.py`; it does not publish a release. It also requires the console-free GUI Work Time executable and a `handoff_public_key` input: the production setup is encrypted with RSA-OAEP-SHA256 wrapping an AES-256-CBC/HMAC-SHA256 envelope, the plaintext setup is deleted on the runner, and only the encrypted handoff and checksums are uploaded as the production artifact. No plaintext production binary is placed in public artifacts. Test builds also run an encryption/decryption roundtrip check.
+
+Production setup builds sign the wrapped app executable before packaging and sign the setup executable inside `build.ps1` with `-Sign`; `packaging/rune/verify-windows-signature.ps1` verifies the app and setup and writes receipts before the install test, checksums and encrypted handoff. The trust contract, provider options and remote-signer constraints (including that uploading an unsigned production setup to a public workflow artifact would conflict with the encrypted private-handoff guarantee) are documented in [packaging/rune/README.md](../rune/README.md#windows-publisher-signing).
 
 For public release candidates, the `windows-x64-setup` job in `.github/workflows/rune-package.yml` builds the same per-user setup in parallel with the Linux, Windows portable and macOS jobs and includes its checksummed plaintext setup in the combined release-assets artifact; the encrypted setup workflow remains the way to produce a private handoff before publication.
 
