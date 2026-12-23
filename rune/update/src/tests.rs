@@ -507,7 +507,10 @@ fn an_updates_folder_that_leads_elsewhere_is_not_used() {
     let link = folder().join("updates");
     std::os::unix::fs::symlink(helper.parent().unwrap(), &link).unwrap();
     job.setup = link.join(job.setup.file_name().unwrap());
+    let theirs = helper.with_file_name("theirs.txt");
+    fs::write(&theirs, "keep").unwrap();
     assert_eq!(job.stage().unwrap_err(), Problem::Storage);
+    assert!(theirs.is_file(), "nothing there is cleared");
 }
 
 /// Serves each page in turn and keeps what was asked for.
