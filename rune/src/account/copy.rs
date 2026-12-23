@@ -48,6 +48,40 @@ pub fn sync_label(sync: &SyncView) -> Option<Label> {
     })
 }
 
+/// How long ago the service last answered, or that it hasn't yet. `None` where sync is off.
+pub fn last_synced(sync: &SyncView, now: i64) -> Option<String> {
+    if !tries_by_itself(sync) {
+        return None;
+    }
+    let Some(at) = sync.last_synced_at else {
+        return Some("No sync confirmed yet".into());
+    };
+    let min = (now - at).max(0) / 60_000;
+    let ago = |n: i64, unit: &str| format!("{n} {unit}{} ago", if n == 1 { "" } else { "s" });
+    let age = match min {
+        0 => "just now".into(),
+        1..60 => format!("{min} min ago"),
+        60..1440 => ago(min / 60, "hour"),
+        _ => ago(min / 1440, "day"),
+    };
+    Some(format!("Last synced {age}"))
+}
+
+/// When sync runs without Sync now: `sync::PULL_EVERY_MS`, or its backoff after a failure.
+pub fn sync_schedule(sync: &SyncView) -> Option<&'static str> {
+    tries_by_itself(sync).then_some(match sync.state {
+        SyncStatus::Offline | SyncStatus::Error => "Retries by itself within about 5 min",
+        _ => "Syncs about every 30 sec while open",
+    })
+}
+
+fn tries_by_itself(sync: &SyncView) -> bool {
+    matches!(
+        sync.state,
+        SyncStatus::Synced | SyncStatus::Syncing | SyncStatus::Offline | SyncStatus::Error
+    )
+}
+
 /// The chip in the bar.
 pub fn chip(auth: &AuthView, sync: &SyncView) -> Label {
     match auth.status {

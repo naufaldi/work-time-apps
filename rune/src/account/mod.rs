@@ -23,7 +23,7 @@ pub use service::{
     AccountUpdate, AccountView, Accounts, Browser, Calendar, EngineGate, Outcome, Parts, Request,
     Revoke,
 };
-pub use view::{AccountUi, Host, receive, view};
+pub use view::{AccountUi, Host, receive, tick, view};
 
 fn runtime_setting(key: &str) -> Option<String> {
     let packaged = option_env!("WORK_TIME_CLERK_ISSUER").is_some()

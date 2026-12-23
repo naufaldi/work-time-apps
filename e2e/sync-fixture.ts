@@ -38,6 +38,10 @@ const control = Bun.serve({
       clerk.revoke(body.token ?? "");
       return Response.json({});
     }
+    if (url.pathname === "/person") {
+      clerk.user = { sub: body.sub ?? "user_ana", email: body.email ?? "" };
+      return Response.json({});
+    }
     if (url.pathname === "/stats") return Response.json({ refreshes: clerk.refreshes });
     return new Response("not found", { status: 404 });
   },
