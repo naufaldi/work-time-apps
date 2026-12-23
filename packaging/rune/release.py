@@ -278,11 +278,11 @@ def assemble(
     _write_notices_zip(notices, notices_zip)
     created[names["windows_licenses"]] = notices_zip
     notes = output / names["install_notes"]
-    notes.write_text(install_notes(version, publisher_subject))
+    notes.write_text(install_notes(version, publisher_subject), encoding="utf-8")
     created[names["install_notes"]] = notes
     checksums = output / names["checksums"]
     lines = [f"{sha256_file(path)}  {name}" for name, path in created.items()]
-    checksums.write_text("\n".join(lines) + "\n")
+    checksums.write_text("\n".join(lines) + "\n", encoding="utf-8")
     created[names["checksums"]] = checksums
     return created
 
