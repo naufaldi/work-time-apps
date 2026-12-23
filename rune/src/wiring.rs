@@ -631,6 +631,7 @@ pub fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
     }
     state.calendar_checked = now;
     changed |= limits::sync(&mut state.limits, now);
+    changed |= account::tick(&mut state.account, now);
     changed
 }
 

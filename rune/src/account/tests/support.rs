@@ -5,7 +5,7 @@
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -25,6 +25,7 @@ pub struct Fixture {
     child: Child,
     pub issuer: String,
     pub sync: String,
+    control: String,
 }
 
 impl Drop for Fixture {
@@ -52,7 +53,17 @@ pub fn fixture() -> Fixture {
     Fixture {
         issuer: v["issuer"].as_str().unwrap().into(),
         sync: v["sync"].as_str().unwrap().into(),
+        control: v["control"].as_str().unwrap().trim_end_matches('/').into(),
         child,
+    }
+}
+
+impl Fixture {
+    /// Who the hosted sign-in page signs in next.
+    pub fn next_person(&self, sub: &str, email: &str) {
+        ureq::post(&format!("{}/person", self.control))
+            .send_json(serde_json::json!({ "sub": sub, "email": email }))
+            .unwrap();
     }
 }
 
@@ -69,11 +80,16 @@ pub struct Gate {
     pub switches: Mutex<Vec<PathBuf>>,
     /// Runs once at the next blocker check: something else the person does at that moment.
     pub meanwhile: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    /// A stopped clock at this time; 0 follows the wall clock.
+    pub clock: AtomicI64,
 }
 
 impl EngineGate for Gate {
     fn now(&self) -> i64 {
-        wall()
+        match self.clock.load(Ordering::SeqCst) {
+            0 => wall(),
+            at => at,
+        }
     }
     fn blocker(&self) -> Option<&'static str> {
         let meanwhile = self.meanwhile.lock().unwrap().take();
@@ -166,7 +182,22 @@ pub fn temp_base(name: &str) -> PathBuf {
 /// A computer with this data folder. `issuer`/`sync` unset means that piece isn't set up in
 /// this build.
 pub fn computer(base: PathBuf, issuer: Option<&str>, sync: Option<&str>) -> Computer {
-    let keychain = Arc::new(MemoryStore::default());
+    computer_with(base, issuer, sync, Arc::new(MemoryStore::default()))
+}
+
+/// The same computer after Work Time was closed and opened again.
+pub fn reopened(c: Computer, issuer: &str, sync: &str) -> Computer {
+    let (base, keychain) = (c.base.clone(), c.keychain.clone());
+    drop(c);
+    computer_with(base, Some(issuer), Some(sync), keychain)
+}
+
+fn computer_with(
+    base: PathBuf,
+    issuer: Option<&str>,
+    sync: Option<&str>,
+    keychain: Arc<MemoryStore>,
+) -> Computer {
     let config = AuthConfig::parse(issuer.map(Into::into), Some("client_test".into()), None);
     let (session, dir) = Session::load(
         base.clone(),
@@ -179,6 +210,7 @@ pub fn computer(base: PathBuf, issuer: Option<&str>, sync: Option<&str>) -> Comp
         engine: Mutex::new(engine),
         switches: Mutex::default(),
         meanwhile: Mutex::default(),
+        clock: AtomicI64::new(0),
     });
     let browser = Arc::new(Approves(Mutex::default(), Default::default()));
     let calendar = Arc::new(NoGrant::default());

@@ -16,7 +16,8 @@ use super::session::{Session, account_profile, local_profile};
 use super::sync::store::{self, StoreResult};
 use super::sync::{
     CycleError, Host, HttpTransport, SyncConfig, SyncState, SyncStatus, SyncView, delete_account,
-    due, merge_offer, record, retarget, run_cycle, set_offer, set_pending, set_syncing,
+    due, merge_offer, record, retarget, run_cycle, set_last_synced, set_offer, set_pending,
+    set_syncing,
 };
 
 /// What the accounts service needs from the timer engine's single owner (the shell's
@@ -420,7 +421,12 @@ impl Accounts {
     }
 
     fn sync_view(&self) -> SyncView {
-        let mut v = self.0.sync.view();
+        let target = self
+            .0
+            .session
+            .sync_target()
+            .map(|(generation, _)| generation);
+        let mut v = self.0.sync.view_for(target);
         if let Some(p) = self.held_pending() {
             v.pending = p;
         }
@@ -456,6 +462,9 @@ impl Accounts {
         };
         let host = self.host(generation, account.id.clone());
         if retarget(sync, Some(generation), SyncStatus::Syncing, None) {
+            if let Some(Ok(at)) = host.with_db(|c| store::last_synced(c, &account.id)) {
+                set_last_synced(sync, generation, at);
+            }
             let local = work_time_core::profile::database(&local_profile(session.base()));
             if let Some(Ok(offer)) = host.with_db(|c| merge_offer(&local, c)) {
                 set_offer(sync, generation, offer);
