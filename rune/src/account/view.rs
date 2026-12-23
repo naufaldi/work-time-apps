@@ -75,6 +75,8 @@ pub struct AccountUi {
     export_note: Option<Note>,
     /// A refused request, in words, until the next request.
     error: Option<String>,
+    /// The clock the last sync's age counts from.
+    now_ms: i64,
 }
 
 impl AccountUi {
@@ -140,6 +142,18 @@ pub fn receive(ui: &mut AccountUi, update: AccountUpdate) {
         Outcome::Failed(text) => ui.error = Some(text),
         Outcome::Exported(_) => {}
     }
+}
+
+/// Follows the clock. True when the open panel's last-sync age reads differently.
+pub fn tick(ui: &mut AccountUi, now_ms: i64) -> bool {
+    let age = |ui: &AccountUi| {
+        ui.view
+            .as_ref()
+            .and_then(|v| copy::last_synced(&v.sync, ui.now_ms))
+    };
+    let before = age(ui);
+    ui.now_ms = now_ms;
+    ui.open && age(ui) != before
 }
 
 fn send<S: Host>(s: &mut S, request: Request) {
@@ -584,7 +598,24 @@ fn signed_in<S: Host>(ui: &Ui, v: &AccountView, a: &AccountUi, blocker: Option<&
                 |s: &mut S, _| send(s, Request::SyncNow),
             ));
         }
-        out.push(line);
+        // Outside the status row, so a screen reader isn't told about every passing minute.
+        let detail = |key: &str, words: String| {
+            text(words)
+                .key(key.to_owned())
+                .font(SMALL)
+                .color(ui.c.soft)
+                .wrap_anywhere()
+                .w_full()
+                .pl(16.0)
+        };
+        let mut block = col().w_full().gap(2.0).child(line);
+        if let Some(age) = copy::last_synced(sync, a.now_ms) {
+            block = block.child(detail("account/last-synced", age));
+        }
+        if let Some(when) = copy::sync_schedule(sync) {
+            block = block.child(detail("account/sync-schedule", when.into()));
+        }
+        out.push(block);
     }
     if let Some(m) = &v.auth.message {
         out.push(callout(ui, "account/message", m.clone(), true, true, 600.0));

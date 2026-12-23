@@ -684,6 +684,7 @@ pub fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
         let resting = updates::Host::resting(state);
         changed |= updates::sync(&mut state.updates, now, resting);
     }
+    changed |= account::tick(&mut state.account, now);
     changed
 }
 

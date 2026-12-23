@@ -1661,6 +1661,57 @@ fn an_open_history_reloads_when_a_sync_lands() {
     );
 }
 
+/// Ana signed in, as the accounts service would publish it.
+fn signed_in(rig: &mut Rig, state: crate::account::sync::SyncStatus, last: Option<i64>) {
+    use crate::account::auth::{Account, AuthStatus};
+    let mut view = rig.accounts().view();
+    view.auth.status = AuthStatus::SignedIn;
+    view.auth.message = None;
+    view.auth.account = Some(Account {
+        id: "user_ana".into(),
+        email: Some("ana@example.com".into()),
+        name: None,
+    });
+    view.sync.state = state;
+    view.sync.last_synced_at = last;
+    crate::account::receive(
+        &mut rig.rt.state.account,
+        crate::account::AccountUpdate::View(view),
+    );
+    rig.rt.invalidate();
+    rig.sync();
+}
+
+#[test]
+fn account_says_how_long_ago_the_last_sync_was_and_keeps_counting_while_idle() {
+    use crate::account::sync::SyncStatus;
+    let mut rig = Rig::launch_at(&temp_dir(), T0, crate::app::MIN_SIZE);
+    signed_in(&mut rig, SyncStatus::Synced, None);
+    click(&mut rig, "button", "Account: ana@example.com");
+    assert!(says(&rig.rt, "No sync confirmed yet"));
+
+    signed_in(&mut rig, SyncStatus::Synced, Some(T0));
+    assert!(says(&rig.rt, "Last synced just now"));
+    assert!(says(&rig.rt, "Syncs about every 30 sec while open"));
+    // Nothing else happens in the window; only the clock moves.
+    rig.advance(MIN);
+    assert!(says(&rig.rt, "Last synced 1 min ago"));
+    rig.advance(29 * MIN);
+    assert!(says(&rig.rt, "Last synced 30 min ago"));
+    assert!(!says(&rig.rt, "Last synced 1 min ago"));
+
+    signed_in(&mut rig, SyncStatus::Offline, Some(T0));
+    assert!(says(&rig.rt, "Offline"));
+    assert!(says(&rig.rt, "Last synced 30 min ago"));
+    assert!(says(&rig.rt, "Retries by itself within about 5 min"));
+    assert!(!mentions(&rig.rt, "every 30 sec"));
+
+    signed_in(&mut rig, SyncStatus::Synced, Some(T0 - 90 * MIN));
+    assert!(says(&rig.rt, "Last synced 2 hours ago"));
+    signed_in(&mut rig, SyncStatus::Synced, Some(T0 - 24 * 60 * MIN));
+    assert!(says(&rig.rt, "Last synced 1 day ago"));
+}
+
 fn bar_clock_visible(rig: &Rig, value: &str) -> bool {
     let status = rig.rt.elements().into_iter().any(|e| {
         !e.exiting && e.key.as_deref() == Some("nav-clock-1") && e.rect[2] > 0.0 && e.rect[3] > 0.0
