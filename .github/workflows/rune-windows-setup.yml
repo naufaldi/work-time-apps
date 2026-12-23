@@ -77,6 +77,10 @@ jobs:
         shell: pwsh
         run: python -B -m unittest discover -s packaging/rune -p "test_windows_signing.py"
 
+      - name: Verify Windows signing in isolation
+        shell: pwsh
+        run: ./packaging/rune/test-windows-signing.ps1
+
       - name: Build Work Time release
         shell: bash
         env:
@@ -91,10 +95,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Windows signing contract check failed" }
           $status = $raw | ConvertFrom-Json
           "configured=$($status.configured.ToString().ToLowerInvariant())" | Add-Content -Path $env:GITHUB_OUTPUT
-
-      - name: Verify Windows signing in isolation
-        shell: pwsh
-        run: ./packaging/rune/test-windows-signing.ps1 -Exe rune/target/release/work-time.exe
 
       - name: Sign Windows setup app executable
         if: ${{ inputs.production && steps.signing.outputs.configured == 'true' }}

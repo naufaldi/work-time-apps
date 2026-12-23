@@ -111,9 +111,15 @@ foreach ($target in $Path) {
     if (-not (Test-Path -LiteralPath $resolved -PathType Leaf) -or (Get-Item -LiteralPath $resolved).Length -eq 0) {
         throw "Missing or empty file to sign: $target"
     }
-    & $signtool sign /sha1 $signer.Thumbprint /fd sha256 /td sha256 /tr $timestampUrl $resolved
-    if ($LASTEXITCODE -ne 0) {
-        throw "signtool failed with exit code $LASTEXITCODE for $resolved"
+    Write-Output "signing=$resolved"
+    $arguments = @("sign", "/sha1", $signer.Thumbprint, "/fd", "sha256", "/td", "sha256", "/tr", $timestampUrl, "`"$resolved`"")
+    $process = Start-Process -FilePath $signtool -ArgumentList $arguments -NoNewWindow -PassThru
+    if (-not $process.WaitForExit(180000)) {
+        try { $process.Kill() } catch { }
+        throw "signtool timed out after 180 seconds for $resolved"
+    }
+    if ($process.ExitCode -ne 0) {
+        throw "signtool failed with exit code $($process.ExitCode) for $resolved"
     }
     if (-not (Test-Path -LiteralPath $resolved -PathType Leaf) -or (Get-Item -LiteralPath $resolved).Length -eq 0) {
         throw "Signed file is missing or empty: $resolved"

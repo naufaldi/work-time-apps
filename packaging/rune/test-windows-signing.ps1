@@ -1,23 +1,43 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true)]
-    [string]$Exe,
+    [string]$Exe = "",
     [string]$WorkDir = ""
 )
 
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot "windows-signing-common.ps1")
 
-$exePath = (Resolve-Path -LiteralPath $Exe).Path
 if ([string]::IsNullOrWhiteSpace($WorkDir)) {
     $WorkDir = Join-Path $env:RUNNER_TEMP ("work-time-signing-selftest-" + [guid]::NewGuid().ToString("N"))
 }
 $workDir = [System.IO.Path]::GetFullPath($WorkDir)
 New-Item -ItemType Directory -Force -Path $workDir | Out-Null
 
+if ([string]::IsNullOrWhiteSpace($Exe)) {
+    Write-Output "selftest_stage=build_test_pe"
+    $compiler = @(
+        (Join-Path $env:WINDIR "Microsoft.NET\Framework64\v4.0.30319\csc.exe"),
+        (Join-Path $env:WINDIR "Microsoft.NET\Framework\v4.0.30319\csc.exe")
+    ) | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+    if (-not $compiler) {
+        throw "csc.exe was not found to build the isolated test executable"
+    }
+    $source = Join-Path $workDir "selftest.cs"
+    "class WorkTimeSigningSelfTest { static void Main() { } }" | Set-Content -LiteralPath $source -Encoding ascii
+    $exePath = Join-Path $workDir "selftest-unsigned.exe"
+    & $compiler /nologo /target:exe "/out:$exePath" $source
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $exePath -PathType Leaf)) {
+        throw "Failed to build the isolated test executable"
+    }
+}
+else {
+    $exePath = (Resolve-Path -LiteralPath $Exe).Path
+}
+
 $signScript = Join-Path $PSScriptRoot "sign-windows.ps1"
 $verifyScript = Join-Path $PSScriptRoot "verify-windows-signature.ps1"
 $subject = "CN=Work Time Isolated Test Signer " + [guid]::NewGuid().ToString("N")
+Write-Output "selftest_stage=certificate_create"
 $certificate = New-SelfSignedCertificate `
     -Type CodeSigningCert `
     -Subject $subject `
@@ -51,9 +71,11 @@ function Remove-TestCertificate {
 
 $signed = $false
 try {
+    Write-Output "selftest_stage=certificate_created"
     $cerPath = Join-Path $workDir "test-signer.cer"
     Export-Certificate -Cert $certificate -FilePath $cerPath | Out-Null
     Import-Certificate -FilePath $cerPath -CertStoreLocation "Cert:\CurrentUser\Root" | Out-Null
+    Write-Output "selftest_stage=certificate_trusted"
 
     $tempTrust = Join-Path $workDir "windows-trust.json"
     @{ publishers = @(@{ subject = $certificate.Subject; identity = $null }) } |
@@ -66,12 +88,15 @@ try {
 
     $copy = Join-Path $workDir "work-time-signed.exe"
     Copy-Item -LiteralPath $exePath -Destination $copy
+    Write-Output "selftest_stage=sign_begin"
     & $signScript -Path $copy -TrustPath $tempTrust -SettingsPath $tempSettings
     if (-not $?) {
         throw "Isolated Windows signing failed"
     }
     $signed = $true
+    Write-Output "selftest_stage=sign_done"
 
+    Write-Output "selftest_stage=verify_valid_begin"
     $receiptPath = Join-Path $workDir "portable-receipt.json"
     & $verifyScript -Path $copy -Artifact portable -TrustPath $tempTrust -ReceiptPath $receiptPath
     $receipt = Get-Content -Raw -LiteralPath $receiptPath | ConvertFrom-Json
@@ -85,6 +110,8 @@ try {
         throw "Valid isolated signature receipt mismatch"
     }
 
+    Write-Output "selftest_stage=verify_valid_done"
+    Write-Output "selftest_stage=tamper_begin"
     $tampered = Join-Path $workDir "work-time-tampered.exe"
     Copy-Item -LiteralPath $copy -Destination $tampered
     $stream = [System.IO.File]::Open($tampered, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite)
@@ -114,6 +141,8 @@ try {
         throw "Tampered artifact was not rejected with HashMismatch"
     }
 
+    Write-Output "selftest_stage=tamper_done"
+    Write-Output "selftest_stage=unsigned_begin"
     $unsigned = Join-Path $workDir "work-time-unsigned.exe"
     Copy-Item -LiteralPath $exePath -Destination $unsigned
     $rejected = $false
@@ -132,6 +161,8 @@ try {
         throw "unsigned artifact was not rejected"
     }
 
+    Write-Output "selftest_stage=unsigned_done"
+    Write-Output "selftest_stage=wrong_publisher_begin"
     $wrongTrust = Join-Path $workDir "wrong-publisher.json"
     @{ publishers = @(@{ subject = "CN=Not A Reviewed Publisher"; identity = $null }) } |
         ConvertTo-Json -Depth 4 |
@@ -152,6 +183,8 @@ try {
         throw "wrong publisher was not rejected"
     }
 
+    Write-Output "selftest_stage=wrong_publisher_done"
+    Write-Output "selftest_stage=missing_timestamp_begin"
     $untimestamped = Join-Path $workDir "work-time-untimestamped.exe"
     Copy-Item -LiteralPath $exePath -Destination $untimestamped
     Set-AuthenticodeSignature -LiteralPath $untimestamped -Certificate $certificate | Out-Null
@@ -171,6 +204,8 @@ try {
         throw "RFC3161 timestamp was not required"
     }
 
+    Write-Output "selftest_stage=missing_timestamp_done"
+    Write-Output "selftest_stage=metadata_begin"
     $rejected = $false
     try {
         & $verifyScript -Path $copy -Artifact setup -Version "0.1.0-alpha.5" -TrustPath $tempTrust | Out-Null
