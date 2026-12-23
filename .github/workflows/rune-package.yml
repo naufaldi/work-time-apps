@@ -17,7 +17,7 @@ on:
       release_version:
         description: Release version for asset names and install notes (no leading v)
         type: string
-        default: 0.1.0-alpha.4
+        default: 0.1.0-alpha.5
 
 permissions:
   contents: read
@@ -151,11 +151,29 @@ jobs:
         shell: bash
         run: rustup show active-toolchain
 
+      - name: Verify Windows signing in isolation
+        shell: pwsh
+        run: ./packaging/rune/test-windows-signing.ps1
+
       - name: Build work-time release
         shell: bash
         env:
           RUSTFLAGS: "-C target-feature=+crt-static"
         run: python packaging/rune/build.py ${{ inputs.production && '--production' || '' }}
+
+      - name: Check Windows signing contract
+        id: signing
+        shell: pwsh
+        run: |
+          $raw = python packaging/rune/windows_signing.py status
+          if ($LASTEXITCODE -ne 0) { throw "Windows signing contract check failed" }
+          $status = $raw | ConvertFrom-Json
+          "configured=$($status.configured.ToString().ToLowerInvariant())" | Add-Content -Path $env:GITHUB_OUTPUT
+
+      - name: Sign Windows portable executable
+        if: ${{ inputs.production && steps.signing.outputs.configured == 'true' }}
+        shell: pwsh
+        run: ./packaging/rune/sign-windows.ps1 -Path rune/target/release/work-time.exe
 
       - name: Run core engine and AI limits tests on this host
         working-directory: rune
@@ -234,6 +252,14 @@ jobs:
             Set-Content -Path rune-bundle-out/SHA256SUMS.txt
           Get-Content rune-bundle-out/SHA256SUMS.txt
 
+      - name: Verify Windows portable signature
+        if: ${{ inputs.production && steps.signing.outputs.configured == 'true' }}
+        shell: pwsh
+        run: |
+          ./packaging/rune/verify-windows-signature.ps1 -Path rune-bundle-out/work-time-windows-x86_64/work-time.exe -Artifact portable -ReceiptPath rune-bundle-out/windows-signing.json
+          $receipt = Get-Content -Raw rune-bundle-out/windows-signing.json | ConvertFrom-Json
+          "authenticode=$($receipt.status) publisher=$($receipt.publisher_subject)" | Set-Content -Path rune-bundle-out/signing-status.txt
+
       - name: Verify isolated Windows launch without inherited handles
         shell: pwsh
         run: |
@@ -271,6 +297,7 @@ jobs:
           path: |
             rune-bundle-out/work-time-windows-x86_64.zip
             rune-bundle-out/work-time-windows-x86_64/work-time.exe
+            rune-bundle-out/windows-signing.json
             rune-bundle-out/work-time.bundle.json
             rune-bundle-out/SHA256SUMS.txt
             rune-bundle-out/licenses-output.txt
@@ -307,17 +334,44 @@ jobs:
         shell: pwsh
         run: python -B -m unittest discover -s packaging/rune -p "test_build.py"
 
+      - name: Verify Windows signing guard tests
+        shell: pwsh
+        run: python -B -m unittest discover -s packaging/rune -p "test_windows_signing.py"
+
+      - name: Verify Windows signing in isolation
+        shell: pwsh
+        run: ./packaging/rune/test-windows-signing.ps1
+
       - name: Build Work Time release
         shell: bash
         env:
           RUSTFLAGS: "-C target-feature=+crt-static"
         run: python packaging/rune/build.py ${{ inputs.production && '--production' || '' }}
 
+      - name: Check Windows signing contract
+        id: signing
+        shell: pwsh
+        run: |
+          $raw = python packaging/rune/windows_signing.py status
+          if ($LASTEXITCODE -ne 0) { throw "Windows signing contract check failed" }
+          $status = $raw | ConvertFrom-Json
+          "configured=$($status.configured.ToString().ToLowerInvariant())" | Add-Content -Path $env:GITHUB_OUTPUT
+
+      - name: Sign Windows setup app executable
+        if: ${{ inputs.production && steps.signing.outputs.configured == 'true' }}
+        shell: pwsh
+        run: ./packaging/rune/sign-windows.ps1 -Path rune/target/release/work-time.exe
+
+      - name: Verify Windows setup app signature
+        if: ${{ inputs.production && steps.signing.outputs.configured == 'true' }}
+        shell: pwsh
+        run: ./packaging/rune/verify-windows-signature.ps1 -Path rune/target/release/work-time.exe -Artifact installed -ReceiptPath windows-setup-out/windows-app-signing.json
+
       - name: Build per-user setup
         shell: pwsh
         env:
           REQUIRE_GUI: ${{ inputs.production && '1' || '0' }}
-          RELEASE_VERSION: ${{ inputs.release_version || '0.1.0-alpha.4' }}
+          RELEASE_VERSION: ${{ inputs.release_version || '0.1.0-alpha.5' }}
         run: |
           $params = @{
             Version = $env:RELEASE_VERSION
@@ -325,7 +379,19 @@ jobs:
             OutputDir = "windows-setup-out"
           }
           if ($env:REQUIRE_GUI -eq "1") { $params.RequireGuiSubsystem = $true }
+          if ($env:REQUIRE_GUI -eq "1" -and "${{ steps.signing.outputs.configured }}" -eq "true") { $params.Sign = $true }
           ./packaging/windows-setup/build.ps1 @params
+
+      - name: Verify Windows setup signature
+        if: ${{ inputs.production && steps.signing.outputs.configured == 'true' }}
+        shell: pwsh
+        run: |
+          $info = Get-Content windows-setup-out/build-info.json -Raw | ConvertFrom-Json
+          ./packaging/rune/verify-windows-signature.ps1 -Path $info.setup_exe -Artifact setup -Version $info.version -ReceiptPath windows-setup-out/windows-setup-signing.json
+          $setupReceipt = Get-Content -Raw windows-setup-out/windows-setup-signing.json | ConvertFrom-Json
+          $appReceipt = Get-Content -Raw windows-setup-out/windows-app-signing.json | ConvertFrom-Json
+          if ($setupReceipt.sha256 -ne $info.setup_exe_sha256) { throw "Setup signature receipt hash does not match build-info.json" }
+          if ($appReceipt.sha256 -ne $info.source_exe_sha256) { throw "App signature receipt hash does not match build-info.json" }
 
       - name: Check console-free production guard
         shell: pwsh
@@ -392,6 +458,8 @@ jobs:
             windows-setup-out/WorkTime-*-windows-x64-setup.exe
             windows-setup-out/SHA256SUMS.txt
             windows-setup-out/build-info.json
+            windows-setup-out/windows-app-signing.json
+            windows-setup-out/windows-setup-signing.json
             windows-setup-evidence/evidence.json
             windows-setup-evidence/before-start-menu.png
             windows-setup-evidence/after-start-menu.png
@@ -643,6 +711,7 @@ jobs:
               f"wrapped_exe_sha256={info['source_exe_sha256']} portable_exe_sha256={portable_hash}"
           )
           PY
+          source_sha="$(python3 -c 'import json; print(json.load(open("artifacts/setup/windows-setup-out/build-info.json", encoding="utf-8-sig"))["source_exe_sha256"])')"
           python3 packaging/rune/release.py assemble \
             --version "$RELEASE_VERSION" \
             --output dist \
@@ -650,7 +719,12 @@ jobs:
             --windows-setup "$setup" \
             --windows-exe "$exe" \
             --windows-licenses artifacts/windows/work-time-windows-x86_64/LICENSES \
-            --macos-dmg artifacts/macos/work-time-macos-aarch64.dmg
+            --macos-dmg artifacts/macos/work-time-macos-aarch64.dmg \
+            --trust packaging/rune/windows-trust.json \
+            --windows-exe-receipt artifacts/windows/windows-signing.json \
+            --windows-setup-receipt artifacts/setup/windows-setup-out/windows-setup-signing.json \
+            --windows-installed-receipt artifacts/setup/windows-setup-out/windows-app-signing.json \
+            --windows-installed-sha256 "$source_sha"
           cd dist
           sha256sum -c SHA256SUMS.txt
           for rel in LICENSE FONT-LICENSES.txt RUNE-LICENSE.txt RUNE-THIRD-PARTY-NOTICES.md THIRD-PARTY-NOTICES.md THIRD-PARTY-LICENSES/ring-0.17.14/src/polyfill/once_cell/LICENSE-MIT; do

@@ -10,8 +10,16 @@ import linux
 import macos_dmg
 import release
 
-VERSION = "0.1.0-alpha.4"
-FIXES = [
+VERSION = "0.1.0-alpha.5"
+HIGHLIGHTS = [
+    "Activity is a main tab beside History, with clearer off, empty and paused states, week navigation that still reaches saved weeks while tracking is off, and a scrollable weekly ledger.",
+    "Today can show optional AI usage limits reported by Codex, Claude Code and agy, off until enabled for each tool; readings appear only while current and never count as focus. Claude Code shares limits only after you add its status-line command.",
+    'The Account panel shows "Last synced 30 min ago" from confirmed server contact (or "No sync confirmed yet"), keeps it per account across restarts, and states the automatic sync timing.',
+    "Water reminder previews use the local calendar so the next reminder time stays correct across daylight-saving changes.",
+    "The notification bell says when Windows Do not disturb is silencing alerts, notifications and Calendar recheck when the window regains focus, and enabled Codex limits recheck on return (at most every 10 minutes).",
+    "Windows sign-in completes the local callback before closing the browser connection, so the browser returns without a connection reset.",
+]
+ALPHA4_FIXES = [
     "Space pauses and resumes focus without opening Sign in.",
     "Today shows positive sub-minute effort and partial credit for very short focus.",
     "The Today `T` keycap appears only on Scene, where `T` works.",
@@ -23,9 +31,14 @@ FIXES = [
 
 
 class ReleaseAssets(unittest.TestCase):
+    def _empty_trust(self, root: Path) -> Path:
+        path = root / "empty-trust.json"
+        path.write_text('{"publishers": []}', encoding="utf-8")
+        return path
+
     def _inputs(self, root: Path):
         root.mkdir(parents=True, exist_ok=True)
-        setup = root / "WorkTime-0.1.0-alpha.4-windows-x64-setup.exe"
+        setup = root / f"WorkTime-{VERSION}-windows-x64-setup.exe"
         exe = root / "work-time.exe"
         appimage = root / "work-time-linux-x64.AppImage"
         dmg = root / "work-time-macos-arm64.dmg"
@@ -79,8 +92,13 @@ class ReleaseAssets(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             inputs = self._inputs(root / "in")
-            first = release.assemble(VERSION, root / "out1", **inputs)
-            second = release.assemble(VERSION, root / "out2", **inputs)
+            trust = self._empty_trust(root)
+            first = release.assemble(
+                VERSION, root / "out1", trust_path=trust, **inputs
+            )
+            second = release.assemble(
+                VERSION, root / "out2", trust_path=trust, **inputs
+            )
             names = release.asset_names(VERSION)
             expected_hashes = {
                 names["windows_setup"]: hashlib.sha256(b"MZ-windows-setup").hexdigest(),
@@ -171,39 +189,71 @@ class ReleaseAssets(unittest.TestCase):
                 "unsupported on Wayland",
             ]:
                 self.assertIn(required, notes)
-            for fix in FIXES:
+            for fix in HIGHLIGHTS:
                 self.assertIn(fix, notes)
+            for required in [
+                "AI usage limits",
+                "Last synced 30 min ago",
+                "No sync confirmed yet",
+                "verified against the local test sync service",
+                "not opened in a real Windows or macOS window",
+                "daylight-saving",
+                "Do not disturb",
+                "live production registration",
+                "Weekly activity is optional and local-only",
+                "not been exercised on a real profile",
+                "macOS activity tracking was not exercised live",
+                "signed-out tools showed signed out",
+            ]:
+                self.assertIn(required, notes)
 
-    def test_install_notes_do_not_carry_alpha_4_highlights_to_other_versions(self):
-        notes = release.install_notes("1.2.3-rc.1")
-        self.assertNotIn("What's new in this alpha", notes)
-        self.assertIn("Windows x64 setup (recommended)", notes)
+    def test_install_notes_keep_alpha_4_fixes_for_that_version_and_omit_other_highlights(
+        self,
+    ):
+        alpha4 = release.install_notes("0.1.0-alpha.4")
+        self.assertIn("The seven audit fixes in this build:", alpha4)
+        for fix in ALPHA4_FIXES:
+            self.assertIn(fix, alpha4)
+        for highlight in HIGHLIGHTS:
+            self.assertNotIn(highlight, alpha4)
+        alpha5 = release.install_notes(VERSION)
+        self.assertIn("Highlights in this alpha build:", alpha5)
+        self.assertNotIn("The seven audit fixes in this build:", alpha5)
+        other = release.install_notes("1.2.3-rc.1")
+        self.assertNotIn("What's new in this alpha", other)
+        for highlight in HIGHLIGHTS:
+            self.assertNotIn(highlight, other)
+        self.assertIn("Windows x64 setup (recommended)", other)
 
     def test_assemble_rejects_missing_or_empty_inputs(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             inputs = self._inputs(root / "in")
+            trust = self._empty_trust(root)
             with self.assertRaises(ValueError):
-                release.assemble("../bad", root / "out", **inputs)
+                release.assemble("../bad", root / "out", trust_path=trust, **inputs)
             missing = {**inputs, "macos_dmg": root / "in" / "missing.dmg"}
             with self.assertRaises(ValueError):
-                release.assemble(VERSION, root / "out", **missing)
+                release.assemble(VERSION, root / "out", trust_path=trust, **missing)
             empty = {**inputs, "linux_appimage": root / "in" / "empty"}
             Path(empty["linux_appimage"]).write_bytes(b"")
             with self.assertRaises(ValueError):
-                release.assemble(VERSION, root / "out", **empty)
+                release.assemble(VERSION, root / "out", trust_path=trust, **empty)
             missing_setup = {
                 **inputs,
                 "windows_setup": root / "in" / "missing-setup.exe",
             }
             with self.assertRaises(ValueError):
-                release.assemble(VERSION, root / "out", **missing_setup)
+                release.assemble(
+                    VERSION, root / "out", trust_path=trust, **missing_setup
+                )
             empty_licenses = root / "empty-licenses"
             empty_licenses.mkdir()
             with self.assertRaises(ValueError):
                 release.assemble(
                     VERSION,
                     root / "out",
+                    trust_path=trust,
                     **{**inputs, "windows_licenses": empty_licenses},
                 )
 
@@ -216,7 +266,7 @@ class RunePackageWorkflow(unittest.TestCase):
     def test_one_parallel_workflow_builds_and_assembles_the_windows_setup(self):
         workflow = self.WORKFLOW
         self.assertIn('      - "packaging/windows-setup/**"', workflow)
-        self.assertIn("default: 0.1.0-alpha.4", workflow)
+        self.assertIn("default: 0.1.0-alpha.5", workflow)
         setup_job = workflow.split("  windows-x64-setup:\n", 1)
         self.assertEqual(len(setup_job), 2, "missing windows-x64-setup job")
         setup_body = setup_job[1].split("\n  macos-arm64:\n", 1)[0]

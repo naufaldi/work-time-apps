@@ -15,7 +15,7 @@ Complete the [hosted checks](deployment.md#verify-before-distribution) with a ca
 
 1. Confirm the four public values in the packaging workflow with the production Clerk and Worker owners. Use HTTPS origins without a trailing slash for issuer and sync. The workflow doesn't read repository variables.
 2. Pin the [reviewed fingerprint](../packaging/rune/README.md) in `packaging/rune/build.py` once per configuration. The production build stops if the pin is missing, any value changes, or a packaged binary contains a staging, development, secret, preview or test-clock marker.
-3. Run the [repository checks](../AGENTS.md#checks). In GitHub Actions, select **Rune desktop packages → Run workflow**, choose `main`, check **production**, and set `release_version` (for example `0.1.0-alpha.4`). Confirm the Linux, Windows portable, Windows setup and macOS jobs checked out the intended SHA. Only use artifacts ending in `-production` or `work-time-release-assets` as candidates.
+3. Run the [repository checks](../AGENTS.md#checks). In GitHub Actions, select **Rune desktop packages → Run workflow**, choose `main`, check **production**, and set `release_version` (for example `0.1.0-alpha.5`). Confirm the Linux, Windows portable, Windows setup and macOS jobs checked out the intended SHA. Only use artifacts ending in `-production` or `work-time-release-assets` as candidates.
 
 Packaged apps ignore runtime Clerk and sync overrides, even on computers previously used for staging. PR builds and manual test builds have these settings locked off. Debug builds and local builds without compiled settings still accept runtime overrides. Never ship an env file, a staging launcher, a secret or the `e2e-clock` feature.
 
