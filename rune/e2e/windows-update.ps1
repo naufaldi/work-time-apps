@@ -83,7 +83,10 @@ function Invoke-Button([string]$Name) {
             Get-Elements | Where-Object { $_.Current.Name -eq $Name -and $_.Current.IsEnabled -and $_.Current.ControlType -eq [Windows.Automation.ControlType]::Button } | Select-Object -First 1
         } catch { $null }
     } "button '$Name'"
-    $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    # A button that opens a panel offers Expand instead of Invoke.
+    $pattern = $null
+    if ($button.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) { $pattern.Invoke() }
+    else { $button.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand() }
     Say "pressed: $Name"
 }
 function Save-Screen([string]$Name) {
@@ -234,6 +237,7 @@ try {
 }
 catch {
     Say "failed: $_"
+    Save-Screen "failed"
     $setupLog = Join-Path $data "updates\setup.log"
     if (Test-Path -LiteralPath $setupLog) { Copy-Item -LiteralPath $setupLog -Destination $EvidenceDir }
     throw
