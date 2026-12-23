@@ -22,8 +22,8 @@ RELEASE_HIGHLIGHTS = {
     ),
     "0.1.0-alpha.5": (
         "Activity is a main tab beside History, with clearer off, empty and paused states, week navigation that still reaches saved weeks while tracking is off, and a scrollable weekly ledger.",
-        "Today can show optional AI usage limits reported by Codex, Claude Code and agy, off until enabled for each tool; readings appear only while current and never count as focus.",
-        "The Account panel shows when sync last reached the server, persists that time per account across restarts, and explains the automatic sync timing.",
+        "Today can show optional AI usage limits reported by Codex, Claude Code and agy, off until enabled for each tool; readings appear only while current and never count as focus. Claude Code shares limits only after you add its status-line command.",
+        'The Account panel shows "Last synced 30 min ago" from confirmed server contact (or "No sync confirmed yet"), keeps it per account across restarts, and states the automatic sync timing.',
         "Water reminder previews use the local calendar so the next reminder time stays correct across daylight-saving changes.",
         "The notification bell says when Windows Do not disturb is silencing alerts, and notifications, Calendar and AI limits recheck when the window regains focus.",
         "Windows sign-in completes the local callback before closing the browser connection, so the browser returns without a connection reset.",
@@ -134,7 +134,7 @@ Back up any existing Work Time data and quit older builds before testing a new o
 ## Builds and limits
 
 - Production account and sync settings are compiled in; no environment variables or launcher scripts are needed, and no staging settings are included. Work Time works locally and offline without signing in.
-- Clerk sign-in and registration are configured in this build. The Account panel's last-synced time comes from confirmed server contact and is stored per account, but live production registration, the Google registration/sign-in callback, token refresh after expiry, and authenticated task sync have not been verified end-to-end; treat sign-in and sync as unverified alpha functionality. Google Calendar is not configured in this build.
+- Clerk sign-in and registration are configured in this build. The Account panel's last-synced time comes from confirmed server contact, was verified against the local test sync service and is stored per account, but the panel was not opened in a real Windows or macOS window, and live production registration, the Google registration/sign-in callback, token refresh after expiry, and authenticated task sync have not been verified end-to-end; treat sign-in and sync as unverified alpha functionality. Google Calendar is not configured in this build.
 - AI limits are off until you enable each tool in Today. They read only what Codex, Claude Code and agy report locally, never credential files, keychains or cookies, and are never synced or exported. Packaged checks used stand-in tools and real signed-out tools; live readings from signed-in provider accounts were not verified.
 - Weekly activity is optional and local-only: it is stored in `work-time.activity.sqlite3` beside the local profile, is not synced, and is not included in exports. It is implemented for Windows, macOS and Linux X11; isolated live flows have been exercised on Linux X11 and a Windows standalone build, the macOS app was not opened live, and voluntary Windows lock/unlock behavior has not been exercised on a real profile. Weekly activity is unsupported on Wayland. The Windows bell's Do not disturb wording was verified on hosted runners, but loudness and Do not disturb playback have not been checked on a real profile.
 - Windows is unsigned and macOS is ad hoc signed only (not notarized); Linux is unsigned. There are no auto-updates. Keep backups of your Work Time data.

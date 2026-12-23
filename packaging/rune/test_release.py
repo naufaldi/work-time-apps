@@ -13,8 +13,8 @@ import release
 VERSION = "0.1.0-alpha.5"
 HIGHLIGHTS = [
     "Activity is a main tab beside History, with clearer off, empty and paused states, week navigation that still reaches saved weeks while tracking is off, and a scrollable weekly ledger.",
-    "Today can show optional AI usage limits reported by Codex, Claude Code and agy, off until enabled for each tool; readings appear only while current and never count as focus.",
-    "The Account panel shows when sync last reached the server, persists that time per account across restarts, and explains the automatic sync timing.",
+    "Today can show optional AI usage limits reported by Codex, Claude Code and agy, off until enabled for each tool; readings appear only while current and never count as focus. Claude Code shares limits only after you add its status-line command.",
+    'The Account panel shows "Last synced 30 min ago" from confirmed server contact (or "No sync confirmed yet"), keeps it per account across restarts, and states the automatic sync timing.',
     "Water reminder previews use the local calendar so the next reminder time stays correct across daylight-saving changes.",
     "The notification bell says when Windows Do not disturb is silencing alerts, and notifications, Calendar and AI limits recheck when the window regains focus.",
     "Windows sign-in completes the local callback before closing the browser connection, so the browser returns without a connection reset.",
@@ -183,7 +183,10 @@ class ReleaseAssets(unittest.TestCase):
                 self.assertIn(fix, notes)
             for required in [
                 "AI usage limits",
-                "last reached the server",
+                "Last synced 30 min ago",
+                "No sync confirmed yet",
+                "verified against the local test sync service",
+                "not opened in a real Windows or macOS window",
                 "daylight-saving",
                 "Do not disturb",
                 "live production registration",
