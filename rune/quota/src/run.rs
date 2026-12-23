@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use crate::Why;
+use crate::group::Group;
 
 const OUTPUT_MAX: u64 = 1024 * 1024;
 const CLOSE: Duration = Duration::from_secs(2);
@@ -20,6 +21,20 @@ pub struct Program<'a> {
     pub search: &'a std::ffi::OsStr,
     /// Where it runs: Work Time's own folder, so no project's settings apply.
     pub dir: &'a Path,
+    /// Whether the person still has the tool switched on.
+    pub wanted: &'a dyn Fn() -> bool,
+}
+
+impl Program<'_> {
+    fn go_on(&self, by: Instant) -> Result<(), Why> {
+        if !(self.wanted)() {
+            Err(Why::NotChecked)
+        } else if Instant::now() >= by {
+            Err(Why::TimedOut)
+        } else {
+            Ok(())
+        }
+    }
 }
 
 pub struct Output {
@@ -28,70 +43,59 @@ pub struct Output {
     pub stderr: String,
 }
 
-/// Ends the tool and everything it started when dropped.
-struct Running(Child);
+/// Ends the tool and everything it started when dropped, whichever of them is still there.
+struct Running {
+    child: Child,
+    group: Group,
+    over: bool,
+}
 
 impl Running {
-    fn ended(&mut self, by: Instant) -> Option<bool> {
-        loop {
-            match self.0.try_wait() {
-                Ok(Some(status)) => return Some(status.success()),
-                Ok(None) if Instant::now() < by => std::thread::sleep(Duration::from_millis(20)),
-                _ => return None,
-            }
+    /// Waits for the tool to exit, then ends anything it left behind.
+    fn ended(&mut self, p: &Program, by: Instant) -> Result<bool, Why> {
+        while !self.group.exited(&mut self.child) {
+            p.go_on(by)?;
+            std::thread::sleep(Duration::from_millis(20));
         }
+        self.group.end();
+        self.over = true;
+        self.child
+            .wait()
+            .map(|s| s.success())
+            .map_err(|_| Why::Unreadable)
     }
 }
 
 impl Drop for Running {
     fn drop(&mut self) {
-        if matches!(self.0.try_wait(), Ok(Some(_))) {
+        // Once it is reaped, the tool's number may be someone else's.
+        if self.over {
             return;
         }
-        let id = self.0.id();
-        let mut end = if cfg!(windows) {
-            let mut c = Command::new("taskkill");
-            c.args(["/T", "/F", "/PID", &id.to_string()]);
-            c
-        } else {
-            let mut c = Command::new("kill");
-            c.args(["-KILL", "--", &format!("-{id}")]);
-            c
-        };
-        quiet(&mut end);
-        let _ = end
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-        let _ = self.0.kill();
-        let _ = self.0.wait();
+        self.group.end();
+        let _ = self.child.kill();
+        let _ = self.child.wait();
     }
 }
 
-#[cfg(windows)]
-fn quiet(c: &mut Command) {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    c.creation_flags(CREATE_NO_WINDOW);
-}
-
-#[cfg(not(windows))]
-fn quiet(_: &mut Command) {}
-
-fn command(p: &Program, args: &[&str]) -> Command {
+fn start(p: &Program, args: &[&str], stdin: Stdio, stderr: Stdio) -> Result<Running, Why> {
+    if !(p.wanted)() {
+        return Err(Why::NotChecked);
+    }
     let mut c = Command::new(p.path);
     c.args(args)
         .env("PATH", p.search)
         .env("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
-        .current_dir(p.dir);
-    quiet(&mut c);
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        c.process_group(0);
-    }
-    c
+        .current_dir(p.dir)
+        .stdin(stdin)
+        .stdout(Stdio::piped())
+        .stderr(stderr);
+    let (child, group) = Group::start(&mut c).map_err(|_| Why::Unreadable)?;
+    Ok(Running {
+        child,
+        group,
+        over: false,
+    })
 }
 
 fn collect(from: impl Read + Send + 'static) -> Receiver<Vec<u8>> {
@@ -107,16 +111,10 @@ fn collect(from: impl Read + Send + 'static) -> Receiver<Vec<u8>> {
 /// Runs a command that answers and exits.
 pub fn once(p: &Program, args: &[&str], limit: Duration) -> Result<Output, Why> {
     let by = Instant::now() + limit;
-    let mut child = command(p, args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|_| Why::Unreadable)?;
-    let out = child.stdout.take().map(collect);
-    let err = child.stderr.take().map(collect);
-    let mut child = Running(child);
-    let ok = child.ended(by).ok_or(Why::TimedOut)?;
+    let mut tool = start(p, args, Stdio::null(), Stdio::piped())?;
+    let out = tool.child.stdout.take().map(collect);
+    let err = tool.child.stderr.take().map(collect);
+    let ok = tool.ended(p, by)?;
     let read = |rx: Option<Receiver<Vec<u8>>>| {
         rx.and_then(|rx| rx.recv_timeout(CLOSE).ok())
             .filter(|b| b.len() as u64 <= OUTPUT_MAX)
@@ -133,14 +131,8 @@ pub fn once(p: &Program, args: &[&str], limit: Duration) -> Result<Output, Why> 
 /// server's own error message, for classifying only.
 pub fn ask_codex(p: &Program, method: &str, limit: Duration) -> Result<Result<Value, String>, Why> {
     let by = Instant::now() + limit;
-    let mut child = command(p, &["app-server"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|_| Why::Unreadable)?;
-    let (stdin, stdout) = (child.stdin.take(), child.stdout.take());
-    let mut child = Running(child);
+    let mut tool = start(p, &["app-server"], Stdio::piped(), Stdio::null())?;
+    let (stdin, stdout) = (tool.child.stdin.take(), tool.child.stdout.take());
     let (Some(mut stdin), Some(stdout)) = (stdin, stdout) else {
         return Err(Why::Unreadable);
     };
@@ -157,16 +149,15 @@ pub fn ask_codex(p: &Program, method: &str, limit: Duration) -> Result<Result<Va
         }
     });
     let answer = |id: u64| loop {
-        let left = by.saturating_duration_since(Instant::now());
-        match answers.recv_timeout(left) {
+        p.go_on(by)?;
+        match answers.recv_timeout(Duration::from_millis(50)) {
             Ok(mut v) if v["id"] == id => {
                 return Ok(match v.get("error") {
                     Some(e) => Err(e["message"].as_str().unwrap_or_default().to_string()),
                     None => Ok(v["result"].take()),
                 });
             }
-            Ok(_) => {}
-            Err(RecvTimeoutError::Timeout) => return Err(Why::TimedOut),
+            Ok(_) | Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return Err(Why::Unreadable),
         }
     };
@@ -187,6 +178,6 @@ pub fn ask_codex(p: &Program, method: &str, limit: Duration) -> Result<Result<Va
     say(json!({"method": method, "id": 1}))?;
     let result = answer(1)?;
     drop(stdin);
-    child.ended(Instant::now() + CLOSE);
+    let _ = tool.ended(p, Instant::now() + CLOSE);
     Ok(result)
 }

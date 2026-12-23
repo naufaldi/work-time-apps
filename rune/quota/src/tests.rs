@@ -196,6 +196,52 @@ fn a_codex_answer_without_limits_or_in_another_shape_is_unknown() {
     );
 }
 
+#[test]
+fn a_window_already_over_when_read_is_unknown_not_exhausted() {
+    for resets in [NOW_S - 1, NOW_S] {
+        let codex = json!({"rateLimits": {"primary":
+            {"usedPercent": 100, "windowDurationMins": 300, "resetsAt": resets}}});
+        let time = chrono::DateTime::from_timestamp(resets, 0)
+            .unwrap()
+            .to_rfc3339();
+        let agy = json!({"command": {"data": {"groups": [{"buckets":
+            [{"window": "5h", "remaining_fraction": 0, "reset_time": time}]}]}}});
+        for r in [
+            parse::codex(codex, NOW),
+            parse::agy(agy.to_string().as_bytes(), NOW),
+        ] {
+            assert_eq!(told(&r, NOW)[0].1, State::Unknown(Why::WindowReset));
+        }
+    }
+}
+
+#[test]
+fn a_codex_spend_in_an_unknown_unit_has_no_amount() {
+    let spend = |unit: serde_json::Value| {
+        let mut limit =
+            json!({"used": "1", "limit": "5", "remainingPercent": 80, "resetsAt": NOW_S + HOUR_S});
+        if !unit.is_null() {
+            limit["unit"] = unit;
+        }
+        told(
+            &parse::codex(json!({"rateLimits": {"individualLimit": limit}}), NOW),
+            NOW,
+        )[0]
+        .1
+    };
+    let credits = State::Available(Amount::Spent {
+        used: 1.0,
+        limit: 5.0,
+        usd: false,
+    });
+    assert_eq!(
+        spend(json!(null)),
+        credits,
+        "older servers leave credits out"
+    );
+    assert_eq!(spend(json!("eur")), State::Unknown(Why::NotReported));
+}
+
 // ---- agy: antigravity.google/docs/cli/commands/usage
 
 const AGY: &str = r#"{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[
@@ -277,11 +323,11 @@ fn claude_limits_arrive_from_the_status_line_and_keep_nothing_else() {
     let dir = claude_on();
     assert_eq!(capture::read(&dir), Err(Why::NothingSent));
     let line = capture::status_line(
-        &claude(used(23.5, HOUR_S), used(100.0, 24 * HOUR_S), 10),
+        &*claude(used(23.5, HOUR_S), used(100.0, 24 * HOUR_S), 10),
         &dir,
         NOW,
     );
-    assert_eq!(line, "5-hour 24% used · weekly 100% used");
+    assert_eq!(line, "5-hour 24% used, weekly 100% used");
     assert_eq!(
         told(&capture::read(&dir), NOW),
         [
@@ -302,11 +348,14 @@ fn claude_limits_arrive_from_the_status_line_and_keep_nothing_else() {
 fn claude_input_without_limits_never_becomes_a_reading_or_erases_one() {
     let dir = claude_on();
     let before_first_answer = br#"{"model":{"display_name":"Opus"}}"#;
-    assert_eq!(capture::status_line(before_first_answer, &dir, NOW), "");
+    assert_eq!(
+        capture::status_line(&before_first_answer[..], &dir, NOW),
+        ""
+    );
     assert_eq!(capture::read(&dir), Err(Why::NothingSent));
-    capture::status_line(&claude(used(23.5, HOUR_S), json!(null), 10), &dir, NOW);
-    capture::status_line(before_first_answer, &dir, NOW + MIN);
-    capture::status_line(b"garbage", &dir, NOW + MIN);
+    capture::status_line(&*claude(used(23.5, HOUR_S), json!(null), 10), &dir, NOW);
+    capture::status_line(&before_first_answer[..], &dir, NOW + MIN);
+    capture::status_line(&b"garbage"[..], &dir, NOW + MIN);
     let r = capture::read(&dir);
     assert_eq!(told(&r, NOW + MIN).len(), 1);
     assert_eq!(r.unwrap()[0].as_of, NOW);
@@ -316,13 +365,13 @@ fn claude_input_without_limits_never_becomes_a_reading_or_erases_one() {
 fn an_idle_claude_session_repeating_itself_does_not_make_old_numbers_fresh() {
     let dir = claude_on();
     let same = claude(used(23.5, 5 * HOUR_S), used(41.2, 24 * HOUR_S), 10);
-    capture::status_line(&same, &dir, NOW);
-    capture::status_line(&same, &dir, NOW + 29 * MIN);
+    capture::status_line(&*same, &dir, NOW);
+    capture::status_line(&*same, &dir, NOW + 29 * MIN);
     let r = capture::read(&dir);
     assert_eq!(told(&r, NOW + 31 * MIN)[0].1, State::Unknown(Why::Stale));
     // A new answer with the same numbers does.
     let answered = claude(used(23.5, 5 * HOUR_S), used(41.2, 24 * HOUR_S), 900);
-    capture::status_line(&answered, &dir, NOW + 31 * MIN);
+    capture::status_line(&*answered, &dir, NOW + 31 * MIN);
     let r = capture::read(&dir);
     assert_eq!(
         told(&r, NOW + 31 * MIN)[0].1,
@@ -334,7 +383,7 @@ fn an_idle_claude_session_repeating_itself_does_not_make_old_numbers_fresh() {
 fn an_older_claude_session_never_lowers_usage_within_a_window() {
     let dir = claude_on();
     let send = |p, resets, api| {
-        capture::status_line(&claude(used(p, resets), json!(null), api), &dir, NOW);
+        capture::status_line(&*claude(used(p, resets), json!(null), api), &dir, NOW);
         told(&capture::read(&dir), NOW)[0].1
     };
     assert_eq!(send(100.0, HOUR_S, 10), State::Exhausted);
@@ -366,12 +415,134 @@ fn a_claude_gateway_spend_limit_is_told_in_dollars() {
     );
 }
 
+/// Input that arrives only after the person did something in Work Time.
+struct After<'a, F: FnMut()>(F, &'a [u8]);
+
+impl<F: FnMut()> std::io::Read for After<'_, F> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        (self.0)();
+        self.1.read(buf)
+    }
+}
+
 #[test]
-fn claude_input_is_not_kept_while_claude_is_off() {
+fn claude_input_is_not_even_read_while_claude_is_off() {
     let dir = folder();
-    let line = capture::status_line(&claude(used(23.5, HOUR_S), json!(null), 1), &dir, NOW);
-    assert_eq!(line, "5-hour 24% used");
+    let input = claude(used(23.5, HOUR_S), json!(null), 1);
+    let unread = After(|| panic!("read without consent"), &input);
+    assert_eq!(capture::status_line(unread, &dir, NOW), "");
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+}
+
+#[test]
+fn a_status_line_call_from_before_a_switch_keeps_nothing() {
+    let input = claude(used(23.5, HOUR_S), json!(null), 1);
+    for then_on in [false, true] {
+        let dir = claude_on();
+        capture::status_line(&*input, &dir, NOW);
+        let mut switched = false;
+        let late = After(
+            || {
+                if !std::mem::replace(&mut switched, true) {
+                    let mut prefs = Prefs::load(&dir);
+                    prefs.set(Tool::Claude, false).unwrap();
+                    if then_on {
+                        prefs.set(Tool::Claude, true).unwrap();
+                    }
+                }
+            },
+            &input,
+        );
+        assert_eq!(capture::status_line(late, &dir, NOW), "");
+        assert_eq!(capture::read(&dir), Err(Why::NothingSent), "{then_on}");
+    }
+}
+
+#[test]
+fn claude_sessions_sending_at_once_lose_nothing() {
+    let dir = claude_on();
+    std::thread::scope(|s| {
+        for p in 1..=16 {
+            let dir = &dir;
+            s.spawn(move || {
+                let (five, week) = (
+                    used(f64::from(p), HOUR_S),
+                    used(40.0 - f64::from(p), HOUR_S),
+                );
+                capture::status_line(&*claude(five, week, i64::from(p)), dir, NOW)
+            });
+        }
+    });
+    let shown = told(&capture::read(&dir), NOW);
+    assert_eq!(shown[0].1, State::Available(Amount::UsedPercent(16.0)));
+    assert_eq!(shown[1].1, State::Available(Amount::UsedPercent(39.0)));
+}
+
+#[test]
+fn a_status_line_call_waits_for_the_one_before_it() {
+    let dir = claude_on();
+    std::thread::scope(|s| {
+        let turn = crate::prefs::turn(&dir).unwrap();
+        s.spawn(|| capture::status_line(&*claude(used(23.5, HOUR_S), json!(null), 1), &dir, NOW));
+        std::thread::sleep(Duration::from_millis(500));
+        assert_eq!(capture::read(&dir), Err(Why::NothingSent));
+        drop(turn);
+    });
+    assert_eq!(told(&capture::read(&dir), NOW).len(), 1);
+}
+
+#[test]
+fn a_claude_window_that_is_over_is_neither_kept_nor_printed() {
+    let dir = claude_on();
+    let input = claude(used(100.0, 0), used(41.2, HOUR_S), 1);
+    assert_eq!(capture::status_line(&*input, &dir, NOW), "weekly 41% used");
+    assert_eq!(told(&capture::read(&dir), NOW).len(), 1);
+}
+
+/// The command inside the setting, as Claude Code reads it.
+fn setting(program: &str, windows: bool) -> String {
+    let object = format!("{{{}}}", capture::setting(Path::new(program), windows));
+    let v: serde_json::Value = serde_json::from_str(&object).unwrap();
+    assert_eq!(v["statusLine"]["type"], "command");
+    v["statusLine"]["command"].as_str().unwrap().to_string()
+}
+
+#[test]
+fn the_claude_setting_quotes_the_program_for_its_shell() {
+    assert_eq!(
+        setting(
+            "/Applications/Work Time.app/Contents/MacOS/work-time",
+            false
+        ),
+        "'/Applications/Work Time.app/Contents/MacOS/work-time' --claude-statusline"
+    );
+    assert_eq!(
+        setting(r"C:\Users\Ann O'Neil\Work Time\work-time.exe", true),
+        "powershell -NoProfile -Command \"& 'C:/Users/Ann O''Neil/Work Time/work-time.exe' --claude-statusline | Write-Output\""
+    );
+}
+
+#[test]
+fn a_path_a_shell_could_expand_never_reaches_it_as_text() {
+    // Encoded with PowerShell's documented form, UTF-16LE in base64.
+    assert_eq!(
+        setting(r"C:\$A.exe", true),
+        "powershell -NoProfile -EncodedCommand JgAgACcAQwA6AFwAJABBAC4AZQB4AGUAJwAgAC0ALQBjAGwAYQB1AGQAZQAtAHMAdABhAHQAdQBzAGwAaQBuAGUAIAB8ACAAVwByAGkAdABlAC0ATwB1AHQAcAB1AHQA"
+    );
+    for path in [
+        r"C:\Budget$USD\a.exe",
+        r"C:\`id`\a.exe",
+        "C:\\x\u{2019}; calc\\a.exe",
+    ] {
+        let command = setting(path, true);
+        let encoded = command.rsplit(' ').next().unwrap();
+        assert!(command.contains("-EncodedCommand"), "{command}");
+        assert!(
+            encoded
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "+/=".contains(c))
+        );
+    }
 }
 
 // ---- consent
@@ -451,7 +622,7 @@ fn tools(dir: &Path) -> Tools {
 fn codex_is_asked_through_app_server_and_read_with_the_time_it_answered() {
     let dir = folder();
     install_codex(&dir, &json!({"id": 1, "result": codex_result()}));
-    let r = tools(&dir).codex(&dir, || NOW);
+    let r = tools(&dir).codex(&dir, || NOW, &|| true);
     assert_eq!(
         told(&r, NOW)[0],
         (
@@ -481,7 +652,7 @@ fn a_codex_refusal_is_a_reason_never_its_own_words() {
     ] {
         let dir = folder();
         install_codex(&dir, &said(m));
-        assert_eq!(tools(&dir).codex(&dir, || NOW), Err(why), "{m}");
+        assert_eq!(tools(&dir).codex(&dir, || NOW, &|| true), Err(why), "{m}");
     }
 }
 
@@ -509,7 +680,7 @@ fn agy_is_asked_with_its_usage_command_only() {
         "1.5.22",
         ("cat usage.json", "type \"%~dp0usage.json\""),
     );
-    let r = tools(&dir).agy(&dir, || NOW);
+    let r = tools(&dir).agy(&dir, || NOW, &|| true);
     assert_eq!(told(&r, NOW)[1].1, State::Exhausted);
     let ran = std::fs::read_to_string(dir.join("ran")).unwrap();
     assert_eq!(ran.trim(), "usage --json");
@@ -519,7 +690,7 @@ fn agy_is_asked_with_its_usage_command_only() {
 fn an_agy_without_the_usage_command_is_never_sent_the_word_as_a_prompt() {
     let dir = folder();
     install_agy(&dir, "1.5.21", ("exit 0", "exit /b 0"));
-    assert_eq!(tools(&dir).agy(&dir, || NOW), Err(Why::TooOld));
+    assert_eq!(tools(&dir).agy(&dir, || NOW, &|| true), Err(Why::TooOld));
     assert!(!dir.join("ran").exists());
 }
 
@@ -541,15 +712,21 @@ fn a_signed_out_or_failing_agy_is_a_reason() {
                 &format!("echo {words}>&2\nexit /b 1"),
             ),
         );
-        assert_eq!(tools(&dir).agy(&dir, || NOW), Err(why));
+        assert_eq!(tools(&dir).agy(&dir, || NOW, &|| true), Err(why));
     }
 }
 
 #[test]
 fn a_missing_tool_is_not_installed() {
     let dir = folder();
-    assert_eq!(tools(&dir).codex(&dir, || NOW), Err(Why::NotInstalled));
-    assert_eq!(tools(&dir).agy(&dir, || NOW), Err(Why::NotInstalled));
+    assert_eq!(
+        tools(&dir).codex(&dir, || NOW, &|| true),
+        Err(Why::NotInstalled)
+    );
+    assert_eq!(
+        tools(&dir).agy(&dir, || NOW, &|| true),
+        Err(Why::NotInstalled)
+    );
 }
 
 #[test]
@@ -567,12 +744,79 @@ fn a_tool_that_hangs_is_ended_with_everything_it_started() {
     let mut t = tools(&dir);
     t.patience = Duration::from_millis(1_500);
     let from = Instant::now();
-    assert_eq!(t.agy(&dir, || NOW), Err(Why::TimedOut));
+    assert_eq!(t.agy(&dir, || NOW, &|| true), Err(Why::TimedOut));
     assert!(from.elapsed() < Duration::from_secs(20));
     if cfg!(unix) {
         std::thread::sleep(Duration::from_secs(4));
         assert!(!dir.join("late").exists());
     }
+}
+
+#[test]
+fn a_tool_that_exits_leaves_nothing_it_started_behind() {
+    let dir = folder();
+    std::fs::write(dir.join("usage.json"), AGY).unwrap();
+    install_agy(
+        &dir,
+        "1.6.2",
+        (
+            "(sleep 3; echo late > late) &\ncat usage.json",
+            "start \"\" /b cmd /c \"ping -n 4 127.0.0.1 >nul & echo late> late\"\ntype \"%~dp0usage.json\"",
+        ),
+    );
+    let from = Instant::now();
+    assert!(tools(&dir).agy(&dir, || NOW, &|| true).is_ok());
+    assert!(
+        from.elapsed() < Duration::from_secs(3),
+        "waited for the child"
+    );
+    std::thread::sleep(Duration::from_secs(5));
+    assert!(!dir.join("late").exists());
+}
+
+#[test]
+fn switching_off_ends_a_running_tool_and_sends_it_nothing_more() {
+    let dir = folder();
+    let wait = |n| {
+        (
+            format!("sleep {n}"),
+            format!("ping -n {} 127.0.0.1 >nul", n + 1),
+        )
+    };
+    let (sh, cmd) = wait(2);
+    install(
+        &dir,
+        "agy",
+        &format!("if [ \"$1\" = --version ]; then {sh}; echo 1.6.2; exit 0; fi\necho ran > ran"),
+        &format!(
+            "if \"%1\"==\"--version\" (\n{cmd}\necho 1.6.2\nexit /b 0\n)\necho ran> \"%~dp0ran\""
+        ),
+    );
+    install(
+        &dir,
+        "codex",
+        &format!(
+            "read -r hello; {sh}; echo '{{\"id\":0,\"result\":{{}}}}'\nread -r ready && echo ran > ran"
+        ),
+        &format!(
+            "set /p hello=\n{cmd}\necho {{\"id\":0,\"result\":{{}}}}\nset /p ready=\necho ran> \"%~dp0ran\""
+        ),
+    );
+    let t = tools(&dir);
+    type Ask<'a> = &'a dyn Fn(&dyn Fn() -> bool) -> Reading;
+    let asks: [Ask; 2] = [&|on| t.agy(&dir, || NOW, on), &|on| {
+        t.codex(&dir, || NOW, on)
+    }];
+    for ask in asks {
+        let from = Instant::now();
+        let on = || from.elapsed() < Duration::from_millis(700);
+        assert_eq!(ask(&on), Err(Why::NotChecked));
+        assert!(from.elapsed() < Duration::from_secs(2));
+    }
+    std::thread::sleep(Duration::from_secs(3));
+    assert!(!dir.join("ran").exists());
+    let never = t.agy(&dir, || NOW, &|| false);
+    assert_eq!(never, Err(Why::NotChecked));
 }
 
 #[test]
@@ -582,5 +826,5 @@ fn a_flood_of_output_is_refused() {
     install_agy(&dir, "1.6.2", ("cat flood", "type \"%~dp0flood\""));
     let mut t = tools(&dir);
     t.patience = Duration::from_secs(10);
-    assert_eq!(t.agy(&dir, || NOW), Err(Why::Unreadable));
+    assert_eq!(t.agy(&dir, || NOW, &|| true), Err(Why::Unreadable));
 }

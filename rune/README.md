@@ -41,13 +41,13 @@ It checks the tray-driven timer, notifications sent once (a launch alert include
 
 ### AI limits
 
-Today can show what Codex, Claude Code and agy report about their own limits. Every tool is off until the person switches it on in Today's AI limits panel; the switches live in `<data dir>/ai-limits.json`. Readings are never stored except Claude's, never synced or exported, and never touch the timer or Activity.
+Today can show what Codex, Claude Code and agy report about their own limits. Every tool is off until the person switches it on in Today's AI limits panel; the switches live in `<data dir>/ai-limits.json`. While Claude is off, the status line command reads and prints nothing. Switching a tool off ends a check that is still running. Readings are never stored except Claude's, never synced or exported, and never touch the timer or Activity.
 
-| Tool   | Read-only source                                                | When it is read                                                                     |
-| ------ | --------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| Codex  | `codex app-server`, `account/rateLimits/read`                   | Switched on, Check now, and back in the window after 10 minutes                     |
-| Claude | `rate_limits` that Claude Code sends to its status line command | Whenever Claude Code runs `work-time --claude-statusline`, which the person sets up |
-| agy    | `agy usage --json` (agy 1.5.22 or later)                        | Switched on and Check now only; Google asks other apps not to run it on a timer     |
+| Tool   | Read-only source                                                | When it is read                                                                      |
+| ------ | --------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Codex  | `codex app-server`, `account/rateLimits/read`                   | Switched on, Check now, and opening or returning to the window, at most every 10 min |
+| Claude | `rate_limits` that Claude Code sends to its status line command | Whenever Claude Code runs `work-time --claude-statusline`, which the person sets up  |
+| agy    | `agy usage --json` (agy 1.5.22 or later)                        | Switched on and Check now only; Google asks other apps not to run it on a timer      |
 
 A reading older than 30 minutes, a window past its reset and anything missing or malformed show as unknown with the reason, never as a number. Work Time opens no credential file, keychain or cookie for this and never shows, stores or logs what a tool printed. `claude-limits.json` holds only Claude's percentages or spend, reset times, API wait time and when they arrived. A second idle Claude Code session that repeats an unchanged number can keep that number looking current, because the input doesn't say when it was measured.
 

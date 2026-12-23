@@ -10,74 +10,58 @@ use crate::{Reading, Why, parse};
 /// The first agy with `agy usage`. An older one could take the word for a prompt.
 const AGY_SINCE: [u32; 3] = [1, 5, 22];
 
+const PATIENCE: Duration = Duration::from_secs(30);
+
 /// Where to look for the tools and how long to wait for them.
 #[derive(Clone, Debug)]
 pub struct Tools {
-    dirs: Vec<PathBuf>,
+    /// `None` is the person's own setup, looked up only when a tool that is on is asked.
+    dirs: Option<Vec<PathBuf>>,
     pub patience: Duration,
 }
 
 impl Tools {
-    /// The person's `PATH`, then the folders the tools' installers use: an app opened from the
-    /// Dock or Start menu often gets a shorter `PATH` than their terminal.
     pub fn system() -> Self {
-        let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
-            .map(|p| std::env::split_paths(&p).collect())
-            .unwrap_or_default();
-        let var = |name| std::env::var_os(name).map(PathBuf::from);
-        if cfg!(windows) {
-            dirs.extend(var("APPDATA").map(|d| d.join("npm")));
-            dirs.extend(var("LOCALAPPDATA").map(|d| d.join("agy").join("bin")));
-            let home = var("USERPROFILE");
-            dirs.extend(home.map(|d| d.join(".bun").join("bin")));
-        } else {
-            if let Some(home) = var("HOME") {
-                for d in [".local/bin", ".bun/bin", ".volta/bin", ".npm-global/bin"] {
-                    dirs.push(home.join(d));
-                }
-                let mut nodes: Vec<PathBuf> = std::fs::read_dir(home.join(".nvm/versions/node"))
-                    .map(|all| all.flatten().map(|e| e.path().join("bin")).collect())
-                    .unwrap_or_default();
-                nodes.sort();
-                dirs.extend(nodes.into_iter().rev());
-            }
-            dirs.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
+        Tools {
+            dirs: None,
+            patience: PATIENCE,
         }
-        Self::within(dirs)
     }
 
-    /// Only these folders. Relative ones are left out: they would depend on where Work Time
-    /// was started.
+    /// Only these folders.
     pub fn within(dirs: Vec<PathBuf>) -> Self {
         Tools {
-            dirs: dirs.into_iter().filter(|d| d.is_absolute()).collect(),
-            patience: Duration::from_secs(30),
+            dirs: Some(dirs),
+            patience: PATIENCE,
         }
     }
 
-    fn find(&self, name: &str) -> Result<PathBuf, Why> {
+    /// Relative folders are left out: they would depend on where Work Time was started.
+    fn find(&self, name: &str) -> Result<(PathBuf, OsString), Why> {
+        let mut dirs = self.dirs.clone().unwrap_or_else(system_dirs);
+        dirs.retain(|d| d.is_absolute());
         let names: &[String] = &if cfg!(windows) {
             vec![format!("{name}.exe"), format!("{name}.cmd")]
         } else {
             vec![name.to_string()]
         };
-        self.dirs
+        let path = dirs
             .iter()
             .flat_map(|d| names.iter().map(move |n| d.join(n)))
             .find(|p| runnable(p))
-            .ok_or(Why::NotInstalled)
+            .ok_or(Why::NotInstalled)?;
+        Ok((path, std::env::join_paths(&dirs).unwrap_or_default()))
     }
 
-    fn search(&self) -> OsString {
-        std::env::join_paths(&self.dirs).unwrap_or_default()
-    }
-
-    pub fn codex(&self, dir: &Path, now: impl Fn() -> i64) -> Reading {
-        let (path, search) = (self.find("codex")?, self.search());
+    /// `wanted` turns false when the person switches the tool off: nothing more is started or
+    /// asked, and what runs is ended.
+    pub fn codex(&self, dir: &Path, now: impl Fn() -> i64, wanted: &dyn Fn() -> bool) -> Reading {
+        let (path, search) = self.find("codex")?;
         let program = Program {
             path: &path,
             search: &search,
             dir,
+            wanted,
         };
         match ask_codex(&program, "account/rateLimits/read", self.patience)? {
             Ok(result) => parse::codex(result, now()),
@@ -87,12 +71,13 @@ impl Tools {
         }
     }
 
-    pub fn agy(&self, dir: &Path, now: impl Fn() -> i64) -> Reading {
-        let (path, search) = (self.find("agy")?, self.search());
+    pub fn agy(&self, dir: &Path, now: impl Fn() -> i64, wanted: &dyn Fn() -> bool) -> Reading {
+        let (path, search) = self.find("agy")?;
         let program = Program {
             path: &path,
             search: &search,
             dir,
+            wanted,
         };
         let version = once(&program, &["--version"], self.patience)?;
         match version_of(&String::from_utf8_lossy(&version.stdout)) {
@@ -110,6 +95,34 @@ impl Tools {
         }
         parse::agy(&out.stdout, now())
     }
+}
+
+/// The person's `PATH`, then the folders the tools' installers use: an app opened from the Dock
+/// or Start menu often gets a shorter `PATH` than their terminal.
+fn system_dirs() -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
+        .map(|p| std::env::split_paths(&p).collect())
+        .unwrap_or_default();
+    let var = |name| std::env::var_os(name).map(PathBuf::from);
+    if cfg!(windows) {
+        dirs.extend(var("APPDATA").map(|d| d.join("npm")));
+        dirs.extend(var("LOCALAPPDATA").map(|d| d.join("agy").join("bin")));
+        let home = var("USERPROFILE");
+        dirs.extend(home.map(|d| d.join(".bun").join("bin")));
+    } else {
+        if let Some(home) = var("HOME") {
+            for d in [".local/bin", ".bun/bin", ".volta/bin", ".npm-global/bin"] {
+                dirs.push(home.join(d));
+            }
+            let mut nodes: Vec<PathBuf> = std::fs::read_dir(home.join(".nvm/versions/node"))
+                .map(|all| all.flatten().map(|e| e.path().join("bin")).collect())
+                .unwrap_or_default();
+            nodes.sort();
+            dirs.extend(nodes.into_iter().rev());
+        }
+        dirs.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
+    }
+    dirs
 }
 
 fn version_of(words: &str) -> Option<[u32; 3]> {

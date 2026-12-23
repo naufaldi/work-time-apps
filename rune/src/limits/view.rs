@@ -257,9 +257,6 @@ fn section<S: Host>(ui: &Ui, state: &LimitsState, t: &ToolView) -> El {
     if t.needs_setup {
         s = s.child(setup::<S>(ui, state));
     }
-    if t.lines.is_empty() {
-        return s;
-    }
     let mut list = col()
         .key(format!("limits/{id}/list"))
         .role("list")
@@ -283,8 +280,10 @@ fn section<S: Host>(ui: &Ui, state: &LimitsState, t: &ToolView) -> El {
         }
         list = list.child(limit_row(ui, format!("limits/{id}/limit/{i}"), l));
     }
-    s = s.child(list);
-    let as_of = if t.checking {
+    if !t.lines.is_empty() {
+        s = s.child(list);
+    }
+    let as_of = if t.checking && !t.lines.is_empty() {
         Some("Checking\u{2026}")
     } else {
         t.as_of.as_deref()
@@ -352,6 +351,7 @@ fn panel<S: Host>(ui: &Ui, state: &LimitsState) -> El {
         );
     }
     wt_ui::panel(ui)
+        .w((ui.width - 24.0).clamp(0.0, 400.0))
         .px(0.0)
         .max_h((ui.height - 72.0).max(160.0))
         .child(body)

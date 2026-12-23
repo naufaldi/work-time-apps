@@ -1,14 +1,11 @@
 //! Words for AI limits. An amount appears only while it is current; everything else is a dash
 //! with its reason.
 
-use std::path::Path;
-
 use chrono::{DateTime, Local, LocalResult, TimeZone};
 use work_time_quota::{Amount, Limit, Reading, State, Tool, Why, percent};
 
 pub const TITLE: &str = "AI limits";
-pub const DESCRIPTION: &str =
-    "What each tool says is left. Stays on this computer and never counts as focus.";
+pub const DESCRIPTION: &str = "What each tool says is left. Never counts as focus.";
 pub const NOT_SAVED: &str = "Couldn\u{2019}t save that switch, so nothing changed. Try again.";
 pub const CLAUDE_SETUP: &str = "Claude Code shares its limits only with its status line. Add this inside the braces of ~/.claude/settings.json, then send Claude a message.";
 pub const CLAUDE_HAS_ONE: &str =
@@ -27,7 +24,7 @@ pub struct Line {
     pub group: Option<String>,
     pub window: String,
     pub words: String,
-    /// "resets 14:00", or why there is no amount.
+    /// "resets 14:00", after why there is no amount.
     pub detail: String,
     pub tone: Tone,
 }
@@ -43,6 +40,7 @@ pub struct ToolView {
     pub lines: Vec<Line>,
     /// Why there are no lines.
     pub reason: Option<String>,
+    /// When every line was read, or what a tool without lines can still say about time.
     pub as_of: Option<String>,
     /// Claude Code still needs its setting.
     pub needs_setup: bool,
@@ -52,14 +50,12 @@ pub struct ToolView {
 pub fn consent(tool: Tool) -> &'static str {
     match tool {
         Tool::Codex => {
-            "Runs your installed Codex to ask for its limits: now, when you press Check now, and when you come back to this window after 10 minutes."
+            "Runs your installed Codex now, on Check now, and when you open or return here, 10 minutes apart. Sends no prompt."
         }
         Tool::Claude => {
-            "Reads the limits Claude Code sends to a status line command that you add yourself."
+            "Keeps, on this computer, the limits and answer times Claude Code sends to a status line command you add."
         }
-        Tool::Agy => {
-            "Runs \u{201c}agy usage\u{201d} now and when you press Check now. It never sends a prompt."
-        }
+        Tool::Agy => "Runs agy --version and agy usage now and on Check now. Sends no prompt.",
     }
 }
 
@@ -88,7 +84,25 @@ fn number(n: f64) -> String {
     if n.fract() == 0.0 {
         format!("{n:.0}")
     } else {
+        cents(n)
+    }
+}
+
+/// Two decimals, or all of them where two would say nothing.
+fn cents(n: f64) -> String {
+    if n > 0.0 && n < 0.01 {
+        n.to_string()
+    } else {
         format!("{n:.2}")
+    }
+}
+
+/// What is used of a limit, in full where two decimals would make it look all gone.
+fn spent(used: f64, limit: f64) -> String {
+    if used < limit && (used * 100.0).round() >= (limit * 100.0).round() {
+        used.to_string()
+    } else {
+        cents(used)
     }
 }
 
@@ -101,9 +115,14 @@ fn amount(a: Amount) -> String {
             used,
             limit,
             usd: true,
-        } => format!("${used:.2} of ${} used", number(limit)),
+        } => format!("${} of ${} used", spent(used, limit), number(limit)),
         Amount::Spent { used, limit, .. } => {
-            format!("{} of {} credits used", number(used), number(limit))
+            let used = if used.fract() == 0.0 {
+                number(used)
+            } else {
+                spent(used, limit)
+            };
+            format!("{used} of {} credits used", number(limit))
         }
     }
 }
@@ -161,13 +180,21 @@ fn line(tool: Tool, l: &Limit, now: i64) -> Line {
         State::Exhausted => ("Exhausted".into(), resets, Tone::Exhausted),
         State::Unknown(why) => {
             let detail = match why {
-                Why::Stale => format!("Read {}, too old now. {next}", when(l.as_of, now)),
+                Why::Stale => format!(
+                    "Read {}, too old now \u{b7} {resets}. {next}",
+                    when(l.as_of, now)
+                ),
                 Why::WindowReset => format!(
-                    "Reset {} after this was read. {next}",
+                    "Its reset time, {}, has passed. {next}",
                     when(l.resets_at.unwrap_or(now), now)
                 ),
-                Why::NotInUse => format!("{} says it isn\u{2019}t in use right now", tool.name()),
-                _ => "No amount reported".into(),
+                Why::NotInUse => {
+                    format!(
+                        "{} says it isn\u{2019}t in use \u{b7} {resets}",
+                        tool.name()
+                    )
+                }
+                _ => format!("No amount reported \u{b7} {resets}"),
             };
             ("\u{2014}".into(), detail, Tone::Unknown)
         }
@@ -194,7 +221,15 @@ fn pressing(limits: &[Limit], now: i64) -> Option<&Limit> {
         .reduce(|best, l| if rank(l) > rank(best) { l } else { best })
 }
 
-pub fn tool_view(tool: Tool, on: bool, checking: bool, reading: &Reading, now: i64) -> ToolView {
+/// `checked_at` is when the tool was last asked.
+pub fn tool_view(
+    tool: Tool,
+    on: bool,
+    checking: bool,
+    reading: &Reading,
+    checked_at: Option<i64>,
+    now: i64,
+) -> ToolView {
     let mut v = ToolView {
         tool,
         on,
@@ -218,14 +253,28 @@ pub fn tool_view(tool: Tool, on: bool, checking: bool, reading: &Reading, now: i
             v.chip = format!("\u{2014} {}", short_reason(*why));
             v.reason = Some(tool_reason(tool, *why));
             v.needs_setup = tool == Tool::Claude && *why == Why::NothingSent;
+            // Looking at Claude's file isn't asking Claude.
+            v.as_of = Some(match checked_at.filter(|_| tool != Tool::Claude) {
+                Some(at) => format!("Checked {} \u{b7} reset unknown", when(at, now)),
+                None => "Reset unknown".into(),
+            });
         }
         Ok(limits) => {
             v.lines = limits.iter().map(|l| line(tool, l, now)).collect();
-            v.as_of = limits
-                .iter()
-                .map(|l| l.as_of)
-                .min()
-                .map(|at| format!("As of {}", when(at, now)));
+            // Claude's windows can arrive at different times; then each says its own.
+            let read = |l: &Limit| when(l.as_of, now);
+            match limits.split_first() {
+                Some((one, rest)) if rest.iter().all(|l| read(l) == read(one)) => {
+                    v.as_of = Some(format!("As of {}", read(one)));
+                }
+                _ => {
+                    for (line, l) in v.lines.iter_mut().zip(limits) {
+                        if l.state(now) != State::Unknown(Why::Stale) {
+                            line.detail = format!("{} \u{b7} as of {}", line.detail, read(l));
+                        }
+                    }
+                }
+            }
             if let Some(l) = pressing(limits, now) {
                 let told = line(tool, l, now);
                 v.tone = told.tone;
@@ -250,20 +299,4 @@ pub fn tool_view(tool: Tool, on: bool, checking: bool, reading: &Reading, now: i
         }
     }
     v
-}
-
-/// The setting that makes Claude Code send its limits to `program`. On Windows Claude Code may
-/// run it through Git Bash or PowerShell; this form means the same in both.
-pub fn claude_setting(program: &Path, windows: bool) -> String {
-    let path = program.to_string_lossy();
-    let command = if windows {
-        format!(
-            "powershell -NoProfile -Command \"& '{}' --claude-statusline\"",
-            path.replace('\\', "/").replace('\'', "''")
-        )
-    } else {
-        format!("'{}' --claude-statusline", path.replace('\'', "'\\''"))
-    };
-    let value = serde_json::json!({"type": "command", "command": command});
-    format!("\"statusLine\": {value}")
 }

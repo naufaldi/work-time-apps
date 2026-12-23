@@ -24,10 +24,10 @@ fn name(raw: &str) -> Option<String> {
     (!cut.is_empty()).then_some(cut)
 }
 
-/// A usable reset time in epoch ms. Zero and times already past when read mean the tool has no
-/// scheduled reset to give.
-fn reset_ms(seconds: Option<i64>, as_of: i64) -> Option<i64> {
-    seconds?.checked_mul(1000).filter(|&ms| ms > as_of)
+/// The reset time in epoch ms. A zero date means the tool has none to give. One already past
+/// when read is kept: it says the amount belongs to a window that is over.
+fn reset_ms(seconds: Option<i64>) -> Option<i64> {
+    seconds?.checked_mul(1000).filter(|&ms| ms > 0)
 }
 
 fn at_least_zero(n: f64) -> Option<f64> {
@@ -140,7 +140,7 @@ fn codex_limits(id: &str, limits: CodexLimits, as_of: i64, out: &mut Vec<Limit>)
                 .map(Amount::UsedPercent)
                 .ok_or(Why::NotReported),
             reached: false,
-            resets_at: reset_ms(w.resets_at, as_of),
+            resets_at: reset_ms(w.resets_at),
             as_of,
         });
     }
@@ -148,12 +148,13 @@ fn codex_limits(id: &str, limits: CodexLimits, as_of: i64, out: &mut Vec<Limit>)
         && spend.limit != "unlimited"
     {
         let number = |s: &str| s.parse().ok().and_then(at_least_zero);
-        let amount = match (number(&spend.used), number(&spend.limit)) {
-            (Some(used), Some(limit)) => Ok(Amount::Spent {
-                used,
-                limit,
-                usd: spend.unit.as_deref() == Some("usd"),
-            }),
+        let usd = match spend.unit.as_deref() {
+            None | Some("credit") => Some(false),
+            Some("usd") => Some(true),
+            Some(_) => None,
+        };
+        let amount = match (number(&spend.used), number(&spend.limit), usd) {
+            (Some(used), Some(limit), Some(usd)) => Ok(Amount::Spent { used, limit, usd }),
             _ => Err(Why::NotReported),
         };
         out.push(Limit {
@@ -161,7 +162,7 @@ fn codex_limits(id: &str, limits: CodexLimits, as_of: i64, out: &mut Vec<Limit>)
             window: "Spend limit".into(),
             amount,
             reached: limits.spend_control_reached == Some(true),
-            resets_at: reset_ms(spend.resets_at, as_of),
+            resets_at: reset_ms(spend.resets_at),
             as_of,
         });
     }
@@ -201,8 +202,12 @@ pub struct ClaudeWindow {
 }
 
 impl ClaudeWindow {
-    pub fn percent(&self) -> Option<f64> {
-        self.used_percentage.and_then(at_least_zero)
+    /// What is used at `now`. A window whose reset has passed says nothing any more.
+    pub fn percent(&self, now: i64) -> Option<f64> {
+        let over = reset_ms(self.resets_at).is_some_and(|at| at <= now);
+        self.used_percentage
+            .filter(|_| !over)
+            .and_then(at_least_zero)
     }
     pub fn dollars(&self) -> Option<(f64, f64)> {
         Some((
@@ -282,7 +287,7 @@ pub fn agy(json: &[u8], as_of: i64) -> Reading {
                 window: window.unwrap_or_else(|| "Current window".into()),
                 amount,
                 reached: false,
-                resets_at: reset_ms(resets, as_of),
+                resets_at: reset_ms(resets),
                 as_of,
             });
         }

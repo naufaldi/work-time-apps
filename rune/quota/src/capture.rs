@@ -1,17 +1,20 @@
 //! Claude Code only hands its limits to the status line command, so Work Time offers one
 //! (`work-time --claude-statusline`). It keeps the percentages, reset times and when they
-//! arrived in `<data>/claude-limits.json`, and nothing else from the input.
+//! arrived in `<data>/claude-limits.json`, and nothing else from the input. While Claude is off
+//! it reads and prints nothing.
 
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
 use crate::parse::{ClaudeInput, ClaudeLimits, ClaudeWindow};
-use crate::{Amount, Limit, Prefs, Reading, STALE_MS, Tool, Why, percent};
+use crate::prefs::{replace, turn};
+use crate::{Amount, Limit, Prefs, Reading, STALE_MS, Why, percent};
 
 const FILE: &str = "claude-limits.json";
 /// The most input the command reads.
-pub const INPUT_MAX: u64 = 1024 * 1024;
+const INPUT_MAX: u64 = 1024 * 1024;
 /// Reset times this close (seconds) belong to one window.
 const SAME_WINDOW_S: i64 = 60;
 
@@ -50,15 +53,9 @@ fn merge(
     api_ms: Option<f64>,
     now: i64,
 ) -> Option<Window> {
-    let Some((sent, used)) = sent.and_then(|w| Some((w, w.percent()?))) else {
+    let Some((sent, used)) = sent.and_then(|w| Some((w, w.percent(now)?))) else {
         return kept;
     };
-    if sent
-        .resets_at
-        .is_some_and(|at| at.saturating_mul(1000) <= now)
-    {
-        return kept;
-    }
     if let Some(k) = &kept {
         if k.used_percentage == used && k.resets_at == sent.resets_at && k.api_ms == api_ms {
             return kept;
@@ -84,18 +81,25 @@ fn merge(
     })
 }
 
-/// Handles one status line call: keeps the limits when Claude is switched on in Work Time and
-/// returns the line Claude Code shows.
-pub fn status_line(input: &[u8], dir: &Path, now: i64) -> String {
-    let Ok(input) = serde_json::from_slice::<ClaudeInput>(input) else {
+/// Handles one status line call: reads the input, keeps its limits and returns the line Claude
+/// Code shows. Does none of it unless Claude is switched on in Work Time.
+pub fn status_line(input: impl Read, dir: &Path, now: i64) -> String {
+    let Some(consent) = Prefs::load(dir).claude_turn() else {
+        return String::new();
+    };
+    let mut bytes = Vec::new();
+    if input.take(INPUT_MAX).read_to_end(&mut bytes).is_err() {
+        return String::new();
+    }
+    let Ok(input) = serde_json::from_slice::<ClaudeInput>(&bytes) else {
         return String::new();
     };
     let Some(limits) = input.rate_limits else {
         return String::new();
     };
-    if Prefs::load(dir).on(Tool::Claude) {
-        let api_ms = input.cost.and_then(|c| c.total_api_duration_ms);
-        keep(&limits, api_ms, dir, now);
+    let api_ms = input.cost.and_then(|c| c.total_api_duration_ms);
+    if !keep(&limits, api_ms, dir, now, consent).unwrap_or(true) {
+        return String::new();
     }
     [
         ("5-hour", limits.five_hour),
@@ -103,28 +107,31 @@ pub fn status_line(input: &[u8], dir: &Path, now: i64) -> String {
         ("spend", limits.spend_limit),
     ]
     .into_iter()
-    .filter_map(|(label, w)| Some(format!("{label} {} used", percent(w?.percent()?))))
+    .filter_map(|(label, w)| Some(format!("{label} {} used", percent(w?.percent(now)?))))
     .collect::<Vec<_>>()
-    .join(" · ")
+    .join(", ")
 }
 
-fn keep(limits: &ClaudeLimits, api_ms: Option<f64>, dir: &Path, now: i64) {
+/// Merges the limits into what is kept. False when Claude was switched since `consent`.
+fn keep(
+    limits: &ClaudeLimits,
+    api_ms: Option<f64>,
+    dir: &Path,
+    now: i64,
+    consent: u64,
+) -> io::Result<bool> {
+    let _turn = turn(dir)?;
+    if Prefs::load(dir).claude_turn() != Some(consent) {
+        return Ok(false);
+    }
     let was = load(dir).unwrap_or_default();
     let next = Kept {
         five_hour: merge(was.five_hour, limits.five_hour.as_ref(), api_ms, now),
         seven_day: merge(was.seven_day, limits.seven_day.as_ref(), api_ms, now),
         spend_limit: merge(was.spend_limit, limits.spend_limit.as_ref(), api_ms, now),
     };
-    let Ok(bytes) = serde_json::to_vec(&next) else {
-        return;
-    };
-    let draft = dir.join(format!("{FILE}.{}", std::process::id()));
-    if std::fs::write(&draft, bytes)
-        .and_then(|()| std::fs::rename(&draft, path(dir)))
-        .is_err()
-    {
-        let _ = std::fs::remove_file(&draft);
-    }
+    replace(dir, FILE, &serde_json::to_vec(&next)?)?;
+    Ok(true)
 }
 
 /// What Claude Code last sent.
@@ -164,7 +171,57 @@ pub fn read(dir: &Path) -> Reading {
     Ok(out)
 }
 
-/// Forgets what Claude Code sent.
-pub fn forget(dir: &Path) {
-    let _ = std::fs::remove_file(path(dir));
+/// Deletes what Claude Code sent. Needs the [`turn`].
+pub(crate) fn forget(dir: &Path) -> io::Result<()> {
+    match std::fs::remove_file(path(dir)) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
+/// The setting that makes Claude Code send its limits to `program`. On Windows, Claude Code may
+/// run it through Git Bash or PowerShell, and this form means the same in both.
+pub fn setting(program: &Path, windows: bool) -> String {
+    let path = program.to_string_lossy();
+    let command = if windows {
+        // PowerShell also ends a quoted string at a curly quote. The pipe makes it wait for
+        // Work Time, which has no console.
+        let quoted: String = path
+            .chars()
+            .flat_map(|c| {
+                let quote = matches!(c, '\'' | '\u{2018}'..='\u{201b}');
+                std::iter::repeat_n(c, if quote { 2 } else { 1 })
+            })
+            .collect();
+        let plain = |c: char| c.is_alphanumeric() || " \\:/._-~()'".contains(c);
+        if path.chars().all(plain) {
+            let script = quoted.replace('\\', "/");
+            format!(
+                "powershell -NoProfile -Command \"& '{script}' --claude-statusline | Write-Output\""
+            )
+        } else {
+            // Anything a shell could expand stays out of its sight.
+            let script = format!("& '{quoted}' --claude-statusline | Write-Output");
+            let utf16: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
+            format!("powershell -NoProfile -EncodedCommand {}", base64(&utf16))
+        }
+    } else {
+        format!("'{}' --claude-statusline", path.replace('\'', "'\\''"))
+    };
+    let value = serde_json::json!({"type": "command", "command": command});
+    format!("\"statusLine\": {value}")
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const SET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    bytes
+        .chunks(3)
+        .flat_map(|c| {
+            let n = c.iter().fold(0, |n, &b| n << 8 | u32::from(b)) << (8 * (3 - c.len()));
+            (0..4).map(move |i| match i <= c.len() {
+                true => SET[(n >> (18 - 6 * i) & 63) as usize] as char,
+                false => '=',
+            })
+        })
+        .collect()
 }

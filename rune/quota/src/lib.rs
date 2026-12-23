@@ -6,9 +6,10 @@
 //! model turn or keeps a tool's raw output: a reading is numbers, names and times, and a
 //! failure is a [`Why`], never the tool's own words.
 
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 
 pub mod capture;
+mod group;
 mod parse;
 mod prefs;
 mod run;

@@ -117,7 +117,7 @@ WATER_LOG="901 28"; BELL="815 28"; QUIT_CONFIRM="713 419"
 # The bell's panel: its on/off switch and Send a test.
 SWITCH="790 168"; SEND_TEST="759 266"
 # AI limits on an empty Today: its control, the panel's Codex switch, and the strip's buttons.
-LIMITS_OPEN="904 243"; LIMITS_CODEX="902 403"; LIMITS_CHECK="809 296"; LIMITS_DETAILS="895 296"
+LIMITS_OPEN="904 243"; LIMITS_CODEX="902 384"; LIMITS_CHECK="809 296"; LIMITS_DETAILS="895 296"
 
 # ---------------------------------------------------------------- 1. a normal day, then a relaunch
 OK=$(bus ok ""); PIDS+=("$(cat "$XDG_RUNTIME_DIR/ok.pid")")

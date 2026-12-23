@@ -20,6 +20,7 @@ const CLAUDE_LOOK_MS: i64 = 5_000;
 struct Slot {
     reading: Reading,
     checking: bool,
+    /// On the caller's clock, the one the next look is measured by.
     checked_at: Option<i64>,
     /// Moves when the tool is switched, so a check still running for the old switch is dropped.
     turn: u64,
@@ -117,15 +118,22 @@ impl Limits {
             .iter()
             .map(|&t| {
                 let slot = &s.slots[t as usize];
-                copy::tool_view(t, s.prefs.on(t), slot.checking, &slot.reading, now)
+                copy::tool_view(
+                    t,
+                    s.prefs.on(t),
+                    slot.checking,
+                    &slot.reading,
+                    slot.checked_at,
+                    now,
+                )
             })
             .collect();
         (tools, s.error.clone())
     }
 
     /// Switching a tool on is the person asking for its limits, so it is checked at once.
-    /// Switching it off forgets its reading, and one still on its way.
-    pub fn set_on(&self, tool: Tool, on: bool) {
+    /// Switching it off forgets its reading and ends a check still running.
+    pub fn set_on(&self, tool: Tool, on: bool, now: i64) {
         {
             let mut s = self.shared();
             s.error = None;
@@ -138,26 +146,23 @@ impl Limits {
                 turn: slot.turn + 1,
                 ..Slot::default()
             };
-            if !on && tool == Tool::Claude {
-                capture::forget(&self.0.dir);
-            }
         }
         if on {
-            self.check(tool);
+            self.check(tool, now);
         }
     }
 
     /// "Check now".
-    pub fn check_all(&self) {
+    pub fn check_all(&self, now: i64) {
         for tool in Tool::ALL {
-            self.check(tool);
+            self.check(tool, now);
         }
     }
 
     pub fn came_back(&self, now: i64) {
         let last = self.shared().slots[Tool::Codex as usize].checked_at;
         if last.is_none_or(|at| !(0..CODEX_AGAIN_MS).contains(&(now - at))) {
-            self.check(Tool::Codex);
+            self.check(Tool::Codex, now);
         }
     }
 
@@ -165,12 +170,12 @@ impl Limits {
     pub fn follow_claude(&self, now: i64) {
         let last = self.shared().slots[Tool::Claude as usize].checked_at;
         if last.is_none_or(|at| !(0..CLAUDE_LOOK_MS).contains(&(now - at))) {
-            self.check(Tool::Claude);
+            self.check(Tool::Claude, now);
         }
     }
 
     /// Reads one tool that is on, unless a check of it is running.
-    fn check(&self, tool: Tool) {
+    fn check(&self, tool: Tool, now: i64) {
         let turn = {
             let mut s = self.shared();
             let on = s.prefs.on(tool);
@@ -179,7 +184,7 @@ impl Limits {
                 return;
             }
             slot.checking = true;
-            slot.checked_at = Some((self.0.clock)());
+            slot.checked_at = Some(now);
             slot.turn
         };
         let me = self.clone();
@@ -189,10 +194,11 @@ impl Limits {
                 let Inner {
                     dir, tools, clock, ..
                 } = &*me.0;
+                let wanted = || me.shared().slots[tool as usize].turn == turn;
                 let reading = match tool {
-                    Tool::Codex => tools.codex(dir, || clock()),
+                    Tool::Codex => tools.codex(dir, || clock(), &wanted),
                     Tool::Claude => capture::read(dir),
-                    Tool::Agy => tools.agy(dir, || clock()),
+                    Tool::Agy => tools.agy(dir, || clock(), &wanted),
                 };
                 me.arrived(tool, turn, reading);
             });
@@ -219,6 +225,6 @@ impl Limits {
 
     /// What the person adds to Claude Code's settings.
     pub fn claude_setting(&self) -> String {
-        copy::claude_setting(&self.0.program, cfg!(windows))
+        capture::setting(&self.0.program, cfg!(windows))
     }
 }

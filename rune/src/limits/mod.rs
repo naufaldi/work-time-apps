@@ -18,7 +18,7 @@ mod view;
 #[cfg(test)]
 mod tests;
 
-use std::io::{Read, Write};
+use std::io::Write;
 
 use rune::Tx;
 use work_time_quota::{Tool, capture};
@@ -107,13 +107,13 @@ fn close_panel<S: Host>(s: &mut S, _: &mut Tx) {
 }
 
 fn flip<S: Host>(s: &mut S, tool: Tool) {
-    let live = &s.limits().live;
-    live.set_on(tool, !live.is_on(tool));
+    let (now, live) = (s.now_ms(), &s.limits().live);
+    live.set_on(tool, !live.is_on(tool), now);
     refresh(s);
 }
 
 fn check_now<S: Host>(s: &mut S, _: &mut Tx) {
-    s.limits().live.check_all();
+    s.limits().live.check_all(s.now_ms());
     refresh(s);
 }
 
@@ -123,17 +123,11 @@ fn copy_setting<S: Host>(s: &mut S, tx: &mut Tx) {
     });
 }
 
-/// `work-time --claude-statusline`: Claude Code runs it with its status line input. It keeps the
-/// limits for Work Time when Claude is switched on there, and prints them for Claude Code.
+/// `work-time --claude-statusline`: Claude Code runs it with its status line input. While Claude
+/// is switched on in Work Time, it keeps the limits and prints them for Claude Code.
 pub fn claude_statusline() {
-    let mut input = Vec::new();
-    let read = std::io::stdin()
-        .take(capture::INPUT_MAX)
-        .read_to_end(&mut input);
-    if read.is_err() {
-        return;
-    }
     let now = wt_shell::timer::system_clock()();
-    let line = capture::status_line(&input, &wt_shell::lifecycle::data_dir(), now);
+    let dir = wt_shell::lifecycle::data_dir();
+    let line = capture::status_line(std::io::stdin().lock(), &dir, now);
     let _ = writeln!(std::io::stdout(), "{line}");
 }

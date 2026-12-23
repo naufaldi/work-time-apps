@@ -9,10 +9,10 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use rune::Tx;
-use work_time_quota::capture;
+use work_time_quota::{Amount, Limit, Tool, capture};
 use wt_shell::{Host as _, Published};
 
-use super::copy::claude_setting;
+use super::copy::tool_view;
 use crate::harness::{MIN, Rig, T0, local, temp_dir};
 use crate::wiring::AppState;
 
@@ -101,12 +101,9 @@ fn nothing_runs_until_a_tool_is_switched_on_with_its_consent_in_view() {
     let mut rig = Rig::launch(&base, T0);
     rig.advance(12 * MIN);
     click(&mut rig, "button", "AI limits");
-    assert!(says(
-        &rig,
-        "Runs your installed Codex to ask for its limits"
-    ));
-    assert!(says(&rig, "It never sends a prompt."));
-    assert!(says(&rig, "a status line command that you add yourself"));
+    assert!(says(&rig, "Runs your installed Codex now, on Check now"));
+    assert!(says(&rig, "Runs agy --version and agy usage"));
+    assert!(says(&rig, "a status line command you add"));
     assert_eq!((runs(&tools, "codex"), runs(&tools, "agy")), (0, 0));
     assert!(!base.join("ai-limits.json").exists());
 
@@ -201,6 +198,98 @@ fn switching_a_tool_off_drops_a_check_still_on_its_way() {
 }
 
 #[test]
+fn coming_back_again_and_again_asks_codex_once_in_ten_minutes() {
+    let base = temp_dir();
+    let tools = install_codex(&base, 62, 60);
+    let mut rig = Rig::launch(&base, T0);
+    // The computer's clock runs ahead of the last tick the window saw.
+    rig.clock
+        .fetch_add(900, std::sync::atomic::Ordering::SeqCst);
+    click(&mut rig, "button", "AI limits");
+    click(&mut rig, "switch", "Codex");
+    wait_for(&mut rig, "5-hour: 62% used");
+    let come_back = |ms: i64| {
+        rig.rt.state.limits.live().came_back(T0 + ms);
+        std::thread::sleep(Duration::from_millis(500));
+        runs(&tools, "codex")
+    };
+    assert_eq!(come_back(0), 1);
+    assert_eq!(come_back(9 * MIN), 1);
+    assert_eq!(come_back(11 * MIN), 2);
+    rig.quit();
+}
+
+#[test]
+fn every_state_says_when_it_was_read_and_when_it_resets() {
+    let limit = |window: &str, amount, resets_in: Option<i64>, ago: i64| Limit {
+        group: None,
+        window: window.into(),
+        amount,
+        reached: false,
+        resets_at: resets_in.map(|m| T0 + m * MIN),
+        as_of: T0 - ago * MIN,
+    };
+    let used = |p| Ok(Amount::UsedPercent(p));
+    let view = |r| tool_view(Tool::Claude, true, false, &r, Some(T0), T0);
+    let v = view(Ok(vec![
+        limit("5-hour", used(20.0), Some(60), 0),
+        limit("Weekly", used(41.0), Some(120), 24 * 60),
+    ]));
+    assert!(v.lines[0].detail.contains("resets ") && v.lines[0].detail.contains("as of "));
+    assert!(v.lines[1].detail.contains("too old now") && v.lines[1].detail.contains("resets "));
+    assert_ne!(v.lines[0].detail, v.lines[1].detail);
+    assert_eq!(v.as_of, None, "no one time is true of both");
+
+    let same = view(Ok(vec![
+        limit("5-hour", used(20.0), Some(60), 0),
+        limit(
+            "Weekly",
+            Err(work_time_quota::Why::NotReported),
+            Some(120),
+            0,
+        ),
+    ]));
+    assert!(same.as_of.unwrap().starts_with("As of "));
+    assert!(
+        same.lines[1]
+            .detail
+            .contains("No amount reported \u{b7} resets ")
+    );
+
+    let failed = tool_view(
+        Tool::Codex,
+        true,
+        false,
+        &Err(work_time_quota::Why::SignedOut),
+        Some(T0),
+        T0,
+    );
+    let told = failed.as_of.unwrap();
+    assert!(told.starts_with("Checked ") && told.ends_with("reset unknown"));
+}
+
+#[test]
+fn a_spend_never_rounds_to_nothing_or_to_its_whole_limit() {
+    let words = |used, limit, usd| {
+        let l = Limit {
+            group: None,
+            window: "Spend limit".into(),
+            amount: Ok(Amount::Spent { used, limit, usd }),
+            reached: false,
+            resets_at: None,
+            as_of: T0,
+        };
+        let v = tool_view(Tool::Codex, true, false, &Ok(vec![l]), Some(T0), T0);
+        v.lines[0].words.clone()
+    };
+    assert_eq!(words(0.001, 10.0, false), "0.001 of 10 credits used");
+    assert_eq!(words(9.999, 10.0, false), "9.999 of 10 credits used");
+    assert_eq!(words(9.999, 10.0, true), "$9.999 of $10 used");
+    assert_eq!(words(12.5, 50.0, false), "12.50 of 50 credits used");
+    assert_eq!(words(314.12, 500.0, true), "$314.12 of $500 used");
+}
+
+#[test]
 fn a_missing_tool_says_so_and_never_shows_a_number() {
     let mut rig = Rig::launch(&temp_dir(), T0);
     click(&mut rig, "button", "AI limits");
@@ -271,25 +360,4 @@ fn checking_limits_leaves_the_running_focus_and_the_profile_alone() {
     assert_eq!(export(&rig), exported);
     assert_eq!(files(&base), kept);
     rig.quit();
-}
-
-#[test]
-fn the_claude_setting_is_valid_json_with_the_program_quoted_for_its_shell() {
-    let command = |program: &str, windows| {
-        let object = format!("{{{}}}", claude_setting(Path::new(program), windows));
-        let v: serde_json::Value = serde_json::from_str(&object).unwrap();
-        assert_eq!(v["statusLine"]["type"], "command");
-        v["statusLine"]["command"].as_str().unwrap().to_string()
-    };
-    assert_eq!(
-        command(
-            "/Applications/Work Time.app/Contents/MacOS/work-time",
-            false
-        ),
-        "'/Applications/Work Time.app/Contents/MacOS/work-time' --claude-statusline"
-    );
-    assert_eq!(
-        command(r"C:\Users\Ann O'Neil\Work Time\work-time.exe", true),
-        "powershell -NoProfile -Command \"& 'C:/Users/Ann O''Neil/Work Time/work-time.exe' --claude-statusline\""
-    );
 }
