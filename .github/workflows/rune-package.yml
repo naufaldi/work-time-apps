@@ -56,10 +56,6 @@ jobs:
           CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
           CARGO_PROFILE_RELEASE_LTO: "false"
         run: cargo test --locked --release --lib packaged_accounts_ignore_stale_login_and_sync_settings
-      - name: Verify Windows signing in isolation
-        shell: pwsh
-        run: ./packaging/rune/test-windows-signing.ps1
-
       - name: Build work-time release
         run: python3 packaging/rune/build.py ${{ inputs.production && '--production' || '' }}
       - name: Build pinned rune CLI
@@ -154,6 +150,10 @@ jobs:
         working-directory: rune
         shell: bash
         run: rustup show active-toolchain
+
+      - name: Verify Windows signing in isolation
+        shell: pwsh
+        run: ./packaging/rune/test-windows-signing.ps1
 
       - name: Build work-time release
         shell: bash

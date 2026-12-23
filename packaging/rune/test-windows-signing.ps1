@@ -69,12 +69,26 @@ function Remove-TestCertificate {
     }
 }
 
+function Add-TestCertificateToRoot {
+    param(
+        [Parameter(Mandatory = $true)]
+        [System.Security.Cryptography.X509Certificates.X509Certificate2]$Certificate
+    )
+    $publicOnly = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($Certificate.RawData)
+    $store = [System.Security.Cryptography.X509Certificates.X509Store]::new("Root", "CurrentUser")
+    $store.Open([System.Security.Cryptography.X509Certificates.OpenFlags]::ReadWrite)
+    try {
+        $store.Add($publicOnly)
+    }
+    finally {
+        $store.Close()
+    }
+}
+
 $signed = $false
 try {
     Write-Output "selftest_stage=certificate_created"
-    $cerPath = Join-Path $workDir "test-signer.cer"
-    Export-Certificate -Cert $certificate -FilePath $cerPath | Out-Null
-    Import-Certificate -FilePath $cerPath -CertStoreLocation "Cert:\CurrentUser\Root" | Out-Null
+    Add-TestCertificateToRoot -Certificate $certificate
     Write-Output "selftest_stage=certificate_trusted"
 
     $tempTrust = Join-Path $workDir "windows-trust.json"

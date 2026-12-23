@@ -448,6 +448,11 @@ class SigningWorkflowWiring(unittest.TestCase):
         self.assertIn("verify-windows-signature.ps1", job)
         self.assertIn("-Artifact portable", job)
         self.assertIn("rune-bundle-out/windows-signing.json", job)
+        self.assertIn("test-windows-signing.ps1", job)
+        self.assertLess(
+            job.index("test-windows-signing.ps1"),
+            job.index("Build work-time release"),
+        )
         self.assertLess(
             job.index("Sign Windows portable executable"),
             job.index("Package portable zip"),
@@ -492,6 +497,16 @@ class SigningWorkflowWiring(unittest.TestCase):
         )[1]
         self.assertIn("windows-setup-out/windows-app-signing.json", upload)
         self.assertIn("windows-setup-out/windows-setup-signing.json", upload)
+
+    def test_non_windows_jobs_never_run_the_windows_signing_self_test(self):
+        for name, next_name in [
+            ("linux-x64", "windows-x64"),
+            ("macos-arm64", "release-assets"),
+        ]:
+            with self.subTest(job=name):
+                job = self.job(self.PACKAGE, name, next_name)
+                self.assertNotIn("test-windows-signing.ps1", job)
+                self.assertNotIn("sign-windows.ps1", job)
 
     def test_build_ps1_signs_setup_before_recording_hashes(self):
         self.assertIn("[switch]$Sign", self.BUILD_PS1)
@@ -553,7 +568,8 @@ class SigningWorkflowWiring(unittest.TestCase):
         )
         for expected in (
             "New-SelfSignedCertificate",
-            "Cert:\\CurrentUser\\Root",
+            "Add-TestCertificateToRoot",
+            "X509Store",
             "sign-windows.ps1",
             "verify-windows-signature.ps1",
             "HashMismatch",
