@@ -60,8 +60,9 @@ function Remove-TestCertificate {
     if (-not (Test-Path -LiteralPath $certutil -PathType Leaf)) {
         return
     }
+    $storeArguments = if ($StoreName -ceq "Root") { @("-delstore", "Root", $Thumbprint) } else { @("-user", "-delstore", $StoreName, $Thumbprint) }
     try {
-        $process = Start-Process -FilePath $certutil -ArgumentList @("-user", "-delstore", $StoreName, $Thumbprint) -NoNewWindow -PassThru
+        $process = Start-Process -FilePath $certutil -ArgumentList $storeArguments -NoNewWindow -PassThru
         if (-not $process.WaitForExit(15000)) {
             try { $process.Kill() } catch { }
         }
@@ -80,13 +81,13 @@ function Add-TestCertificateToRoot {
     if (-not (Test-Path -LiteralPath $certutil -PathType Leaf)) {
         throw "certutil.exe was not found"
     }
-    $process = Start-Process -FilePath $certutil -ArgumentList @("-user", "-addstore", "-f", "Root", "`"$CertificatePath`"") -NoNewWindow -PassThru
-    if (-not $process.WaitForExit(30000)) {
+    $process = Start-Process -FilePath $certutil -ArgumentList @("-addstore", "-f", "Root", "`"$CertificatePath`"") -NoNewWindow -PassThru
+    if (-not $process.WaitForExit(20000)) {
         try { $process.Kill() } catch { }
-        throw "Adding the isolated test certificate to CurrentUser Root timed out"
+        throw "Adding the isolated test certificate to LocalMachine Root timed out"
     }
     if ($process.ExitCode -ne 0) {
-        throw "Adding the isolated test certificate to CurrentUser Root failed with exit code $($process.ExitCode)"
+        throw "Adding the isolated test certificate to LocalMachine Root failed with exit code $($process.ExitCode)"
     }
 }
 
