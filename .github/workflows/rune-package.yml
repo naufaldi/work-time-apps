@@ -17,7 +17,7 @@ on:
       release_version:
         description: Release version for asset names and install notes (no leading v)
         type: string
-        default: 0.1.0-alpha.4
+        default: 0.1.0-alpha.5
 
 permissions:
   contents: read
@@ -372,7 +372,7 @@ jobs:
         env:
           REQUIRE_GUI: ${{ inputs.production && '1' || '0' }}
           SIGNING_REQUIRED: ${{ inputs.production && steps.signing.outputs.configured == 'true' && '1' || '0' }}
-          RELEASE_VERSION: ${{ inputs.release_version || '0.1.0-alpha.4' }}
+          RELEASE_VERSION: ${{ inputs.release_version || '0.1.0-alpha.5' }}
         run: |
           $params = @{
             Version = $env:RELEASE_VERSION

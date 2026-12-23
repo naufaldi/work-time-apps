@@ -345,6 +345,9 @@ pub struct CycleReport {
     pub pushed: usize,
     pub applied: usize,
     pub pending: i64,
+    /// The service answered an upload or a check. False when a pass found nothing to send and
+    /// no check was due, so nothing was confirmed.
+    pub contacted: bool,
 }
 
 fn db<H: Host, T>(
@@ -512,6 +515,11 @@ pub fn run_cycle<H: Host>(
             }
         }
     }
+    report.contacted = pull || report.pushed > 0;
+    if report.contacted {
+        // Best effort: the sync already happened, so failing to save its time can't undo it.
+        let _ = db(host, |c| store::set_last_synced(c, now));
+    }
     report.pending = db(host, |c| store::pending(c))?;
     Ok(report)
 }
@@ -569,6 +577,7 @@ pub enum SyncStatus {
 pub struct SyncView {
     pub state: SyncStatus,
     pub pending: i64,
+    /// When the service last answered a sync for this account on this computer.
     pub last_synced_at: Option<i64>,
     pub message: Option<String>,
     pub merge_offer: Option<LocalData>,
@@ -624,6 +633,23 @@ impl SyncState {
             .lock()
             .map(|i| i.view.clone())
             .unwrap_or_else(|p| p.into_inner().view.clone())
+    }
+
+    /// The view for the account signed in as `target`. Until the worker follows a switch, the
+    /// last account's state, message, offer and sync time are held back.
+    pub fn view_for(&self, target: Option<u64>) -> SyncView {
+        let i = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+        let behind = target.is_some() && i.generation.is_some() && i.generation != target;
+        if behind && i.view.state != SyncStatus::Unconfigured {
+            return SyncView {
+                state: SyncStatus::Syncing,
+                pending: 0,
+                last_synced_at: None,
+                message: None,
+                merge_offer: None,
+            };
+        }
+        i.view.clone()
     }
 
     /// Wakes the worker. `force` also pulls and skips any backoff (Sync now, sign-in).
@@ -737,7 +763,9 @@ pub fn record(
                 i.last_pull = now;
             }
             i.view.pending = r.pending;
-            i.view.last_synced_at = Some(now);
+            if r.contacted {
+                i.view.last_synced_at = Some(now);
+            }
         }
         Err(CycleError::AccountDeleted) => {
             // Terminal for this profile: no request is made again, and the state never
@@ -795,6 +823,15 @@ pub fn set_pending(state: &SyncState, generation: u64, pending: i64) {
         if i.view.state == SyncStatus::Synced && pending > 0 {
             i.view.state = SyncStatus::Syncing;
         }
+    }
+}
+
+/// The last successful sync this account's profile remembers from before.
+pub fn set_last_synced(state: &SyncState, generation: u64, at: Option<i64>) {
+    if let Ok(mut i) = state.inner.lock()
+        && i.generation == Some(generation)
+    {
+        i.view.last_synced_at = at;
     }
 }
 
