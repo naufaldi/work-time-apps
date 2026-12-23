@@ -330,13 +330,20 @@ pub(crate) fn respond(stream: &mut TcpStream, status: &str, body: &str) {
         "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n{page}",
         page.len()
     );
+    // The whole request was read, so closing sends a clean FIN instead of a reset that
+    // would make the browser drop this page.
+    let _ = stream.flush();
+    let _ = stream.shutdown(std::net::Shutdown::Write);
 }
 
 const CALLBACK_MAX_BYTES: usize = 8 * 1024;
 const CALLBACK_READ_LIMIT: Duration = Duration::from_secs(3);
 
-/// Reads the first request line with a byte cap and one deadline for the whole read,
-/// so a slow or silent connection can't hold the sign-in past a cancel or timeout.
+/// Reads the whole request head (up to the blank line) with a byte cap and one deadline
+/// for the whole read, and returns only its first line. Unread headers left in the socket
+/// make the close a TCP reset, which browsers on Windows show as ERR_CONNECTION_RESET.
+/// An oversized, slow, silent or cut-off request yields `None`, so it can't hold or finish
+/// the sign-in.
 pub(crate) fn read_request_line(stream: &mut TcpStream) -> Option<String> {
     stream.set_nonblocking(false).ok()?;
     let end = Instant::now() + CALLBACK_READ_LIMIT;
@@ -347,12 +354,15 @@ pub(crate) fn read_request_line(stream: &mut TcpStream) -> Option<String> {
         stream
             .set_read_timeout(Some(left.max(Duration::from_millis(1))))
             .ok()?;
-        let n = stream.read(&mut chunk).ok()?;
+        let room = (CALLBACK_MAX_BYTES - buf.len()).min(chunk.len());
+        let n = stream.read(&mut chunk[..room]).ok()?;
         if n == 0 {
             return None;
         }
+        let from = buf.len().saturating_sub(3);
         buf.extend_from_slice(&chunk[..n]);
-        if let Some(i) = buf.windows(2).position(|w| w == b"\r\n") {
+        if buf[from..].windows(4).any(|w| w == b"\r\n\r\n") {
+            let i = buf.windows(2).position(|w| w == b"\r\n")?;
             return String::from_utf8(buf[..i].to_vec()).ok();
         }
         if buf.len() >= CALLBACK_MAX_BYTES {
