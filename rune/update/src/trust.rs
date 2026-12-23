@@ -3,11 +3,14 @@
 use std::fs::File;
 use std::path::Path;
 
+use serde::Deserialize;
+
 use crate::{Problem, Version};
 
 /// Who may sign Work Time's setup, fixed when the app is built and never learned from a
 /// download. More than one lets a planned change of identity overlap.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Publisher {
     /// The signing certificate's whole subject, as PowerShell prints it.
     pub subject: String,
@@ -41,10 +44,23 @@ impl Publisher {
     }
 }
 
-/// The publishers release builds accept. Empty until Work Time has a trusted Windows publisher;
-/// while it is empty no update can be installed from inside the app.
+/// The one publisher list, which packaging signs and verifies with too.
+const PINNED: &str = include_str!("../../../packaging/rune/windows-trust.json");
+
+/// The publishers release builds accept, as the list was when this copy was built. Without one
+/// that [`Publisher::is_only_us`] no update can be installed from inside the app.
 pub fn publishers() -> Vec<Publisher> {
-    Vec::new()
+    pinned(PINNED)
+}
+
+/// A list that isn't exactly in the agreed form trusts no one.
+pub(crate) fn pinned(json: &str) -> Vec<Publisher> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct List {
+        publishers: Vec<Publisher>,
+    }
+    serde_json::from_str::<List>(json).map_or_else(|_| Vec::new(), |list| list.publishers)
 }
 
 /// What a signed setup says about itself.

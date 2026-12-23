@@ -12,7 +12,7 @@ use crate::apply::{FLAG, Job, Outcome, System, finish, is_helper, outcome};
 use crate::download::Source;
 use crate::installed::{Edition, edition};
 use crate::release::{Listed, newest};
-use crate::trust::{Authenticode, Held, Publisher, Signed, Trust, accept};
+use crate::trust::{Authenticode, Held, Publisher, Signed, Trust, accept, pinned, publishers};
 use crate::{Problem, Release, Version};
 
 fn v(s: &str) -> Version {
@@ -268,9 +268,49 @@ fn a_publisher_shared_with_other_projects_is_never_enough() {
 }
 
 #[test]
+fn the_app_trusts_exactly_the_publishers_packaging_signs_with() {
+    let file =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging/rune/windows-trust.json");
+    let file: serde_json::Value = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
+    let listed: Vec<_> = file["publishers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| Publisher {
+            subject: p["subject"].as_str().unwrap().into(),
+            identity: p["identity"].as_str().map(Into::into),
+        })
+        .collect();
+    assert_eq!(publishers(), listed);
+}
+
+#[test]
+fn a_publisher_list_in_any_other_form_trusts_no_one() {
+    let entry = format!(r#"{{"subject": "{SUBJECT}", "identity": "{IDENTITY}"}}"#);
+    let good = pinned(&format!(r#"{{"publishers": [{entry}]}}"#));
+    assert!(good.len() == 1 && good[0].is_only_us());
+    assert_eq!(
+        accept(&setup_says(), &good, &v("0.1.0-alpha.7")),
+        Ok(()),
+        "once Work Time has its own identity"
+    );
+    let others = [
+        String::new(),
+        format!("[{entry}]"),
+        format!(r#"{{"publishers": {entry}}}"#),
+        format!(r#"{{"publishers": [{entry}], "also": []}}"#),
+        format!(r#"{{"publishers": [{entry}, {{"thumbprint": "00"}}]}}"#),
+        format!(r#"{{"publishers": [{entry}]"#),
+    ];
+    for json in others {
+        assert_eq!(pinned(&json), Vec::new(), "{json}");
+    }
+}
+
+#[test]
 fn a_build_with_no_publisher_can_install_nothing() {
     let trust = Authenticode {
-        publishers: crate::trust::publishers(),
+        publishers: Vec::new(),
     };
     assert!(!trust.ready());
     let setup = folder().join("setup.exe");

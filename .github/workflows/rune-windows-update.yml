@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - ".github/workflows/rune-windows-update.yml"
+      - "packaging/rune/windows-trust.json"
       - "packaging/windows-setup/build.ps1"
       - "packaging/windows-setup/work-time-setup.iss"
       - "rune/Cargo.lock"
