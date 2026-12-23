@@ -457,6 +457,7 @@ struct TestSetup {
     list: String,
     files: String,
     subject: String,
+    identity: String,
 }
 
 #[cfg(feature = "e2e-update")]
@@ -477,10 +478,11 @@ fn source(dir: &Path) -> Source {
 
 #[cfg(feature = "e2e-update")]
 pub fn trust(dir: &Path) -> Box<dyn Trust> {
+    let test = test_setup(dir);
     Box::new(Authenticode {
         publishers: vec![work_time_update::trust::Publisher {
-            subject: test_setup(dir).subject,
-            identity: None,
+            subject: test.subject,
+            identity: Some(test.identity),
         }],
     })
 }

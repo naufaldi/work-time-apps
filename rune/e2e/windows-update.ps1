@@ -46,8 +46,11 @@ function Wait-For([scriptblock]$Ready, [string]$What, [int]$Seconds = 60) {
     throw "Timed out waiting for $What"
 }
 
-function New-Publisher([string]$Subject, [bool]$Trusted) {
-    $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject $Subject -CertStoreLocation Cert:\CurrentUser\My -HashAlgorithm SHA256
+# Certificate identities in the form Azure Artifact Signing gives each project.
+$profileOurs = "1.3.6.1.4.1.311.97.990309390.766961637.194916062.941502583"
+$profileOther = "1.3.6.1.4.1.311.97.111111111.222222222.333333333.444444444"
+function New-Publisher([string]$Subject, [bool]$Trusted, [string]$Identity = $profileOurs) {
+    $cert = New-SelfSignedCertificate -Type Custom -KeyUsage DigitalSignature -TextExtension "2.5.29.37={text}1.3.6.1.5.5.7.3.3,$Identity" -Subject $Subject -CertStoreLocation Cert:\CurrentUser\My -HashAlgorithm SHA256
     if ($Trusted) {
         $file = Join-Path $work "$($cert.Thumbprint).cer"
         Export-Certificate -Cert $cert -FilePath $file | Out-Null
@@ -127,6 +130,7 @@ try {
     $ours = New-Publisher "CN=Work Time Update Test, O=Work Time Update Test, C=ID" $true
     $other = New-Publisher "CN=Another Publisher, O=Another Publisher, C=ID" $true
     $copycat = New-Publisher $ours.Subject $false
+    $sibling = New-Publisher $ours.Subject $true $profileOther
 
     $oldExe = Join-Path $work "old.exe"
     $newExe = Join-Path $work "new.exe"
@@ -149,6 +153,8 @@ try {
     Set-Signature $wrong $other
     $fake = & $copy "copycat-name" $unsigned
     Set-Signature $fake $copycat
+    $neighbour = & $copy "another-project-same-publisher" $unsigned
+    Set-Signature $neighbour $sibling
     $tampered = & $copy "tampered" $good
     $bytes = [IO.File]::ReadAllBytes($tampered)
     $bytes[[int]($bytes.Length / 2)] = $bytes[[int]($bytes.Length / 2)] -bxor 0xFF
@@ -160,17 +166,18 @@ try {
     Set-Signature $unstamped $ours @()
     $legacy = & $copy "old-kind-of-timestamp" $unsigned
     Set-Signature $legacy $ours @("/t", "http://timestamp.digicert.com")
-    foreach ($file in $unstamped, $legacy) {
+    foreach ($file in $unstamped, $legacy, $neighbour) {
         Assert-Equal (Get-AuthenticodeSignature -LiteralPath $file).Status.ToString() "Valid" "Windows' own view of $(Split-Path -Leaf $file)"
     }
     $program = & $copy "signed-program-not-setup" $newExe
 
-    Assert-Equal (& $Verify $good $new $ours.Subject) "accepted" "the publisher's own setup"
-    foreach ($file in $unsigned, $wrong, $fake, $tampered, $cut, $relabelled, $unstamped, $legacy, $program) {
-        Assert-Equal (& $Verify $file $new $ours.Subject) "Untrusted" "check of $(Split-Path -Leaf $file)"
+    Assert-Equal (& $Verify $good $new $ours.Subject $profileOurs) "accepted" "the publisher's own setup"
+    foreach ($file in $unsigned, $wrong, $fake, $neighbour, $tampered, $cut, $relabelled, $unstamped, $legacy, $program) {
+        Assert-Equal (& $Verify $file $new $ours.Subject $profileOurs) "Untrusted" "check of $(Split-Path -Leaf $file)"
     }
-    Assert-Equal (& $Verify $good $new $ours.Subject "1.3.6.1.4.1.311.97.1.2.3") "Untrusted" "a missing provider identity"
-    Assert-Equal (& $Verify $good $new $ours.Subject "1.3.6.1.5.5.7.3.3") "accepted" "a present identity"
+    Assert-Equal (& $Verify $good $new $ours.Subject $profileOther) "Untrusted" "the same setup when another project is expected"
+    Assert-Equal (& $Verify $good $new $ours.Subject "1.3.6.1.5.5.7.3.3") "Untrusted" "an identity every signer has"
+    Assert-Equal (& $Verify $good $new $ours.Subject) "Untrusted" "a publisher name alone"
 
     $port = 18973
     $folder = New-Item -ItemType Directory -Path (Join-Path $site "v$new")
@@ -178,7 +185,7 @@ try {
     $listing = @(@{ tag_name = "v$new"; draft = $false; prerelease = $true
             assets = @(@{ name = (Split-Path -Leaf $offered); size = (Get-Item $good).Length }) })
     ConvertTo-Json -InputObject $listing -Depth 5 | Set-Content -LiteralPath (Join-Path $site "list") -Encoding utf8NoBOM
-    @{ list = "http://127.0.0.1:$port/list"; files = "http://127.0.0.1:$port"; subject = $ours.Subject } |
+    @{ list = "http://127.0.0.1:$port/list"; files = "http://127.0.0.1:$port"; subject = $ours.Subject; identity = $profileOurs } |
         ConvertTo-Json | Set-Content -LiteralPath (Join-Path $data "update-test.json") -Encoding utf8NoBOM
     Publish-Setup $tampered
     Start-Server

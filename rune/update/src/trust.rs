@@ -11,9 +11,29 @@ use crate::{Problem, Version};
 pub struct Publisher {
     /// The signing certificate's whole subject, as PowerShell prints it.
     pub subject: String,
-    /// The provider's durable identity (an extended key usage) when it issues one. Certificates
-    /// change often, so no certificate is pinned.
+    /// The provider's durable identity for this project (an extended key usage). Certificates
+    /// change often, so no certificate is pinned. Without one the publisher signs, but no update
+    /// installs: see [`Publisher::is_only_us`].
     pub identity: Option<String>,
+}
+
+/// Where Azure Artifact Signing puts the identity of one certificate profile.
+const PROFILE: &str = "1.3.6.1.4.1.311.97.";
+/// How many numbers name one profile there; fewer mark a kind of certificate many share.
+const PROFILE_PARTS: usize = 4;
+
+impl Publisher {
+    /// Whether this names Work Time alone. A subject doesn't: a signing foundation signs many
+    /// projects under one, and what a file says about itself is only as good as the checks each
+    /// of them went through. An identity every signer has, such as "code signing", doesn't either.
+    pub fn is_only_us(&self) -> bool {
+        self.identity.as_ref().is_some_and(|id| {
+            id.strip_prefix(PROFILE).is_some_and(|profile| {
+                let parts: Vec<&str> = profile.split('.').collect();
+                parts.len() >= PROFILE_PARTS && parts.iter().all(|p| p.parse::<u64>().is_ok())
+            })
+        })
+    }
 }
 
 /// The publishers release builds accept. Empty until Work Time has a trusted Windows publisher;
@@ -36,10 +56,11 @@ pub struct Signed {
 /// Work Time that was offered. A genuine older setup under a newer name is refused here.
 pub fn accept(signed: &Signed, publishers: &[Publisher], version: &Version) -> Result<(), Problem> {
     let known = publishers.iter().any(|p| {
-        p.subject == signed.subject
+        p.is_only_us()
+            && p.subject == signed.subject
             && p.identity
                 .as_ref()
-                .is_none_or(|id| signed.identities.contains(id))
+                .is_some_and(|id| signed.identities.contains(id))
     });
     let ours = signed.product == "Work Time"
         && signed.version == version.to_string()
@@ -76,7 +97,7 @@ pub struct Authenticode {
 
 impl Trust for Authenticode {
     fn ready(&self) -> bool {
-        cfg!(windows) && !self.publishers.is_empty()
+        cfg!(windows) && self.publishers.iter().any(Publisher::is_only_us)
     }
 
     #[cfg(windows)]

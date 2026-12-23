@@ -183,7 +183,7 @@ fn the_real_source_refuses_plain_http() {
 }
 
 const SUBJECT: &str = "CN=Example Publisher, O=Example Publisher, C=ID";
-const IDENTITY: &str = "1.3.6.1.4.1.311.97.1.2.3";
+const IDENTITY: &str = "1.3.6.1.4.1.311.97.990309390.766961637.194916062.941502583";
 
 fn setup_says() -> Signed {
     Signed {
@@ -205,12 +205,11 @@ fn only_the_named_publishers_setup_of_the_offered_version_is_accepted() {
     };
     let offered = v("0.1.0-alpha.7");
     let refused = Err(Problem::Untrusted);
-    assert_eq!(accept(&setup_says(), &pin(None), &offered), Ok(()));
     assert_eq!(
         accept(&setup_says(), &pin(Some(IDENTITY)), &offered),
         Ok(())
     );
-    let other_profile = pin(Some("1.3.6.1.4.1.311.97.9.9.9"));
+    let other_profile = pin(Some("1.3.6.1.4.1.311.97.1.2.3.4"));
     assert_eq!(accept(&setup_says(), &other_profile, &offered), refused);
     assert_eq!(accept(&setup_says(), &[], &offered), refused);
     let changes: [fn(&mut Signed); 5] = [
@@ -223,7 +222,42 @@ fn only_the_named_publishers_setup_of_the_offered_version_is_accepted() {
     for change in changes {
         let mut signed = setup_says();
         change(&mut signed);
-        assert_eq!(accept(&signed, &pin(None), &offered), refused, "{signed:?}");
+        assert_eq!(
+            accept(&signed, &pin(Some(IDENTITY)), &offered),
+            refused,
+            "{signed:?}"
+        );
+    }
+}
+
+/// One foundation signs for many projects under its own name, and another project's file can say
+/// it is Work Time.
+#[test]
+fn a_publisher_shared_with_other_projects_is_never_enough() {
+    let shared = [
+        None,
+        Some(""),
+        Some("1.3.6.1.5.5.7.3.3"),
+        Some("1.3.6.1.4.1.311.97.1.0"),
+        Some("1.3.6.1.4.1.311.97."),
+    ];
+    for identity in shared {
+        let publisher = Publisher {
+            subject: SUBJECT.into(),
+            identity: identity.map(Into::into),
+        };
+        let mut signed = setup_says();
+        signed.identities.extend(identity.map(Into::into));
+        let pin = [publisher.clone()];
+        assert_eq!(
+            accept(&signed, &pin, &v("0.1.0-alpha.7")),
+            Err(Problem::Untrusted),
+            "{identity:?}"
+        );
+        let trust = Authenticode {
+            publishers: vec![publisher],
+        };
+        assert!(!trust.ready(), "nothing is offered to install");
     }
 }
 
