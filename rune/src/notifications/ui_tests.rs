@@ -244,6 +244,36 @@ fn returning_to_the_window_keeps_the_panel_usable_and_its_last_result() {
 }
 
 #[test]
+fn returning_from_settings_shows_the_newer_answer_when_both_reads_overlap() {
+    fn wait_for_answers(os: &FakeOs, count: usize) {
+        let end = Instant::now() + Duration::from_secs(10);
+        while os.answered.load(Ordering::SeqCst) < count {
+            assert!(Instant::now() < end, "the system was never asked");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+    let d = tempdir::new("ui-overlap");
+    let os = FakeOs::blocking(Permission::Denied);
+    let n = Notifications::new(&d.0, os.clone(), "windows");
+    let mut rt = window(&n);
+    click(&mut rt, "button", "Notifications: blocked");
+    let before = os.answered.load(Ordering::SeqCst);
+
+    let stalled = os.dnd_answering.lock().unwrap();
+    rt.click_by_role("button", "Open notification settings");
+    wait_for_answers(&os, before + 1);
+    *os.answer.lock().unwrap() = Some(Permission::Allowed);
+    super::on_window_focus(&mut rt.state, true);
+    wait_for_answers(&os, before + 2);
+    drop(stalled);
+    settle(&mut rt);
+    assert_eq!(
+        status(&rt).as_deref(),
+        Some("Windows allows Work Time's notifications.")
+    );
+}
+
+#[test]
 fn do_not_disturb_says_why_windows_alerts_are_silent() {
     let d = tempdir::new("ui-dnd");
     let os = FakeOs::allowing();

@@ -45,6 +45,10 @@ pub(super) struct FakeOs {
     pub dnd: AtomicBool,
     /// Held by a test to keep the system from answering yet.
     pub answering: Mutex<()>,
+    /// How often the system has said whether Work Time may post.
+    pub answered: AtomicUsize,
+    /// Held by a test to stall a read after the permission answer.
+    pub dnd_answering: Mutex<()>,
 }
 
 impl FakeOs {
@@ -58,6 +62,8 @@ impl FakeOs {
             settings_opened: AtomicUsize::new(0),
             dnd: AtomicBool::new(false),
             answering: Mutex::new(()),
+            answered: AtomicUsize::new(0),
+            dnd_answering: Mutex::new(()),
         })
     }
 
@@ -88,7 +94,9 @@ impl Os for FakeOs {
         if ask {
             self.asked.fetch_add(1, Ordering::SeqCst);
         }
-        *self.answer.lock().unwrap()
+        let answer = *self.answer.lock().unwrap();
+        self.answered.fetch_add(1, Ordering::SeqCst);
+        answer
     }
     fn post(&self, id: &str, m: &AlertMessage) -> bool {
         self.attempts.fetch_add(1, Ordering::SeqCst);
@@ -108,6 +116,7 @@ impl Os for FakeOs {
         Ok(())
     }
     fn do_not_disturb(&self) -> bool {
+        let _answering = self.dnd_answering.lock().unwrap();
         self.dnd.load(Ordering::SeqCst)
     }
 }

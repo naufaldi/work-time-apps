@@ -39,11 +39,23 @@ struct Shared {
     do_not_disturb: bool,
     /// Reads still waiting on the system.
     reading: usize,
-    /// The newest read or finished action; an older read's answer is dropped.
-    latest: u64,
+    /// Tickets handed to reads of the system, in the order they asked.
+    asked: u64,
+    /// The ticket of the answer shown; one asked for earlier never replaces it.
+    shown: u64,
     busy: bool,
     notice: Option<Notice>,
     revision: u64,
+}
+
+impl Shared {
+    fn answer(&mut self, ticket: u64, os: (OsPermission, Option<String>), do_not_disturb: bool) {
+        if ticket > self.shown {
+            self.shown = ticket;
+            self.os = Some(os);
+            self.do_not_disturb = do_not_disturb;
+        }
+    }
 }
 
 struct Inner {
@@ -143,6 +155,13 @@ impl Notifications {
         }
     }
 
+    /// Taken just before asking the system, so answers rank by when they were true.
+    fn ticket(&self) -> u64 {
+        let mut s = self.shared();
+        s.asked += 1;
+        s.asked
+    }
+
     fn read(&self, ask: bool) -> (OsPermission, Option<String>) {
         read_status(self.0.platform, self.0.os.permission(ask))
     }
@@ -163,12 +182,13 @@ impl Notifications {
             .name("notifications".into())
             .spawn(move || {
                 let (ask, notice) = work(&me);
-                let os = me.read(ask);
+                // The prompt's answer is as new as the moment the person gave it.
+                let prompted = ask.then(|| me.read(true));
+                let ticket = me.ticket();
+                let os = prompted.unwrap_or_else(|| me.read(false));
                 let do_not_disturb = me.0.os.do_not_disturb();
                 me.changed(|s| {
-                    s.os = Some(os);
-                    s.do_not_disturb = do_not_disturb;
-                    s.latest += 1;
+                    s.answer(ticket, os, do_not_disturb);
                     s.busy = false;
                     s.notice = notice;
                 });
@@ -190,12 +210,8 @@ impl Notifications {
     /// focus back from System Settings). Nobody asked for it, so the switch and buttons keep
     /// working and the last action's result stays.
     pub fn refresh(&self) {
-        let ticket = {
-            let mut s = self.shared();
-            s.reading += 1;
-            s.latest += 1;
-            s.latest
-        };
+        self.shared().reading += 1;
+        let ticket = self.ticket();
         let me = self.clone();
         let started = std::thread::Builder::new()
             .name("notifications".into())
@@ -204,16 +220,13 @@ impl Notifications {
                 let do_not_disturb = me.0.os.do_not_disturb();
                 me.changed(|s| {
                     s.reading -= 1;
-                    if s.latest == ticket {
-                        s.os = Some(os);
-                        s.do_not_disturb = do_not_disturb;
-                    }
+                    s.answer(ticket, os, do_not_disturb);
                 });
             });
         if let Err(e) = started {
             self.changed(|s| {
                 s.reading -= 1;
-                s.notice = Some(Notice {
+                s.notice.get_or_insert(Notice {
                     words: format!("Couldn't check notifications: {e}"),
                     warn: true,
                 });
