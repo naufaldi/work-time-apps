@@ -17,20 +17,25 @@ pub struct Publisher {
     pub identity: Option<String>,
 }
 
-/// Where Azure Artifact Signing puts the identity of one certificate profile.
+/// Azure Artifact Signing's name for one Public Trust certificate profile is this and four
+/// numbers.
 const PROFILE: &str = "1.3.6.1.4.1.311.97.";
-/// How many numbers name one profile there; fewer mark a kind of certificate many share.
 const PROFILE_PARTS: usize = 4;
 
 impl Publisher {
-    /// Whether this names Work Time alone. A subject doesn't: a signing foundation signs many
+    /// Whether this can name Work Time alone. A subject can't: a signing foundation signs many
     /// projects under one, and what a file says about itself is only as good as the checks each
-    /// of them went through. An identity every signer has, such as "code signing", doesn't either.
+    /// of them went through. Neither can an identity others share, such as "code signing" or the
+    /// ones under `…97.1`, which mark a kind of certificate or a subscriber. Any form not known
+    /// here is refused. That the profile signs nothing but Work Time is for whoever pins it to
+    /// make sure of; no number shows it.
     pub fn is_only_us(&self) -> bool {
         self.identity.as_ref().is_some_and(|id| {
             id.strip_prefix(PROFILE).is_some_and(|profile| {
-                let parts: Vec<&str> = profile.split('.').collect();
-                parts.len() >= PROFILE_PARTS && parts.iter().all(|p| p.parse::<u64>().is_ok())
+                let parts: Vec<Option<u32>> = profile.split('.').map(|p| p.parse().ok()).collect();
+                parts.len() == PROFILE_PARTS
+                    && parts.iter().all(Option::is_some)
+                    && parts[0] != Some(1)
             })
         })
     }

@@ -133,7 +133,8 @@ impl Updates {
                         problem,
                     })
                 }),
-            // It is the last good copy, so it clears nothing and says so at every launch.
+            // It is the last good copy, so it clears nothing. The outcome only tells which version
+            // it was; a full disk may have kept it from being saved.
             Edition::StandIn => apply::outcome(&data_dir.join("updates")).and_then(|last| {
                 Some(Stage::Failed {
                     version: last.version.parse().ok()?,

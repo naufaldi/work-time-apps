@@ -48,7 +48,7 @@ impl UpdatesState {
     pub fn new(live: Updates) -> Self {
         let view = live.view(0);
         UpdatesState {
-            open: view.edition == Edition::StandIn && view.stage.version().is_some(),
+            open: view.edition == Edition::StandIn,
             view,
             live,
         }

@@ -287,7 +287,7 @@ try {
     $updates = New-Item -ItemType Directory -Force -Path (Join-Path $data "updates")
     $copied = Join-Path $updates "work-time-update.exe"
     Copy-Item -LiteralPath $app -Destination $copied -Force
-    Set-Content -LiteralPath (Join-Path $updates "outcome.json") -Value (@{ version = "0.1.0-e2e.3"; problem = "setup" } | ConvertTo-Json -Compress) -NoNewline
+    Assert-Equal (Test-Path (Join-Path $updates "outcome.json")) $false "a saved outcome, as after a full disk"
     Remove-Item -LiteralPath $app
     $app = $copied
     Start-Process -FilePath $copied

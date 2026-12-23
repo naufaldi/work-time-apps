@@ -209,7 +209,7 @@ fn only_the_named_publishers_setup_of_the_offered_version_is_accepted() {
         accept(&setup_says(), &pin(Some(IDENTITY)), &offered),
         Ok(())
     );
-    let other_profile = pin(Some("1.3.6.1.4.1.311.97.1.2.3.4"));
+    let other_profile = pin(Some("1.3.6.1.4.1.311.97.5.6.7.8"));
     assert_eq!(accept(&setup_says(), &other_profile, &offered), refused);
     assert_eq!(accept(&setup_says(), &[], &offered), refused);
     let changes: [fn(&mut Signed); 5] = [
@@ -240,6 +240,12 @@ fn a_publisher_shared_with_other_projects_is_never_enough() {
         Some("1.3.6.1.5.5.7.3.3"),
         Some("1.3.6.1.4.1.311.97.1.0"),
         Some("1.3.6.1.4.1.311.97."),
+        // One subscriber's, in every private profile it has: Microsoft's own example.
+        Some("1.3.6.1.4.1.311.97.1.3.1.29433.35007.34545.16815.37291.11644.53265.56135"),
+        Some("1.3.6.1.4.1.311.97.1.4.1.29433.35007.34545.16815.37291.11644.53265.56135"),
+        Some("1.3.6.1.4.1.311.97.1.3.1.29433"),
+        Some("1.3.6.1.4.1.311.97.990309390.766961637.194916062.941502583.1"),
+        Some("1.3.6.1.4.1.99999.990309390.766961637.194916062.941502583"),
     ];
     for identity in shared {
         let publisher = Publisher {

@@ -435,12 +435,6 @@ fn stand_in(base: &Path, server: &Server) -> Updates {
     let folder = base.join("updates");
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::write(folder.join("work-time-update.exe"), "alpha.6").unwrap();
-    let outcome = Outcome {
-        version: "0.1.0-alpha.7".into(),
-        problem: Some(Problem::Setup),
-    };
-    let outcome = serde_json::to_vec(&outcome).unwrap();
-    std::fs::write(folder.join("outcome.json"), outcome).unwrap();
     let signature = Box::new(Signature(Ok(())));
     Updates::new(base, Edition::StandIn, server.source.clone(), signature)
 }
@@ -449,7 +443,16 @@ fn stand_in(base: &Path, server: &Server) -> Updates {
 fn a_copy_standing_in_for_a_broken_install_says_how_to_repair_it_at_every_launch() {
     let base = temp_dir();
     let server = Server::start(&["0.1.0-alpha.7"]);
-    for launched in 1..=2 {
+    // First as after a full disk, which kept the outcome from being saved too.
+    for launched in 1..=3 {
+        if launched == 2 {
+            let outcome = Outcome {
+                version: "0.1.0-alpha.7".into(),
+                problem: Some(Problem::Setup),
+            };
+            let outcome = serde_json::to_vec(&outcome).unwrap();
+            std::fs::write(base.join("updates/outcome.json"), outcome).unwrap();
+        }
         let mut rig = launch(&base, T0, stand_in(&base, &server));
         after_a_check(&mut rig);
         let words = "the installed Work Time can't open. This is a temporary copy";
@@ -458,6 +461,7 @@ fn a_copy_standing_in_for_a_broken_install_says_how_to_repair_it_at_every_launch
         assert!(!button(&rig, "Try again") && !button(&rig, "Later"));
         escape(&mut rig);
         assert!(!button(&rig, "Open release page"));
+        assert!(button(&rig, "Update: Work Time needs a repair"));
         open_account(&mut rig);
         click(&mut rig, "See what happened");
         assert!(button(&rig, "Open release page"), "still there when wanted");
