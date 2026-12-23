@@ -36,9 +36,26 @@ pub struct Panel {
 struct Shared {
     /// `None` until the system first answers.
     os: Option<(OsPermission, Option<String>)>,
+    do_not_disturb: bool,
+    /// Reads still waiting on the system.
+    reading: usize,
+    /// Tickets handed to reads of the system, in the order they asked.
+    asked: u64,
+    /// The ticket of the answer shown; one asked for earlier never replaces it.
+    shown: u64,
     busy: bool,
     notice: Option<Notice>,
     revision: u64,
+}
+
+impl Shared {
+    fn answer(&mut self, ticket: u64, os: (OsPermission, Option<String>), do_not_disturb: bool) {
+        if ticket > self.shown {
+            self.shown = ticket;
+            self.os = Some(os);
+            self.do_not_disturb = do_not_disturb;
+        }
+    }
 }
 
 struct Inner {
@@ -113,6 +130,7 @@ impl Notifications {
         view.platform = self.0.platform;
         view.can_request = self.0.platform == "macos" && permission == OsPermission::NotDetermined;
         view.can_open_settings = self.0.platform != "other";
+        view.do_not_disturb = s.do_not_disturb;
         Some(Panel {
             view,
             busy: s.busy,
@@ -137,6 +155,13 @@ impl Notifications {
         }
     }
 
+    /// Taken just before asking the system, so answers rank by when they were true.
+    fn ticket(&self) -> u64 {
+        let mut s = self.shared();
+        s.asked += 1;
+        s.asked
+    }
+
     fn read(&self, ask: bool) -> (OsPermission, Option<String>) {
         read_status(self.0.platform, self.0.os.permission(ask))
     }
@@ -157,9 +182,13 @@ impl Notifications {
             .name("notifications".into())
             .spawn(move || {
                 let (ask, notice) = work(&me);
-                let os = me.read(ask);
+                // The prompt's answer is as new as the moment the person gave it.
+                let prompted = ask.then(|| me.read(true));
+                let ticket = me.ticket();
+                let os = prompted.unwrap_or_else(|| me.read(false));
+                let do_not_disturb = me.0.os.do_not_disturb();
                 me.changed(|s| {
-                    s.os = Some(os);
+                    s.answer(ticket, os, do_not_disturb);
                     s.busy = false;
                     s.notice = notice;
                 });
@@ -178,9 +207,38 @@ impl Notifications {
     }
 
     /// Reads what the system allows now (on launch, when the panel opens, when the window gets
-    /// focus back from System Settings).
-    pub fn refresh(&self) -> bool {
-        self.act(|_| (false, None))
+    /// focus back from System Settings). Nobody asked for it, so the switch and buttons keep
+    /// working and the last action's result stays.
+    pub fn refresh(&self) {
+        self.shared().reading += 1;
+        let ticket = self.ticket();
+        let me = self.clone();
+        let started = std::thread::Builder::new()
+            .name("notifications".into())
+            .spawn(move || {
+                let os = me.read(false);
+                let do_not_disturb = me.0.os.do_not_disturb();
+                me.changed(|s| {
+                    s.reading -= 1;
+                    s.answer(ticket, os, do_not_disturb);
+                });
+            });
+        if let Err(e) = started {
+            self.changed(|s| {
+                s.reading -= 1;
+                s.notice.get_or_insert(Notice {
+                    words: format!("Couldn't check notifications: {e}"),
+                    warn: true,
+                });
+            });
+        }
+    }
+
+    /// The system has answered and nothing is running.
+    #[cfg(test)]
+    pub(super) fn is_idle(&self) -> bool {
+        let s = self.shared();
+        s.os.is_some() && !s.busy && s.reading == 0
     }
 
     /// Saves the switch first. Turning it on is the person asking for alerts, so macOS shows
@@ -230,7 +288,12 @@ impl Notifications {
             }
             let notice = if me.0.os.post(TEST_ID, &notify::test_message()) {
                 Notice {
-                    words: copy::TEST_SENT.into(),
+                    words: if me.0.os.do_not_disturb() {
+                        copy::TEST_SENT_QUIETLY
+                    } else {
+                        copy::TEST_SENT
+                    }
+                    .into(),
                     warn: false,
                 }
             } else {

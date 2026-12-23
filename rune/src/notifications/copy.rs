@@ -4,12 +4,14 @@ use work_time_core::notify::{NotifyView, OsPermission};
 
 pub const TITLE: &str = "Notifications";
 pub const DESCRIPTION: &str =
-    "Desktop alerts from Work Time, even with the window closed. Saved on this computer.";
+    "Desktop alerts with sound, even with the window closed. Saved on this computer.";
 pub const SWITCH: &str = "Desktop notifications";
 pub const TRIGGER: &str = "Notifications";
 pub const TRIGGER_BLOCKED: &str = "Notifications: blocked";
 pub const LIST_LABEL: &str = "What Work Time sends";
 pub const TEST_SENT: &str = "Test sent. If nothing appeared, check notification settings.";
+pub const TEST_SENT_QUIETLY: &str =
+    "Test sent. With Do not disturb on, look for it in Windows' notification center.";
 pub const TEST_NEEDS_ON: &str = "Turn notifications on first.";
 
 /// What Work Time sends.
@@ -19,6 +21,9 @@ pub const SENT: [&str; 4] = [
     "Break starts and break ends",
     "Water reminders, as set in Water",
 ];
+
+/// Windows doesn't say whether the person made Work Time a priority app, so the words allow for it.
+const DO_NOT_DISTURB: &str = "Do not disturb is on in Windows. Alerts show no banner and make no sound unless Work Time is a priority app.";
 
 const FALLBACK: &str = "The tray badge, the dial and the cards in the app still show each moment.";
 
@@ -81,6 +86,11 @@ pub fn status(v: &NotifyView) -> Status {
         };
     }
     match v.permission {
+        OsPermission::Granted if v.do_not_disturb => Status {
+            tone: Tone::Quiet,
+            line: DO_NOT_DISTURB.into(),
+            actions: vec![Action::Settings, Action::Test],
+        },
         OsPermission::Granted => Status {
             tone: Tone::Ok,
             line: format!("{} allows Work Time's notifications.", os_name(v)),

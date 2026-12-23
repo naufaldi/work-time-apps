@@ -220,6 +220,41 @@ fn coming_back_again_and_again_asks_codex_once_in_ten_minutes() {
 }
 
 #[test]
+fn returning_to_the_window_asks_only_codex_and_only_while_it_is_on() {
+    fn come_back(rig: &mut Rig) {
+        rig.rt.window_focus(false);
+        rig.sync();
+        rig.rt.window_focus(true);
+        rig.sync();
+    }
+    let base = temp_dir();
+    let tools = install_codex(&base, 62, 600);
+    install(&base, "agy", AGY);
+    let mut rig = Rig::launch(&base, T0);
+    rig.rt.window_focus(true);
+    come_back(&mut rig);
+    std::thread::sleep(Duration::from_millis(600));
+    assert_eq!((runs(&tools, "codex"), runs(&tools, "agy")), (0, 0));
+
+    click(&mut rig, "button", "AI limits");
+    click(&mut rig, "switch", "agy");
+    wait_for(&mut rig, "86% left");
+    click(&mut rig, "switch", "Codex");
+    wait_for(&mut rig, "5-hour: 62% used");
+    rig.advance(9 * MIN);
+    come_back(&mut rig);
+    std::thread::sleep(Duration::from_millis(600));
+    assert_eq!(runs(&tools, "codex"), 1, "asked less than 10 minutes ago");
+
+    std::fs::write(tools.join("used"), "70").unwrap();
+    rig.advance(MIN);
+    come_back(&mut rig);
+    wait_for(&mut rig, "5-hour: 70% used");
+    assert_eq!((runs(&tools, "codex"), runs(&tools, "agy")), (2, 1));
+    rig.quit();
+}
+
+#[test]
 fn every_state_says_when_it_was_read_and_when_it_resets() {
     let limit = |window: &str, amount, resets_in: Option<i64>, ago: i64| Limit {
         group: None,

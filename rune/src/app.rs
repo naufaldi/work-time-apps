@@ -88,16 +88,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     let full = under_bar(s);
     let bar = header(s, cx, &ui, on_scene, &mut layer);
     let body = body(s, cx);
-    let mut app = col()
-        .key("app")
-        .w_full()
-        .h_full()
-        .fill(ui.c.paper)
-        .on_window_focus(|s: &mut AppState, focused, _| {
-            calendar::on_window_focus(s, focused);
-            notifications::on_window_focus(s, focused);
-            limits::on_window_focus(s, focused);
-        });
+    let mut app = col().key("app").w_full().h_full().fill(ui.c.paper);
     if full {
         let below = bar_height(&ui) - BAR_HEIGHT;
         app = app
@@ -137,7 +128,11 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     if let Some(prompt) = wt_shell::quit::prompt(s, cx) {
         layer.push(prompt);
     }
-    with_layer(app, layer)
+    with_layer(app, layer).on_window_focus(|s: &mut AppState, focused, _| {
+        calendar::on_window_focus(s, focused);
+        notifications::on_window_focus(s, focused);
+        limits::on_window_focus(s, focused);
+    })
 }
 
 /// A refused command, in words, until the person dismisses it.

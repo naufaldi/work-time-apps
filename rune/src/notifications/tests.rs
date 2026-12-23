@@ -41,6 +41,14 @@ pub(super) struct FakeOs {
     pub attempts: AtomicUsize,
     pub asked: AtomicUsize,
     pub settings_opened: AtomicUsize,
+    /// Do not disturb: posts are taken, but show no banner and make no sound.
+    pub dnd: AtomicBool,
+    /// Held by a test to keep the system from answering yet.
+    pub answering: Mutex<()>,
+    /// How often the system has said whether Work Time may post.
+    pub answered: AtomicUsize,
+    /// Held by a test to stall a read after the permission answer.
+    pub dnd_answering: Mutex<()>,
 }
 
 impl FakeOs {
@@ -52,6 +60,10 @@ impl FakeOs {
             attempts: AtomicUsize::new(0),
             asked: AtomicUsize::new(0),
             settings_opened: AtomicUsize::new(0),
+            dnd: AtomicBool::new(false),
+            answering: Mutex::new(()),
+            answered: AtomicUsize::new(0),
+            dnd_answering: Mutex::new(()),
         })
     }
 
@@ -78,10 +90,13 @@ impl FakeOs {
 
 impl Os for FakeOs {
     fn permission(&self, ask: bool) -> Option<Permission> {
+        let _answering = self.answering.lock().unwrap();
         if ask {
             self.asked.fetch_add(1, Ordering::SeqCst);
         }
-        *self.answer.lock().unwrap()
+        let answer = *self.answer.lock().unwrap();
+        self.answered.fetch_add(1, Ordering::SeqCst);
+        answer
     }
     fn post(&self, id: &str, m: &AlertMessage) -> bool {
         self.attempts.fetch_add(1, Ordering::SeqCst);
@@ -99,6 +114,10 @@ impl Os for FakeOs {
     fn open_settings(&self) -> Result<(), String> {
         self.settings_opened.fetch_add(1, Ordering::SeqCst);
         Ok(())
+    }
+    fn do_not_disturb(&self) -> bool {
+        let _answering = self.dnd_answering.lock().unwrap();
+        self.dnd.load(Ordering::SeqCst)
     }
 }
 
@@ -138,7 +157,7 @@ impl Desktop for NoWindows {
 /// Waits for the service's worker to finish its action, as the window's poll would.
 pub(super) fn idle(n: &Notifications) {
     let end = Instant::now() + Duration::from_secs(10);
-    while n.panel().is_none_or(|p| p.busy) {
+    while !n.is_idle() {
         assert!(
             Instant::now() < end,
             "the notifications worker never finished"
@@ -243,7 +262,17 @@ fn every_alert_reaches_the_system_once_and_the_follow_up_is_quiet() {
     rig.start_focus();
     assert_eq!(os.titles(), ["Focus started"]);
 
-    rig.run(25 * MIN);
+    rig.run(5 * MIN);
+    rig.timer.apply(|e, now| e.pause(now)).unwrap();
+    rig.run(2 * MIN);
+    rig.timer.apply(|e, now| e.resume(now)).unwrap();
+    assert_eq!(
+        os.titles(),
+        ["Focus started"],
+        "pausing and resuming is not a new start"
+    );
+
+    rig.run(20 * MIN);
     rig.run(5 * MIN);
     rig.run(20 * MIN);
     let posted = os.posted();
@@ -280,6 +309,10 @@ fn every_alert_reaches_the_system_once_and_the_follow_up_is_quiet() {
     );
     assert!(titles[3].starts_with("Break started"));
     assert_eq!(titles[4], "Break over");
+    assert!(
+        os.posted()[3..].iter().all(|p| !p.silent),
+        "break alerts make a sound"
+    );
     assert_eq!(
         results(&dir),
         ["sent"; 5],
@@ -517,6 +550,7 @@ fn view(platform: &'static str, enabled: bool, answer: Option<Permission>) -> No
         permission,
         can_request: platform == "macos" && permission == OsPermission::NotDetermined,
         can_open_settings: platform != "other",
+        do_not_disturb: false,
         detail,
     }
 }

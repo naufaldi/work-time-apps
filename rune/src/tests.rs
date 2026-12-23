@@ -2,6 +2,8 @@
 //! temp profile with a test clock, driven headless through Rune's runtime. Expected words come
 //! from the product specs and the app's own copy.
 
+use std::sync::atomic::Ordering;
+
 use rune::{Key, KeyEvent, Mods, Runtime, Tx};
 use work_time_core::commands::{StartFocusArgs, TaskCreateArgs};
 use work_time_core::export::ExportFormat;
@@ -1945,5 +1947,35 @@ fn typing_t_on_scene_and_today_still_types_instead_of_navigating() {
     assert!(
         tasks.iter().any(|t| t.title == "toast"),
         "the Today to-do keeps its typed t"
+    );
+}
+
+#[test]
+fn coming_back_from_system_settings_updates_the_open_notifications_panel() {
+    fn wait_for(rig: &mut Rig, name: &str) {
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while !rig
+            .rt
+            .elements()
+            .iter()
+            .any(|e| !e.exiting && e.label.as_deref().is_some_and(|l| l.starts_with(name)))
+        {
+            assert!(std::time::Instant::now() < end, "never on screen: {name}");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            rig.settle();
+        }
+    }
+    let mut rig = launch();
+    rig.rt.window_focus(true);
+    click(&mut rig, "button", "Notifications");
+    wait_for(&mut rig, "This system allows Work Time's notifications.");
+
+    rig.rt.window_focus(false);
+    rig.settle();
+    rig.centre.blocked.store(true, Ordering::SeqCst);
+    rig.rt.window_focus(true);
+    wait_for(
+        &mut rig,
+        "This system's notification service refused Work Time.",
     );
 }

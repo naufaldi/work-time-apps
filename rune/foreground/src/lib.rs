@@ -1,7 +1,21 @@
 use work_time_core::activity::Sample;
 
+#[cfg(windows)]
+mod quiet;
 #[cfg(target_os = "linux")]
 mod x11;
+
+/// Whether Windows' Do not disturb is on, which hides banners and mutes notification sounds.
+/// `None` when the system can't say (before Windows 11 22H2, and on macOS and Linux).
+#[cfg(windows)]
+pub fn do_not_disturb() -> Option<bool> {
+    quiet::do_not_disturb().ok()
+}
+
+#[cfg(not(windows))]
+pub fn do_not_disturb() -> Option<bool> {
+    None
+}
 
 #[cfg(target_os = "linux")]
 pub fn sample() -> Sample {
