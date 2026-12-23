@@ -27,8 +27,8 @@ Interactive Windows Start menu search/indexing is not driven on a hosted runner;
 
 ```pwsh
 python -B -m unittest discover -s packaging/windows-setup -p "test_*.py"
-./packaging/windows-setup/build.ps1 -Version 0.1.0-alpha.4 -Exe rune/target/release/work-time.exe -OutputDir windows-setup-out
-./packaging/windows-setup/test-install.ps1 -SetupExe windows-setup-out/WorkTime-0.1.0-alpha.4-windows-x64-setup.exe -PortableExe rune/target/release/work-time.exe -Version 0.1.0-alpha.4 -EvidenceDir windows-setup-evidence
+./packaging/windows-setup/build.ps1 -Version 0.1.0-alpha.5 -Exe rune/target/release/work-time.exe -OutputDir windows-setup-out
+./packaging/windows-setup/test-install.ps1 -SetupExe windows-setup-out/WorkTime-0.1.0-alpha.5-windows-x64-setup.exe -PortableExe rune/target/release/work-time.exe -Version 0.1.0-alpha.5 -EvidenceDir windows-setup-evidence
 ```
 
 The setup source is `work-time-setup.iss`; `build.ps1` invokes `ISCC.exe` from Inno Setup 6.3 or newer (the `windows-latest` runner ships Inno Setup 6.7.1). Do not add an Inno Setup install step to the workflow or downgrade the runner's version.
