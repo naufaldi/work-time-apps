@@ -16,7 +16,7 @@ HIGHLIGHTS = [
     "Today can show optional AI usage limits reported by Codex, Claude Code and agy, off until enabled for each tool; readings appear only while current and never count as focus. Claude Code shares limits only after you add its status-line command.",
     'The Account panel shows "Last synced 30 min ago" from confirmed server contact (or "No sync confirmed yet"), keeps it per account across restarts, and states the automatic sync timing.',
     "Water reminder previews use the local calendar so the next reminder time stays correct across daylight-saving changes.",
-    "The notification bell says when Windows Do not disturb is silencing alerts, and notifications, Calendar and AI limits recheck when the window regains focus.",
+    "The notification bell says when Windows Do not disturb is silencing alerts, notifications and Calendar recheck when the window regains focus, and enabled Codex limits recheck on return (at most every 10 minutes).",
     "Windows sign-in completes the local callback before closing the browser connection, so the browser returns without a connection reset.",
 ]
 ALPHA4_FIXES = [
@@ -192,6 +192,8 @@ class ReleaseAssets(unittest.TestCase):
                 "live production registration",
                 "Weekly activity is optional and local-only",
                 "not been exercised on a real profile",
+                "macOS activity tracking was not exercised live",
+                "signed-out tools showed signed out",
             ]:
                 self.assertIn(required, notes)
 
