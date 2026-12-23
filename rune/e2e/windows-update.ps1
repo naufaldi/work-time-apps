@@ -70,7 +70,7 @@ function New-Setup([string]$Version, [string]$Program, [string]$To) {
     return Join-Path $To "WorkTime-$Version-windows-x64-setup.exe"
 }
 
-function Get-App { Get-Process -Name "work-time" -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $app -and $_.MainWindowHandle -ne 0 } | Select-Object -First 1 }
+function Get-App { Get-Process -Name "work-time", "work-time-update" -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $app -and $_.MainWindowHandle -ne 0 } | Select-Object -First 1 }
 function Get-Elements {
     $process = Get-App
     if (-not $process) { return @() }
