@@ -1,5 +1,6 @@
 //! Work Time, native desktop. `cargo run` opens the window; `-- --snap out.png --scene history`
-//! renders a surface headless; `-- --licenses` prints the bundled fonts' licence.
+//! renders a surface headless; `-- --licenses` prints the bundled fonts' licence; `-- --claude-statusline`
+//! is Claude Code's status line command.
 
 #![deny(unsafe_code)]
 #![cfg_attr(
@@ -15,6 +16,10 @@ fn main() {
     windows_stdio::bind_missing_handles_to_nul();
     if std::env::args().nth(1).as_deref() == Some("--licenses") {
         print!("{}", wt_ui::typography::FONT_LICENSE);
+        return;
+    }
+    if std::env::args().nth(1).as_deref() == Some("--claude-statusline") {
+        work_time_rune::limits::claude_statusline();
         return;
     }
     #[cfg(windows)]

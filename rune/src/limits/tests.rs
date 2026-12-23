@@ -1,0 +1,295 @@
+//! AI limits as a person meets them on Today: the real app over a temp profile and a test
+//! clock, with stand-in `codex` and `agy` programs run as real processes. Expected words follow
+//! US-301 to US-303.
+
+#![cfg(unix)]
+
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use rune::Tx;
+use work_time_quota::capture;
+use wt_shell::{Host as _, Published};
+
+use super::copy::claude_setting;
+use crate::harness::{MIN, Rig, T0, local, temp_dir};
+use crate::wiring::AppState;
+
+const CODEX: &str = r#"[ "$1" = app-server ] || exit 9
+echo run >> codex-runs
+read -r hello; echo '{"id":0,"result":{}}'
+read -r ready; read -r ask
+echo "{\"id\":1,\"result\":{\"rateLimits\":{\"primary\":{\"usedPercent\":$(cat used),\"windowDurationMins\":300,\"resetsAt\":RESET},\"secondary\":{\"usedPercent\":0,\"windowDurationMins\":10080,\"resetsAt\":null}}}}"
+read -r end; exit 0"#;
+
+const AGY: &str = r#"if [ "$1" = --version ]; then echo 1.6.2; exit 0; fi
+echo run >> agy-runs
+while [ -e hold ]; do sleep 0.05; done
+echo '{"command":{"data":{"groups":[{"name":"Gemini Models","buckets":[{"window":"5h","remaining_fraction":0.86}]}]}}}'"#;
+
+fn install(base: &Path, name: &str, body: &str) -> PathBuf {
+    let dir = base.join("tools");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(name);
+    let head = "#!/bin/sh\nPATH=/usr/bin:/bin\ncd \"$(dirname \"$0\")\"\n";
+    std::fs::write(&path, format!("{head}{body}\n")).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    dir
+}
+
+/// Codex with `used`% of a 5-hour window that resets `minutes` from the start.
+fn install_codex(base: &Path, used: u32, minutes: i64) -> PathBuf {
+    let reset = ((T0 + minutes * MIN) / 1000).to_string();
+    let dir = install(base, "codex", &CODEX.replace("RESET", &reset));
+    std::fs::write(dir.join("used"), used.to_string()).unwrap();
+    dir
+}
+
+fn runs(dir: &Path, tool: &str) -> usize {
+    std::fs::read_to_string(dir.join(format!("{tool}-runs"))).map_or(0, |s| s.lines().count())
+}
+
+fn names(rig: &Rig) -> Vec<String> {
+    rig.rt
+        .elements()
+        .into_iter()
+        .filter(|e| !e.exiting && e.opacity > 0.0)
+        .flat_map(|e| [e.label, e.text])
+        .flatten()
+        .collect()
+}
+
+fn says(rig: &Rig, words: &str) -> bool {
+    names(rig).iter().any(|n| n.contains(words))
+}
+
+fn wait_for(rig: &mut Rig, words: &str) {
+    let by = Instant::now() + Duration::from_secs(20);
+    while !says(rig, words) {
+        assert!(
+            Instant::now() < by,
+            "never said {words:?}: {:#?}",
+            names(rig)
+        );
+        std::thread::sleep(Duration::from_millis(20));
+        rig.sync();
+    }
+}
+
+fn click(rig: &mut Rig, role: &str, name: &str) {
+    rig.rt
+        .find_by_role(role, name)
+        .unwrap_or_else(|e| panic!("no {role} {name:?}: {e:?}"));
+    rig.rt.click_by_role(role, name);
+    rig.sync();
+}
+
+fn escape(rig: &mut Rig) {
+    rig.rt.key(rune::KeyEvent {
+        key: rune::Key::Escape,
+        mods: rune::Mods::default(),
+    });
+    rig.sync();
+}
+
+#[test]
+fn nothing_runs_until_a_tool_is_switched_on_with_its_consent_in_view() {
+    let base = temp_dir();
+    let tools = install_codex(&base, 62, 60);
+    install(&base, "agy", AGY);
+    let mut rig = Rig::launch(&base, T0);
+    rig.advance(12 * MIN);
+    click(&mut rig, "button", "AI limits");
+    assert!(says(
+        &rig,
+        "Runs your installed Codex to ask for its limits"
+    ));
+    assert!(says(&rig, "It never sends a prompt."));
+    assert!(says(&rig, "a status line command that you add yourself"));
+    assert_eq!((runs(&tools, "codex"), runs(&tools, "agy")), (0, 0));
+    assert!(!base.join("ai-limits.json").exists());
+
+    click(&mut rig, "switch", "Codex");
+    wait_for(&mut rig, "5-hour: 62% used");
+    assert_eq!((runs(&tools, "codex"), runs(&tools, "agy")), (1, 0));
+    rig.quit();
+}
+
+#[test]
+fn today_shows_the_pressing_limit_and_drops_the_number_once_it_is_old() {
+    let base = temp_dir();
+    let tools = install_codex(&base, 62, 60);
+    let mut rig = Rig::launch(&base, T0);
+    click(&mut rig, "button", "AI limits");
+    click(&mut rig, "switch", "Codex");
+    wait_for(&mut rig, "5-hour: 62% used");
+    assert!(says(&rig, "Weekly: 0% used, reset unknown"));
+    escape(&mut rig);
+    assert!(says(&rig, "Codex: 5-hour 62% used \u{b7} resets "));
+
+    rig.advance(29 * MIN);
+    assert!(says(&rig, "62% used"));
+    rig.advance(MIN);
+    assert!(says(&rig, "Codex: \u{2014} reading too old"));
+    assert!(
+        !names(&rig).iter().any(|n| n.contains('%')),
+        "no number stays"
+    );
+
+    std::fs::write(tools.join("used"), "100").unwrap();
+    click(&mut rig, "button", "Check AI limits now");
+    wait_for(&mut rig, "Codex: 5-hour exhausted \u{b7} resets ");
+    rig.advance(29 * MIN);
+    assert!(says(&rig, "5-hour exhausted"));
+    rig.advance(MIN);
+    assert!(!says(&rig, "exhausted"), "its reset passed");
+    rig.quit();
+}
+
+#[test]
+fn an_idle_window_redraws_when_a_limit_stops_being_true_and_rests_until_then() {
+    let base = temp_dir();
+    install_codex(&base, 100, 20);
+    let mut rig = Rig::launch(&base, T0);
+    click(&mut rig, "button", "AI limits");
+    click(&mut rig, "switch", "Codex");
+    wait_for(&mut rig, "5-hour: Exhausted");
+    escape(&mut rig);
+    // The 1 Hz tick is all an idle window gets, so its answer decides whether a frame follows.
+    let mut tick = |ms: i64| {
+        let mut later = rig.rt.state.snapshot().unwrap().clone();
+        later.now_ms = T0 + ms;
+        rig.rt.update_if(move |s: &mut AppState, tx: &mut Tx| {
+            s.published(Published::Snapshot(Box::new(later)), tx)
+        })
+    };
+    assert!(!tick(1_000), "nothing new to draw");
+    assert!(!tick(19 * MIN));
+    assert!(tick(20 * MIN), "its reset passed");
+    assert!(!tick(20 * MIN + 1_000));
+    assert!(tick(30 * MIN), "the reading got old");
+    rig.quit();
+}
+
+#[test]
+fn switching_a_tool_off_drops_a_check_still_on_its_way() {
+    let base = temp_dir();
+    let tools = install(&base, "agy", AGY);
+    std::fs::write(tools.join("hold"), "").unwrap();
+    let mut rig = Rig::launch(&base, T0);
+    click(&mut rig, "button", "AI limits");
+    click(&mut rig, "switch", "agy");
+    wait_for(&mut rig, "Asking agy");
+    while runs(&tools, "agy") == 0 {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    click(&mut rig, "switch", "agy");
+    std::fs::remove_file(tools.join("hold")).unwrap();
+    std::thread::sleep(Duration::from_millis(600));
+    rig.sync();
+    assert!(!says(&rig, "86%"));
+
+    // On again reads anew, and the switch survives a relaunch.
+    click(&mut rig, "switch", "agy");
+    wait_for(&mut rig, "Gemini Models, 5-hour: 86% left, reset unknown");
+    rig.quit();
+    let mut rig = Rig::launch(&base, T0 + MIN);
+    wait_for(&mut rig, "agy: \u{2014} not checked yet");
+    assert_eq!(runs(&tools, "agy"), 2, "a launch never runs agy");
+    rig.quit();
+}
+
+#[test]
+fn a_missing_tool_says_so_and_never_shows_a_number() {
+    let mut rig = Rig::launch(&temp_dir(), T0);
+    click(&mut rig, "button", "AI limits");
+    click(&mut rig, "switch", "Codex");
+    wait_for(&mut rig, "find Codex on this computer");
+    escape(&mut rig);
+    assert!(says(&rig, "Codex: \u{2014} not found"));
+    assert!(!names(&rig).iter().any(|n| n.contains('%')));
+    rig.quit();
+}
+
+#[test]
+fn claude_limits_show_once_claude_code_sends_them() {
+    let base = temp_dir();
+    let mut rig = Rig::launch(&base, T0);
+    click(&mut rig, "button", "AI limits");
+    click(&mut rig, "switch", "Claude");
+    wait_for(&mut rig, "Nothing from Claude Code yet.");
+    assert!(says(&rig, "--claude-statusline"));
+    let input = format!(
+        r#"{{"rate_limits":{{"seven_day":{{"used_percentage":41.2,"resets_at":{}}}}}}}"#,
+        (T0 + 90 * MIN) / 1000
+    );
+    capture::status_line(input.as_bytes(), &base, T0);
+    rig.advance(MIN);
+    wait_for(&mut rig, "Weekly: 41% used, resets ");
+    assert!(!says(&rig, "--claude-statusline"));
+
+    click(&mut rig, "switch", "Claude");
+    assert!(!base.join("claude-limits.json").exists());
+    assert!(!says(&rig, "41%"));
+    rig.quit();
+}
+
+#[test]
+fn checking_limits_leaves_the_running_focus_and_the_profile_alone() {
+    let base = temp_dir();
+    install_codex(&base, 62, 60);
+    let mut rig = Rig::launch(&base, T0);
+    click(&mut rig, "button", "Start focus without a task");
+    rig.advance(5 * MIN);
+    escape(&mut rig);
+    let export = |rig: &Rig| {
+        rig.timer()
+            .read_wait(|e, now| e.export(work_time_core::export::ExportFormat::Json, now))
+            .unwrap()
+            .unwrap()
+            .bytes
+    };
+    let files = |base: &Path| {
+        let mut all: Vec<_> = std::fs::read_dir(local(base))
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        all.sort();
+        all
+    };
+    let before = rig.rt.state.snapshot().unwrap().clone();
+    let (exported, kept) = (export(&rig), files(&base));
+    click(&mut rig, "button", "AI limits");
+    click(&mut rig, "switch", "Codex");
+    wait_for(&mut rig, "5-hour: 62% used");
+    let after = rig.rt.state.snapshot().unwrap().clone();
+    assert_eq!(
+        (after.phase, after.remaining_ms, after.today.pomodoros),
+        (before.phase, before.remaining_ms, before.today.pomodoros)
+    );
+    assert_eq!(export(&rig), exported);
+    assert_eq!(files(&base), kept);
+    rig.quit();
+}
+
+#[test]
+fn the_claude_setting_is_valid_json_with_the_program_quoted_for_its_shell() {
+    let command = |program: &str, windows| {
+        let object = format!("{{{}}}", claude_setting(Path::new(program), windows));
+        let v: serde_json::Value = serde_json::from_str(&object).unwrap();
+        assert_eq!(v["statusLine"]["type"], "command");
+        v["statusLine"]["command"].as_str().unwrap().to_string()
+    };
+    assert_eq!(
+        command(
+            "/Applications/Work Time.app/Contents/MacOS/work-time",
+            false
+        ),
+        "'/Applications/Work Time.app/Contents/MacOS/work-time' --claude-statusline"
+    );
+    assert_eq!(
+        command(r"C:\Users\Ann O'Neil\Work Time\work-time.exe", true),
+        "powershell -NoProfile -Command \"& 'C:/Users/Ann O''Neil/Work Time/work-time.exe' --claude-statusline\""
+    );
+}

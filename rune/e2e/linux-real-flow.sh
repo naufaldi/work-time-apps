@@ -116,6 +116,8 @@ MIN=60000
 WATER_LOG="901 28"; BELL="815 28"; QUIT_CONFIRM="713 419"
 # The bell's panel: its on/off switch and Send a test.
 SWITCH="790 168"; SEND_TEST="759 266"
+# AI limits on an empty Today: its control, the panel's Codex switch, and the strip's buttons.
+LIMITS_OPEN="904 243"; LIMITS_CODEX="902 403"; LIMITS_CHECK="809 296"; LIMITS_DETAILS="895 296"
 
 # ---------------------------------------------------------------- 1. a normal day, then a relaunch
 OK=$(bus ok ""); PIDS+=("$(cat "$XDG_RUNTIME_DIR/ok.pid")")
@@ -281,6 +283,66 @@ sleep 3
 check "with no server the focus start is recorded failed and the timer runs" '[ "$(sql "SELECT result FROM notifications")" = failed ] && [ "$(label_of 1)" = "Pause" ]'
 at $BELL
 shot 09-bell-unavailable
+stop "$APP"; wait "$APP" 2>/dev/null
+
+# ------------------------------------------- 5. AI limits: off, on, exhausted, off again
+# Stand-in codex and agy on the app's PATH, run as real processes; no real account.
+FAKE="$WORK/tools"; mkdir -p "$FAKE"
+cat >"$FAKE/codex" <<'EOF'
+#!/bin/sh
+[ "$1" = app-server ] || exit 9
+here=$(dirname "$0"); echo run >>"$here/codex-runs"
+read -r hello; echo '{"id":0,"result":{}}'
+read -r ready; read -r ask
+used=$(cat "$here/codex-used"); reset=$(( $(date +%s) + 7200 ))
+echo "{\"id\":1,\"result\":{\"rateLimits\":{\"primary\":{\"usedPercent\":$used,\"windowDurationMins\":300,\"resetsAt\":$reset},\"secondary\":{\"usedPercent\":18,\"windowDurationMins\":10080,\"resetsAt\":$((reset + 300000))}}}}"
+read -r end; exit 0
+EOF
+cat >"$FAKE/agy" <<'EOF'
+#!/bin/sh
+[ "$1" = --version ] && { echo 1.6.2; exit 0; }
+echo "$*" >>"$(dirname "$0")/agy-runs"
+echo '{"command":{"data":{"groups":[{"name":"Gemini Models","buckets":[{"window":"5h","remaining_fraction":0.86},{"window":"weekly","remaining_fraction":0.4}]},{"name":"Claude and GPT models","buckets":[{"window":"5h","disabled":true},{"window":"weekly","remaining_fraction":1}]}]}}}'
+EOF
+chmod +x "$FAKE/codex" "$FAKE/agy"; echo 62 >"$FAKE/codex-used"
+runs() { cat "$FAKE/$1-runs" 2>/dev/null | wc -l; }
+D5=$(mktemp -d "$WORK/wt-limits.XXXXXX"); NOW_OFFSET=0
+PATH="$FAKE:$PATH" launch "$OK" "$D5"
+check "no tool runs before it is switched on" '[ "$(runs codex)$(runs agy)" = 00 ] && [ ! -e "$DATA/ai-limits.json" ]'
+shot 10-limits-off
+at $LIMITS_OPEN
+shot 11-limits-panel-off
+at $LIMITS_CODEX
+wait_for '[ "$(runs codex)" = 1 ]' 25
+check "switching Codex on asks it once and leaves agy alone" '[ "$(runs codex)" = 1 ] && [ "$(runs agy)" = 0 ]'
+shot 12-limits-codex-on
+key Escape
+shot 13-limits-strip
+echo 100 >"$FAKE/codex-used"
+at $LIMITS_CHECK
+wait_for '[ "$(runs codex)" = 2 ]' 25
+shot 14-limits-exhausted
+echo '{"codex":true,"claude":true,"agy":true}' >"$DATA/ai-limits.json"
+stop "$APP"; wait "$APP" 2>/dev/null
+PATH="$FAKE:$PATH" launch "$OK" "$D5"
+check "a launch never runs agy" '[ "$(runs agy)" = 0 ]'
+at $LIMITS_CHECK
+wait_for '[ "$(runs agy)" = 1 ]' 25
+check "Check now runs agy usage --json" '[ "$(cat "$FAKE/agy-runs")" = "usage --json" ]'
+echo "{\"session_id\":\"secret-session\",\"rate_limits\":{\"five_hour\":{\"used_percentage\":23.5,\"resets_at\":$(( $(date +%s) + 3600 ))}}}" |
+  WORK_TIME_DATA_DIR=$DATA "$BIN" --claude-statusline >"$WORK/statusline.txt"
+check "Claude's status line command prints the limit and keeps only the numbers" 'grep -q "5-hour 24% used" "$WORK/statusline.txt" && grep -q 23.5 "$DATA/claude-limits.json" && ! grep -rqs secret-session "$DATA"'
+sleep 7
+shot 15-limits-all
+at $LIMITS_DETAILS
+shot 16-limits-panel-all
+key Escape
+xdotool windowsize --sync "$(win "Work Time" | head -1)" 720 520
+shot 16b-limits-smallest-window
+check "no session is recorded and the app log says nothing about limits" '[ "$(sql "SELECT count(*) FROM sessions")" = 0 ] && ! grep -qiE "usedPercent|remaining_fraction|agy" "$DATA/app.log"'
+offset $((31 * MIN))
+shot 17-limits-stale
+check "an idle window drops a limit once its reading is old" '! cmp -s "$SHOTS/16b-limits-smallest-window.png" "$SHOTS/17-limits-stale.png"'
 stop "$APP"; wait "$APP" 2>/dev/null
 
 echo "real flow: $pass passed, $fail failed"

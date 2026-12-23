@@ -163,18 +163,25 @@ pub(super) fn ledger<S: Host>(s: &S, ui: &Ui, layer: &mut Vec<El>) -> El {
         page = page.child(sub(ui, "Break ended"));
     }
     page = page.child(quick_add(s, ui, layer));
-    let (trigger, strip) = match s.up_next(ui, layer) {
-        Some(Beside::Trigger(el)) => (Some(el), None),
-        Some(Beside::Strip(el)) => (None, Some(el)),
-        None => (None, None),
-    };
+    let (mut triggers, mut strips) = (Vec::new(), Vec::new());
+    for (key, beside) in [
+        ("today/up-next", s.up_next(ui, layer)),
+        ("today/ai-limits", s.ai_limits(ui, layer)),
+    ] {
+        match beside {
+            Some(Beside::Trigger(el)) => triggers.push(el),
+            Some(Beside::Strip(el)) => strips.push((key, el)),
+            None => {}
+        }
+    }
+    let triggers = (!triggers.is_empty()).then(|| row().gap(4.0).children(triggers));
     if p.ready {
         let mut tools = row()
             .key("today/tools")
             .w_full()
             .items_center()
             .pt(8.0)
-            .pb(if strip.is_some() { 4.0 } else { 12.0 })
+            .pb(if strips.is_empty() { 12.0 } else { 4.0 })
             .child(timer_control(
                 rows.target,
                 "today/start-untitled",
@@ -190,11 +197,11 @@ pub(super) fn ledger<S: Host>(s: &S, ui: &Ui, layer: &mut Vec<El>) -> El {
                 ),
                 false,
             ));
-        if let Some(trigger) = trigger {
+        if let Some(trigger) = triggers {
             tools = tools.child(el().grow(1.0)).child(trigger);
         }
         page = page.child(tools);
-    } else if let Some(trigger) = trigger {
+    } else if let Some(trigger) = triggers {
         page = page.child(
             row()
                 .key("today/tools")
@@ -205,8 +212,8 @@ pub(super) fn ledger<S: Host>(s: &S, ui: &Ui, layer: &mut Vec<El>) -> El {
                 .child(trigger),
         );
     }
-    if let Some(strip) = strip {
-        page = page.child(row().key("today/up-next").w_full().pb(12.0).child(strip));
+    for (key, strip) in strips {
+        page = page.child(row().key(key).w_full().pb(12.0).child(strip));
     }
     if let Some(offer) = fresh_offer(snap) {
         page = page.child(fresh_card::<S>(ui, offer.ids.len(), offer.open, offer.done));

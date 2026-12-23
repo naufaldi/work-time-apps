@@ -1911,6 +1911,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "work-time-quota"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "work-time-rune"
 version = "0.1.0"
 dependencies = [
@@ -1934,6 +1943,7 @@ dependencies = [
  "winresource",
  "work-time-core",
  "work-time-foreground",
+ "work-time-quota",
  "work-time-shell",
  "work-time-ui",
 ]

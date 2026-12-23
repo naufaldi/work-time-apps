@@ -157,10 +157,10 @@ jobs:
           RUSTFLAGS: "-C target-feature=+crt-static"
         run: python packaging/rune/build.py ${{ inputs.production && '--production' || '' }}
 
-      - name: Run core engine tests on this host
+      - name: Run core engine and AI limits tests on this host
         working-directory: rune
         shell: bash
-        run: cargo test --locked -p work-time-core
+        run: cargo test --locked -p work-time-core -p work-time-quota
 
       - name: Build pinned rune CLI
         shell: bash
@@ -240,6 +240,13 @@ jobs:
           $exe = (Resolve-Path "rune-bundle-out/work-time-windows-x86_64/work-time.exe").Path
           ./rune/e2e/windows-launch.ps1 -Exe $exe -OutputFile rune-bundle-out/launch-smoke.txt
           Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "- Windows launch: $(Get-Content -Raw rune-bundle-out/launch-smoke.txt)"
+
+      - name: Check Claude Code's status line command with the packaged exe
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path "rune-bundle-out/work-time-windows-x86_64/work-time.exe").Path
+          ./rune/e2e/windows-claude-limits.ps1 -Exe $exe -OutputFile rune-bundle-out/claude-limits.txt
+          Get-Content rune-bundle-out/claude-limits.txt | ForEach-Object { Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "- $_" }
 
       - name: Check standalone and portable Windows icons
         shell: pwsh
@@ -415,9 +422,9 @@ jobs:
       - name: Build work-time release
         run: python3 packaging/rune/build.py ${{ inputs.production && '--production' || '' }}
 
-      - name: Run core engine tests on this host
+      - name: Run core engine and AI limits tests on this host
         working-directory: rune
-        run: cargo test --locked -p work-time-core
+        run: cargo test --locked -p work-time-core -p work-time-quota
 
       - name: Build pinned rune CLI
         env:
