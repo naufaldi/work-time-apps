@@ -41,15 +41,10 @@ function Commit-StagedFile {
         Copy-Item -LiteralPath $TargetPath -Destination $backupPath -Force
     }
     try {
-        if ($existed) {
-            [System.IO.File]::Replace($StagedPath, $TargetPath, $null)
-        }
-        else {
-            [System.IO.File]::Move($StagedPath, $TargetPath)
-        }
+        [System.IO.File]::Move($StagedPath, $TargetPath, $true)
     }
     catch {
-        if (Test-Path -LiteralPath $backupPath -PathType Leaf) {
+        if ($existed -and (Test-Path -LiteralPath $backupPath -PathType Leaf)) {
             Remove-Item -LiteralPath $backupPath -Force
         }
         throw
@@ -67,15 +62,10 @@ function Restore-CommittedFile {
         if (-not (Test-Path -LiteralPath $Entry.Backup -PathType Leaf)) {
             throw "SignPath acceptance backup is missing: $($Entry.Backup)"
         }
-        if (Test-Path -LiteralPath $Entry.Target -PathType Leaf) {
-            [System.IO.File]::Replace($Entry.Backup, $Entry.Target, $null)
-        }
-        elseif (Test-Path -LiteralPath $Entry.Target) {
+        if ((Test-Path -LiteralPath $Entry.Target) -and -not (Test-Path -LiteralPath $Entry.Target -PathType Leaf)) {
             throw "SignPath acceptance rollback target is not a file: $($Entry.Target)"
         }
-        else {
-            [System.IO.File]::Move($Entry.Backup, $Entry.Target)
-        }
+        [System.IO.File]::Move($Entry.Backup, $Entry.Target, $true)
     }
     else {
         if (Test-Path -LiteralPath $Entry.Target -PathType Leaf) {
