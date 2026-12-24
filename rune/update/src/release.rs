@@ -1,6 +1,6 @@
 //! Which release to offer. Only the version, the draft and prerelease marks, the setup's
-//! size and whether it has the owner's signature are read from the list; names and addresses are built here, so a list can't point the
-//! app anywhere else.
+//! size and whether it has the owner's signature are read from the list; names and addresses are
+//! built here, so a list can't point the app anywhere else.
 
 use serde::Deserialize;
 

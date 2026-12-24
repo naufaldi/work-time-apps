@@ -68,8 +68,8 @@ impl Source {
         serde_json::from_reader(answer.into_reader().take(LIST_MAX)).map_err(|_| Problem::Offline)
     }
 
-    /// Saves the release's setup in `dir`, with the owner's signature beside it. The file has its real name only once every byte the
-    /// release promised is on disk. `progress` hears the bytes so far.
+    /// Saves the release's setup in `dir`, with the owner's signature beside it. The file has its
+    /// real name only once every byte the release promised is on disk. `progress` hears the bytes so far.
     pub fn fetch(
         &self,
         release: &Release,

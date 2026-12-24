@@ -78,7 +78,8 @@ impl Staged {
 }
 
 impl Job {
-    /// Leaves only the setup, its signature and a fresh copy of the installed program in the updates folder.
+    /// Leaves only the setup, its signature and a fresh copy of the installed program in the
+    /// updates folder.
     pub fn stage(&self) -> Result<Staged, Problem> {
         let failed = |_: io::Error| Problem::Storage;
         let helper = self.helper();
