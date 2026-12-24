@@ -54,7 +54,7 @@ function New-Fixture {
         [string]$SourceExe
     )
     New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
-    & $Iscc "/DAppVersion=$Version" "/DOutputDir=$($OutputDir.Replace('\', '/'))" "/DOutputBaseFilename=$BaseName" "/DSourceExe=$($SourceExe.Replace('\', '/'))" (Join-Path $PSScriptRoot "test-windows-signing.iss")
+    & $Iscc "/DAppVersion=$Version" "/DOutputDir=$($OutputDir.Replace('\', '/'))" "/DOutputBaseFilename=$BaseName" "/DSourceExe=$($SourceExe.Replace('\', '/'))" (Join-Path $PSScriptRoot "test-windows-signing.iss") | Out-Null
     if ($LASTEXITCODE -ne 0) {
         throw "ISCC fixture build failed with exit code $LASTEXITCODE for $BaseName"
     }
