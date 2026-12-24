@@ -89,7 +89,7 @@ function Assert-VerificationRejected {
             $rejected = $true
         }
         else {
-            throw "Unexpected rejection for $Label: $($_.Exception.Message)"
+            throw "Unexpected rejection for ${Label}: $($_.Exception.Message)"
         }
     }
     if (-not $rejected) {
@@ -143,7 +143,7 @@ function Assert-AcceptRejected {
             $rejected = $true
         }
         else {
-            throw "Unexpected accept rejection for $Label: $($_.Exception.Message)"
+            throw "Unexpected accept rejection for ${Label}: $($_.Exception.Message)"
         }
     }
     if (-not $rejected) {
