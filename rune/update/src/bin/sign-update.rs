@@ -157,37 +157,65 @@ fn signature_table(bytes: &[u8]) -> Option<&[u8]> {
     bytes.get(at..at.checked_add(size)?)
 }
 
-/// The first record of the table: its length, revision 2.0, the PKCS#7 kind, and signed data
-/// with something in it.
+/// Whether the table's first record is Authenticode's (its length, revision 2.0, the PKCS#7
+/// kind) and holds a signer with a signature.
 fn is_authenticode(table: &[u8]) -> bool {
     const REVISION_AND_KIND: [u8; 4] = [0, 2, 2, 0];
-    const SIGNED_DATA: [u8; 11] = [6, 9, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 1, 7, 2];
-    let content = || {
+    const SIGNED_DATA: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 1, 7, 2];
+    const SEQUENCE: u8 = 0x30;
+    const SET: u8 = 0x31;
+    const OCTETS: u8 = 0x04;
+    let signer = || {
         let record = table.get(..number(table, 0)?)?;
         if record.get(4..8)? != REVISION_AND_KIND {
             return None;
         }
-        der(record.get(8..)?, 0x30)?
-            .strip_prefix(&SIGNED_DATA)
-            .and_then(|rest| der(rest, 0xa0))
-            .and_then(|inner| der(inner, 0x30))
+        let (SEQUENCE, outer, _) = der(record.get(8..)?)? else {
+            return None;
+        };
+        let [(6, SIGNED_DATA), (0xa0, content)] = elements(outer)?[..] else {
+            return None;
+        };
+        let [(SEQUENCE, signed)] = elements(content)?[..] else {
+            return None;
+        };
+        // The signers come last.
+        let (SET, signers) = elements(signed)?.pop()? else {
+            return None;
+        };
+        let (SEQUENCE, signer) = *elements(signers)?.first()? else {
+            return None;
+        };
+        elements(signer)
     };
-    content().is_some_and(|signed| !signed.is_empty())
+    signer().is_some_and(|parts| parts.iter().any(|(k, v)| *k == OCTETS && !v.is_empty()))
 }
 
-/// The value of the DER element `bytes` starts with, if it is of this kind and all there.
-fn der(bytes: &[u8], kind: u8) -> Option<&[u8]> {
-    let (&found, rest) = bytes.split_first()?;
+/// The DER elements that make up all of `bytes`: each one's kind and value.
+fn elements(mut bytes: &[u8]) -> Option<Vec<(u8, &[u8])>> {
+    let mut found = Vec::new();
+    while !bytes.is_empty() {
+        let (kind, value, rest) = der(bytes)?;
+        found.push((kind, value));
+        bytes = rest;
+    }
+    Some(found)
+}
+
+/// The DER element `bytes` starts with: its kind, its value and what follows.
+fn der(bytes: &[u8]) -> Option<(u8, &[u8], &[u8])> {
+    let (&kind, rest) = bytes.split_first()?;
     let (&first, rest) = rest.split_first()?;
-    let (size, value) = if first < 0x80 {
+    let (size, rest) = if first < 0x80 {
         (usize::from(first), rest)
     } else {
-        let (size, value) = rest.split_at_checked(usize::from(first & 0x7f))?;
+        let (size, rest) = rest.split_at_checked(usize::from(first & 0x7f))?;
         if size.is_empty() || size.len() > 4 {
             return None;
         }
         let size = size.iter().fold(0, |n, b| n << 8 | usize::from(*b));
-        (size, value)
+        (size, rest)
     };
-    (found == kind).then(|| value.get(..size)).flatten()
+    let (value, rest) = rest.split_at_checked(size)?;
+    Some((kind, value, rest))
 }

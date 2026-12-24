@@ -9,14 +9,41 @@ use sha2::{Digest, Sha256};
 
 const NAME: &str = "WorkTime-0.1.0-alpha.7-windows-x64-setup.exe";
 const PUBLIC: &str = "untrusted comment: minisign public key\n\
-                      RWRj8hO2oN413GEObDhG/R1qwwjC50L3FX+kXZ1gEPY1gaW9fwTckxqs\n";
+                      RWTjHgPq4eHKUOAzejWd1x9lJvHRmORkCfkN7qBDirGftWOAggbdLkBi\n";
 
-/// The start of a signature record as signtool writes it: length, revision and kind, then signed
-/// data, cut down to one version number.
-const RECORD: [u8; 32] = [
-    32, 0, 0, 0, 0, 2, 2, 0, 0x30, 0x12, 6, 9, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 1, 7, 2, 0xa0,
-    5, 0x30, 3, 2, 1, 1, 0, 0, 0, 0,
-];
+/// Made by OpenSSL with a throwaway certificate: signed data, and the same kind of message with
+/// a certificate but no signer.
+const SIGNED: &[u8] = include_bytes!("fixtures/signed.der");
+const CERTIFICATES_ONLY: &[u8] = include_bytes!("fixtures/certificates-only.der");
+
+/// A signature record as signtool writes it: length, revision, kind and `message`, padded.
+fn record(message: &[u8]) -> Vec<u8> {
+    let size = (8 + message.len()).next_multiple_of(8);
+    let mut record = (size as u32).to_le_bytes().to_vec();
+    record.extend([0, 2, 2, 0]);
+    record.extend(message);
+    record.resize(size, 0);
+    record
+}
+
+fn signed_program() -> Vec<u8> {
+    program(&record(SIGNED))
+}
+
+fn der(kind: u8, parts: &[&[u8]]) -> Vec<u8> {
+    let value = parts.concat();
+    assert!(value.len() < 0x80);
+    [&[kind, value.len() as u8], &value[..]].concat()
+}
+
+/// Signed data whose one signer has `signature`, with everything else left out.
+fn message(signature: &[u8]) -> Vec<u8> {
+    let version = der(2, &[&[1]]);
+    let signer = der(0x30, &[&version, &der(4, &[signature])]);
+    let signed = der(0x30, &[&version, &der(0x31, &[&signer])]);
+    let kind = [6, 9, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 1, 7, 2];
+    der(0x30, &[&kind, &der(0xa0, &[&signed])])
+}
 
 /// The smallest 32-bit Windows program header, with `record` as its signature.
 fn program(record: &[u8]) -> Vec<u8> {
@@ -62,7 +89,7 @@ fn sum(bytes: &[u8]) -> String {
 #[test]
 fn only_the_verified_windows_signed_release_setup_reaches_minisign() {
     let dir = folder("order");
-    let (setup, signed, bare) = (dir.join(NAME), program(&RECORD), program(&[]));
+    let (setup, signed, bare) = (dir.join(NAME), signed_program(), program(&[]));
 
     fs::write(&setup, &signed).unwrap();
     assert!(sign(&setup, &sum(&signed)).contains("couldn't run"));
@@ -70,19 +97,25 @@ fn only_the_verified_windows_signed_release_setup_reaches_minisign() {
 
     fs::write(&setup, &bare).unwrap();
     assert!(sign(&setup, &sum(&bare)).contains("no Windows signature yet"));
+    let good = record(SIGNED);
     let change = |at: usize, to: u8| {
-        let mut record = RECORD;
+        let mut record = good.clone();
         record[at] = to;
         program(&record)
     };
+    let only_a_version = [
+        0x30, 0x12, 6, 9, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 1, 7, 2, 0xa0, 5, 0x30, 3, 2, 1, 1,
+    ];
     let not_signatures = [
         b"text".to_vec(),
         program(&[0; 32]),
-        program(&RECORD[..16]),
-        change(0, 8),
+        program(&good[..good.len() / 2]),
+        change(1, 0),
         change(6, 1),
-        change(20, 1),
-        change(24, 0),
+        change(22, 1),
+        program(&record(&only_a_version)),
+        program(&record(CERTIFICATES_ONLY)),
+        program(&record(&message(&[]))),
     ];
     for (n, bytes) in not_signatures.iter().enumerate() {
         fs::write(&setup, bytes).unwrap();
@@ -91,6 +124,11 @@ fn only_the_verified_windows_signed_release_setup_reaches_minisign() {
             "{n}"
         );
     }
+
+    // The same small message with a signature in it gets through.
+    let small = program(&record(&message(&[1])));
+    fs::write(&setup, &small).unwrap();
+    assert!(sign(&setup, &sum(&small)).contains("couldn't run"));
 
     for name in [
         "setup.exe",
@@ -110,7 +148,7 @@ fn only_the_verified_windows_signed_release_setup_reaches_minisign() {
 #[test]
 fn a_signature_that_is_already_there_is_kept() {
     let dir = folder("kept");
-    let (setup, signed) = (dir.join(NAME), program(&RECORD));
+    let (setup, signed) = (dir.join(NAME), signed_program());
     let signature = dir.join(format!("{NAME}.minisig"));
     fs::write(&setup, &signed).unwrap();
     fs::write(&signature, "earlier").unwrap();
@@ -123,7 +161,7 @@ fn a_signature_that_is_already_there_is_kept() {
 #[cfg(unix)]
 fn sign_while(dir: &Path, meanwhile: &str) -> std::process::Output {
     use std::os::unix::fs::PermissionsExt;
-    let signed = program(&RECORD);
+    let signed = signed_program();
     let setup = dir.join(NAME);
     fs::write(&setup, &signed).unwrap();
     let made = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/program.minisig");
