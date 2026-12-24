@@ -57,6 +57,9 @@ pub fn body(view: &View) -> String {
         Stage::Offered(_) if !view.installs => format!(
             "You have {have}. This version can't install updates by itself yet. Get the setup from the release page."
         ),
+        Stage::Offered(release) if !view.can_install(release) => format!(
+            "You have {have}. This version has to be installed by hand. Get the setup from the release page."
+        ),
         Stage::Offered(_) => {
             format!("You have {have}. Your to-dos, history and settings stay as they are.")
         }
@@ -78,7 +81,7 @@ fn why(problem: Problem) -> &'static str {
         Problem::Offline => "The download couldn't start. Check your connection, then try again.",
         Problem::Incomplete | Problem::Cancelled => "The download stopped early.",
         Problem::Untrusted => {
-            "The download isn't signed by Work Time's publisher, so it was deleted."
+            "The download couldn't be verified as Work Time's, so it was deleted."
         }
         Problem::Unconfirmed => {
             "Windows couldn't confirm the download's signature. Check your connection, then try again."

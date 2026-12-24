@@ -189,7 +189,7 @@ fn actions<S: Host>(ui: &Ui, view: &View, resting: bool) -> El {
         _ if view.edition == Edition::StandIn => {
             return out.child(button("page", copy::PAGE, open_page::<S>).build(ui));
         }
-        Stage::Offered(_) if view.installs => {
+        Stage::Offered(release) if view.can_install(release) => {
             out = out.child(news()).child(el().grow(1.0));
             [later, button("download", copy::DOWNLOAD, download::<S>)]
         }

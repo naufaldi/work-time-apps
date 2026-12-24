@@ -45,7 +45,7 @@ The baseline Windows build is unsigned. The Mac app uses an ad hoc signature and
 
 ## Offer the release as an update
 
-Installed Windows copies with the [updater](../rune/README.md#updates-windows-setup-only) see a release as soon as it is public with its Windows setup attached. They can install it only when the setup is signed by a publisher their build names. Until Work Time has a trusted publisher, they link to the release page instead. Say in the release notes that alpha.5 and older need one manual setup.
+Installed Windows copies with the [updater](../rune/README.md#updates-windows-setup-only) see a release as soon as it is public with its Windows setup attached. They can install it only when a publisher and an owner key their build names have both signed the setup, and the owner's `.minisig` file is attached beside it. Otherwise they link to the release page. Follow [Sign Windows updates](update-signing.md) after Windows signing and before publishing. Say in the release notes that alpha.5 and older need one manual setup.
 
 Withdrawing a release or marking it as a draft stops new offers. It doesn't change copies that already updated, and the app never installs an older version over a newer one.
 

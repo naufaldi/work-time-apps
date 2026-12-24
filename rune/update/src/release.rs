@@ -1,6 +1,6 @@
-//! Which release to offer. Only the version, the draft and prerelease marks and the setup's
-//! size are read from the list; names and addresses are built here, so a list can't point the
-//! app anywhere else.
+//! Which release to offer. Only the version, the draft and prerelease marks, the setup's
+//! size and whether it has the owner's signature are read from the list; names and addresses are
+//! built here, so a list can't point the app anywhere else.
 
 use serde::Deserialize;
 
@@ -14,6 +14,8 @@ const SIZE_MAX: u64 = 300 * 1024 * 1024;
 pub struct Release {
     pub version: Version,
     pub size: u64,
+    /// The owner's signature is there too. Without it the app can only name this version.
+    pub signed: bool,
 }
 
 #[derive(Deserialize)]
@@ -52,9 +54,13 @@ fn offered(listed: &Listed, installed: &Version) -> Option<Release> {
     }
     let name = setup_name(&version);
     let size = listed.assets.iter().find(|a| a.name == name)?.size;
-    (1..=SIZE_MAX)
-        .contains(&size)
-        .then_some(Release { version, size })
+    let signature = format!("{name}.minisig");
+    let signed = listed.assets.iter().any(|a| a.name == signature);
+    (1..=SIZE_MAX).contains(&size).then_some(Release {
+        version,
+        size,
+        signed,
+    })
 }
 
 /// The newest release with a Windows setup that is newer than `installed`. A prerelease copy

@@ -59,10 +59,16 @@ impl Stage {
 pub struct View {
     pub edition: Edition,
     pub stage: Stage,
-    /// This build can check a setup's publisher, so it can install one.
+    /// This build names a publisher and an owner key, so it can check and install a setup.
     pub installs: bool,
     /// The person said "Later" to this version.
     pub later: bool,
+}
+
+impl View {
+    pub fn can_install(&self, release: &Release) -> bool {
+        self.installs && release.signed
+    }
 }
 
 /// "Later", kept in `<data dir>/updates.json`.
@@ -307,7 +313,7 @@ impl Updates {
                 | Stage::Failed {
                     release: Some(release),
                     ..
-                } => release.clone(),
+                } if release.signed => release.clone(),
                 Stage::Failed { release: None, .. } => {
                     drop(s);
                     return self.check(now);
@@ -445,20 +451,19 @@ fn source(_: &Path) -> Source {
 
 #[cfg(not(feature = "e2e-update"))]
 pub fn trust(_: &Path) -> Box<dyn Trust> {
-    Box::new(Authenticode {
-        publishers: work_time_update::trust::publishers(),
-    })
+    Box::new(Authenticode::pinned())
 }
 
 /// Test only (the `e2e-update` feature, never in a release): `<data dir>/update-test.json`
-/// names the loopback release server and the throwaway publisher of the Windows update flow.
+/// names the loopback release server, throwaway publisher and owner key of the Windows update
+/// flow.
 #[cfg(feature = "e2e-update")]
 #[derive(Deserialize)]
 struct TestSetup {
     list: String,
     files: String,
     subject: String,
-    identity: String,
+    owner: String,
 }
 
 #[cfg(feature = "e2e-update")]
@@ -483,7 +488,8 @@ pub fn trust(dir: &Path) -> Box<dyn Trust> {
     Box::new(Authenticode {
         publishers: vec![work_time_update::trust::Publisher {
             subject: test.subject,
-            identity: Some(test.identity),
+            identity: None,
         }],
+        owner: vec![work_time_update::owner::key(&test.owner).expect("the test owner's key")],
     })
 }

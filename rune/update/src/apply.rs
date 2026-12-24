@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
+use crate::owner::signature_of;
 use crate::trust::Trust;
 use crate::{Problem, Version, installed, release};
 
@@ -77,7 +78,8 @@ impl Staged {
 }
 
 impl Job {
-    /// Leaves only the setup and a fresh copy of the installed program in the updates folder.
+    /// Leaves only the setup, its signature and a fresh copy of the installed program in the
+    /// updates folder.
     pub fn stage(&self) -> Result<Staged, Problem> {
         let failed = |_: io::Error| Problem::Storage;
         let helper = self.helper();
@@ -86,7 +88,7 @@ impl Job {
         }
         for file in fs::read_dir(self.folder()).map_err(failed)? {
             let file = file.map_err(failed)?.path();
-            if file != self.setup {
+            if file != self.setup && file != signature_of(&self.setup) {
                 remove(&file).map_err(failed)?;
             }
         }
@@ -210,7 +212,7 @@ impl Job {
 
 /// Opens a file so that others may read and run it but not write, rename or delete it (Windows
 /// only; elsewhere it is just opened).
-pub(crate) fn hold(file: &Path) -> io::Result<File> {
+pub fn hold(file: &Path) -> io::Result<File> {
     let mut options = OpenOptions::new();
     #[cfg(windows)]
     {

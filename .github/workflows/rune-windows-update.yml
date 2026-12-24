@@ -4,6 +4,9 @@ on:
   pull_request:
     paths:
       - ".github/workflows/rune-windows-update.yml"
+      - "packaging/rune/*signpath-artifact.ps1"
+      - "packaging/rune/verify-windows-signature.ps1"
+      - "packaging/rune/windows-signing-common.ps1"
       - "packaging/rune/windows-trust.json"
       - "packaging/windows-setup/build.ps1"
       - "packaging/windows-setup/work-time-setup.iss"
@@ -48,7 +51,7 @@ jobs:
       - name: Build the test-only app and checker
         working-directory: rune
         run: |
-          cargo build --locked --release -p work-time-update --example verify-setup
+          cargo build --locked --release -p work-time-update --example verify-setup --bin sign-update
           if ($LASTEXITCODE -ne 0) { exit 1 }
           cargo build --locked --release --bin work-time --features e2e-update
       - name: Check that packaging refuses the test-only app
@@ -57,7 +60,7 @@ jobs:
           if ($LASTEXITCODE -eq 0) { throw "packaging accepted an e2e-update build" }
           $global:LASTEXITCODE = 0
       - name: Update an installed copy
-        run: ./rune/e2e/windows-update.ps1 -Exe rune/target/release/work-time.exe -Verify rune/target/release/examples/verify-setup.exe -EvidenceDir windows-update-evidence
+        run: ./rune/e2e/windows-update.ps1 -Exe rune/target/release/work-time.exe -Verify rune/target/release/examples/verify-setup.exe -Sign rune/target/release/sign-update.exe -EvidenceDir windows-update-evidence
       - name: Upload evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use crate::apply::{FLAG, Job, Outcome, System, finish, is_helper, outcome};
 use crate::download::Source;
 use crate::installed::{Edition, edition};
+use crate::owner::{self, Approved};
 use crate::release::{Listed, newest};
 use crate::trust::{Authenticode, Held, Publisher, Signed, Trust, accept, pinned, publishers};
 use crate::{Problem, Release, Version};
@@ -88,6 +89,24 @@ fn drafts_other_platforms_and_malformed_versions_are_not_offered() {
 }
 
 #[test]
+fn a_release_says_whether_the_owner_signed_its_setup() {
+    let with = |extra: &str| {
+        let list: Listed = serde_json::from_value(serde_json::json!({
+            "tag_name": "v0.1.0-alpha.7", "prerelease": true, "draft": false,
+            "assets": [{"name": "WorkTime-0.1.0-alpha.7-windows-x64-setup.exe", "size": 9},
+                       {"name": extra, "size": 300}],
+        }))
+        .unwrap();
+        newest(&[list], &v("0.1.0-alpha.6")).unwrap().signed
+    };
+    assert!(with("WorkTime-0.1.0-alpha.7-windows-x64-setup.exe.minisig"));
+    assert!(!with(
+        "WorkTime-0.1.0-alpha.6-windows-x64-setup.exe.minisig"
+    ));
+    assert!(!with("SHA256SUMS"));
+}
+
+#[test]
 fn a_stable_copy_stays_on_stable_releases() {
     let list = [
         listed("v0.3.0-alpha.1", true, false, true),
@@ -97,18 +116,20 @@ fn a_stable_copy_stays_on_stable_releases() {
     assert_eq!(offered("0.1.0", &list).as_deref(), Some("0.2.0"));
 }
 
-/// Serves `body` once for any path, claiming it is `claims` bytes long.
+/// Serves a signature and then `body`, claiming it is `claims` bytes long.
 fn server(body: Vec<u8>, claims: usize) -> Source {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let at = format!("http://{}", listener.local_addr().unwrap());
     std::thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
-        let mut request = [0; 4096];
-        let _ = stream.read(&mut request);
-        let head =
-            format!("HTTP/1.1 200 OK\r\nContent-Length: {claims}\r\nConnection: close\r\n\r\n");
-        let _ = stream.write_all(head.as_bytes());
-        let _ = stream.write_all(&body);
+        for (body, claims) in [(GOOD.as_bytes().to_vec(), GOOD.len()), (body, claims)] {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0; 4096];
+            let _ = stream.read(&mut request);
+            let head =
+                format!("HTTP/1.1 200 OK\r\nContent-Length: {claims}\r\nConnection: close\r\n\r\n");
+            let _ = stream.write_all(head.as_bytes());
+            let _ = stream.write_all(&body);
+        }
     });
     Source {
         list: at.clone(),
@@ -121,6 +142,7 @@ fn release(size: u64) -> Release {
     Release {
         version: v("0.1.0-alpha.7"),
         size,
+        signed: true,
     }
 }
 
@@ -142,7 +164,11 @@ fn a_whole_download_lands_under_its_release_name_and_reports_progress() {
         got,
         dir.join("WorkTime-0.1.0-alpha.7-windows-x64-setup.exe")
     );
-    assert_eq!(fs::read(got).unwrap(), b"the setup");
+    assert_eq!(fs::read(&got).unwrap(), b"the setup");
+    assert_eq!(
+        fs::read(owner::signature_of(&got)).unwrap(),
+        GOOD.as_bytes()
+    );
     assert_eq!(seen.get(), 9);
 }
 
@@ -182,6 +208,21 @@ fn the_real_source_refuses_plain_http() {
     assert_eq!(got, Err(Problem::Offline));
 }
 
+/// Throwaway minisign keys; `fixtures/` holds what they signed with minisign 2.0.1.
+const OWNER: &str = "RWRw+4oTLeM413nNmSqLbABxBAq1W5CjvSOhhoWe98Rr9qPU/ts3Lq4e";
+const STRANGER: &str = "RWS0Sgds/mc1qD93tb49HHcbwL+RPlgfaB97gv5JjX1bwre5V+o3LAhd";
+const POST_QUANTUM: &str = "U0x80m8FzQVV3fkQxZmafWrQAQXjFJcNNZr5SMe7YIzSdA1b7g4TVp7/";
+/// The owner's signature of "the setup" as 0.1.0-alpha.7.
+const GOOD: &str = include_str!("fixtures/good.minisig");
+
+fn approved(setup: &[u8], signature: &str, key: &str) -> Result<Approved, Problem> {
+    let file = folder().join("setup.exe");
+    fs::write(&file, setup).unwrap();
+    let file = fs::File::open(file).unwrap();
+    let keys = [owner::key(key).unwrap()];
+    owner::approve(&file, signature, &keys, &v("0.1.0-alpha.7"))
+}
+
 const SUBJECT: &str = "CN=Example Publisher, O=Example Publisher, C=ID";
 const IDENTITY: &str = "1.3.6.1.4.1.311.97.990309390.766961637.194916062.941502583";
 
@@ -204,6 +245,10 @@ fn only_the_named_publishers_setup_of_the_offered_version_is_accepted() {
         }]
     };
     let offered = v("0.1.0-alpha.7");
+    let owner = approved(b"the setup", GOOD, OWNER).unwrap();
+    let accept = |signed: &Signed, pins: &[Publisher], version: &Version| {
+        accept(&owner, signed, pins, version)
+    };
     let refused = Err(Problem::Untrusted);
     assert_eq!(
         accept(&setup_says(), &pin(Some(IDENTITY)), &offered),
@@ -231,40 +276,115 @@ fn only_the_named_publishers_setup_of_the_offered_version_is_accepted() {
 }
 
 /// One foundation signs for many projects under its own name, and another project's file can say
-/// it is Work Time.
+/// it is Work Time. Only the owner's signature tells them apart.
 #[test]
-fn a_publisher_shared_with_other_projects_is_never_enough() {
-    let shared = [
-        None,
-        Some(""),
-        Some("1.3.6.1.5.5.7.3.3"),
-        Some("1.3.6.1.4.1.311.97.1.0"),
-        Some("1.3.6.1.4.1.311.97."),
-        // One subscriber's, in every private profile it has: Microsoft's own example.
-        Some("1.3.6.1.4.1.311.97.1.3.1.29433.35007.34545.16815.37291.11644.53265.56135"),
-        Some("1.3.6.1.4.1.311.97.1.4.1.29433.35007.34545.16815.37291.11644.53265.56135"),
-        Some("1.3.6.1.4.1.311.97.1.3.1.29433"),
-        Some("1.3.6.1.4.1.311.97.990309390.766961637.194916062.941502583.1"),
-        Some("1.3.6.1.4.1.99999.990309390.766961637.194916062.941502583"),
+fn a_publisher_shared_with_other_projects_is_enough_only_with_the_owners_signature() {
+    let shared = [Publisher {
+        subject: SUBJECT.into(),
+        identity: None,
+    }];
+    let offered = v("0.1.0-alpha.7");
+    let theirs = b"another project's setup";
+    assert_eq!(approved(theirs, GOOD, OWNER), Err(Problem::Untrusted));
+    let ours = approved(b"the setup", GOOD, OWNER).unwrap();
+    assert_eq!(accept(&ours, &setup_says(), &shared, &offered), Ok(()));
+}
+
+#[test]
+fn only_the_owners_signature_of_these_bytes_as_this_release_approves_them() {
+    assert!(approved(b"the setup", GOOD, OWNER).is_ok());
+    let refused: [(&str, &[u8], &str); 12] = [
+        ("no signature", b"the setup", ""),
+        ("text", b"the setup", "signed by the owner"),
+        (
+            "another key",
+            b"the setup",
+            include_str!("fixtures/another-key.minisig"),
+        ),
+        ("changed bytes", b"the setuP", GOOD),
+        ("added bytes", b"the setup\0", GOOD),
+        ("cut short", b"the setu", GOOD),
+        (
+            "other bytes",
+            b"the setup",
+            include_str!("fixtures/other-bytes.minisig"),
+        ),
+        (
+            "an older setup",
+            b"the older setup",
+            include_str!("fixtures/older-setup.minisig"),
+        ),
+        (
+            "another version",
+            b"the setup",
+            include_str!("fixtures/another-version.minisig"),
+        ),
+        (
+            "another target",
+            b"the setup",
+            include_str!("fixtures/another-target.minisig"),
+        ),
+        (
+            "an edited line",
+            b"the setup",
+            include_str!("fixtures/edited-line.minisig"),
+        ),
+        (
+            "another project",
+            b"the setup",
+            include_str!("fixtures/another-repository.minisig"),
+        ),
     ];
-    for identity in shared {
-        let publisher = Publisher {
-            subject: SUBJECT.into(),
-            identity: identity.map(Into::into),
-        };
-        let mut signed = setup_says();
-        signed.identities.extend(identity.map(Into::into));
-        let pin = [publisher.clone()];
+    for (what, bytes, signature) in refused {
         assert_eq!(
-            accept(&signed, &pin, &v("0.1.0-alpha.7")),
+            approved(bytes, signature, OWNER),
             Err(Problem::Untrusted),
-            "{identity:?}"
+            "{what}"
         );
-        let trust = Authenticode {
-            publishers: vec![publisher],
-        };
-        assert!(!trust.ready(), "nothing is offered to install");
     }
+    let old_format = include_str!("fixtures/legacy.minisig");
+    assert_eq!(
+        approved(b"the setup", old_format, OWNER),
+        Err(Problem::Untrusted)
+    );
+    assert_eq!(
+        approved(b"the setup", GOOD, STRANGER),
+        Err(Problem::Untrusted)
+    );
+}
+
+#[test]
+fn an_owner_key_list_in_any_other_form_trusts_no_key() {
+    let list = |json: &str| owner::pinned(json).len();
+    assert_eq!(list(&format!(r#"{{"keys": ["{OWNER}"]}}"#)), 1);
+    assert_eq!(
+        list(&format!(r#"{{"keys": ["{OWNER}", "{STRANGER}"]}}"#)),
+        2
+    );
+    let others = [
+        String::new(),
+        format!(r#"["{OWNER}"]"#),
+        format!(r#"{{"keys": "{OWNER}"}}"#),
+        format!(r#"{{"keys": ["{OWNER}"], "also": 1}}"#),
+        format!(r#"{{"keys": ["{OWNER}", "{OWNER}"]}}"#),
+        format!(r#"{{"keys": ["{STRANGER}"], "keys": ["{OWNER}"]}}"#),
+        format!(r#"[["{OWNER}"]]"#),
+        format!(r#"{{"keys": ["{OWNER}", "RWshort"]}}"#),
+        format!(r#"{{"keys": ["{OWNER}", null]}}"#),
+        format!(r#"{{"keys": [" {OWNER}"]}}"#),
+        format!(r#"{{"keys": ["{OWNER}", "{POST_QUANTUM}"]}}"#),
+    ];
+    for json in others {
+        assert_eq!(list(&json), 0, "{json}");
+    }
+}
+
+/// Changes with the first real key, together with docs/update-signing.md.
+#[test]
+fn this_build_can_install_nothing_because_no_owner_key_is_pinned() {
+    let trust = Authenticode::pinned();
+    assert_eq!(trust.owner, []);
+    assert!(!trust.ready());
 }
 
 #[test]
@@ -288,13 +408,8 @@ fn the_app_trusts_exactly_the_publishers_packaging_signs_with() {
 fn a_publisher_list_in_any_other_form_trusts_no_one() {
     let entry = format!(r#"{{"subject": "{SUBJECT}", "identity": "{IDENTITY}"}}"#);
     let good = pinned(&format!(r#"{{"publishers": [{entry}]}}"#));
-    assert!(good.len() == 1 && good[0].is_only_us());
-    assert_eq!(
-        accept(&setup_says(), &good, &v("0.1.0-alpha.7")),
-        Ok(()),
-        "once Work Time has its own identity"
-    );
-    // A publisher packaging may sign with, though no update installs by it alone.
+    assert_eq!(good.len(), 1);
+    assert_eq!(good[0].identity.as_deref(), Some(IDENTITY));
     let nameless = r#"{"publishers": [{"subject": "CN=Another", "identity": null}]}"#;
     assert_eq!(pinned(nameless).len(), 1);
     let others = [
@@ -307,6 +422,10 @@ fn a_publisher_list_in_any_other_form_trusts_no_one() {
         format!(r#"[[{entry}]]"#),
         format!(r#"{{"publishers": [["{SUBJECT}", "{IDENTITY}"]]}}"#),
         format!(r#"{{"publishers": [{entry}, {entry}]}}"#),
+        format!(r#"{{"publishers": [], "publishers": [{entry}]}}"#),
+        format!(
+            r#"{{"publishers": [{{"subject": "{SUBJECT}", "identity": "{IDENTITY}", "identity": null}}]}}"#
+        ),
         format!(r#"{{"publishers": [{entry}, {{"subject": "CN=Another"}}]}}"#),
         format!(r#"{{"publishers": [{entry}, {{"subject": " CN=Another", "identity": null}}]}}"#),
         format!(r#"{{"publishers": [{entry}, {{"subject": "", "identity": null}}]}}"#),
@@ -320,15 +439,34 @@ fn a_publisher_list_in_any_other_form_trusts_no_one() {
 }
 
 #[test]
-fn a_build_with_no_publisher_can_install_nothing() {
-    let trust = Authenticode {
-        publishers: Vec::new(),
+fn a_build_installs_only_with_both_a_publisher_and_an_owner_key() {
+    let publisher = Publisher {
+        subject: SUBJECT.into(),
+        identity: None,
     };
-    assert!(!trust.ready());
+    let trust = |publisher: Option<&Publisher>, key: Option<&str>| Authenticode {
+        publishers: publisher.cloned().into_iter().collect(),
+        owner: key.and_then(owner::key).into_iter().collect(),
+    };
     let setup = folder().join("setup.exe");
-    fs::write(&setup, "unsigned").unwrap();
+    fs::write(&setup, "the setup").unwrap();
+    fs::write(owner::signature_of(&setup), GOOD).unwrap();
+    let all = trust(Some(&publisher), Some(OWNER));
+    assert_eq!(all.ready(), cfg!(windows));
+    for trust in [
+        trust(None, None),
+        trust(Some(&publisher), None),
+        trust(None, Some(OWNER)),
+    ] {
+        assert!(!trust.ready());
+        assert_eq!(
+            trust.check(&setup, &v("0.1.0-alpha.7")).unwrap_err(),
+            Problem::Untrusted
+        );
+    }
+    // The owner's signature doesn't stand in for Windows' own.
     assert_eq!(
-        trust.check(&setup, &v("0.1.0-alpha.7")).unwrap_err(),
+        all.check(&setup, &v("0.1.0-alpha.7")).unwrap_err(),
         Problem::Untrusted
     );
 }
@@ -499,6 +637,7 @@ fn waiting() -> (Job, PathBuf) {
     };
     fs::write(&job.app, "old").unwrap();
     fs::write(&job.setup, "setup").unwrap();
+    fs::write(owner::signature_of(&job.setup), GOOD).unwrap();
     (job, updates.join("work-time-update.exe"))
 }
 
@@ -588,7 +727,8 @@ fn the_helper_is_a_fresh_copy_of_the_installed_program_with_nothing_beside_it() 
     fs::create_dir(updates.join("work-time-update.exe.local")).unwrap();
     let staged = job.stage().unwrap();
     assert_eq!(fs::read(&helper).unwrap(), b"old");
-    assert_eq!(files(updates).len(), 2, "the setup and the helper");
+    assert_eq!(files(updates).len(), 3, "setup, signature and helper");
+    assert!(owner::signature_of(&job.setup).is_file());
     if cfg!(windows) {
         assert!(fs::write(&helper, "changed").is_err());
         assert!(fs::remove_file(&helper).is_err());
