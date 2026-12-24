@@ -407,6 +407,22 @@ try {
         if ([string]$_.Exception.Message -match "must be unsigned") { $stageRejected = $true } else { throw }
     }
     if (-not $stageRejected) { throw "Signed source was not rejected by SignPath staging" }
+    $existingStage = Join-Path $workDir "signpath-existing-stage"
+    New-Item -ItemType Directory -Force -Path $existingStage | Out-Null
+    $existingSentinel = Join-Path $existingStage "sentinel.txt"
+    "keep-existing-stage" | Set-Content -LiteralPath $existingSentinel -Encoding ascii
+    $stageRejected = $false
+    try {
+        & $stageScript -Source $appFixture -StagingDir $existingStage -Artifact installed -Version $fixtureVersion -TrustPath $tempTrust | Out-Null
+    }
+    catch {
+        if ([string]$_.Exception.Message -match "existing SignPath staging") { $stageRejected = $true } else { throw }
+    }
+    if (-not $stageRejected) { throw "Existing staging directory was not rejected by SignPath staging" }
+    if ((Get-Content -Raw -LiteralPath $existingSentinel).Trim() -cne "keep-existing-stage") {
+        throw "Existing staging directory contents changed after rejection"
+    }
+    $stageRejected = $false
     try {
         & $stageScript -Source $setupFixture -StagingDir (Join-Path $workDir "signpath-metadata-reject") -Artifact installed -Version $fixtureVersion -TrustPath $tempTrust | Out-Null
     }
@@ -501,6 +517,34 @@ try {
     $guardedSetup = Join-Path $workDir "guarded/$setupName"
     "guard-setup-sentinel" | Set-Content -LiteralPath $guardedSetup -Encoding ascii
     Assert-AcceptRejected -ReturnedDirectory $returnedSetup -Destination $guardedSetup -Artifact setup -Version $fixtureVersion -ReceiptPath $guardedReceipt -TrustPath $tempTrust -BuildInfoPath $wrongBuildInfo -Pattern "build-info version" -Label "Wrong build-info version SignPath setup"
+
+    $rollbackDir = Join-Path $workDir "rollback-after-placement"
+    New-Item -ItemType Directory -Force -Path $rollbackDir | Out-Null
+    $rollbackSetup = Join-Path $rollbackDir $setupName
+    "prior-setup-bytes" | Set-Content -LiteralPath $rollbackSetup -Encoding ascii
+    $rollbackInfo = Join-Path $rollbackDir "build-info.json"
+    @{
+        version           = $fixtureVersion
+        setup_exe         = $rollbackSetup
+        setup_exe_sha256  = ("a" * 64)
+        source_exe_sha256 = ("b" * 64)
+    } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $rollbackInfo -Encoding utf8
+    $rollbackReceipt = Join-Path $rollbackDir "setup-receipt.json"
+    "prior-receipt-bytes" | Set-Content -LiteralPath $rollbackReceipt -Encoding ascii
+    $rollbackReceiptHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $rollbackReceipt).Hash
+    $lockStream = [System.IO.File]::Open($rollbackInfo, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)
+    try {
+        Assert-AcceptRejected -ReturnedDirectory $returnedSetup -Destination $rollbackSetup -Artifact setup -Version $fixtureVersion -ReceiptPath $rollbackReceipt -TrustPath $tempTrust -BuildInfoPath $rollbackInfo -Pattern "being used|process cannot|sharing|denied" -Label "Locked build-info after placement"
+    }
+    finally {
+        $lockStream.Dispose()
+    }
+    if ((Get-FileHash -Algorithm SHA256 -LiteralPath $rollbackReceipt).Hash -cne $rollbackReceiptHash) {
+        throw "Rollback failure changed the prior receipt"
+    }
+    if (@(Get-ChildItem -LiteralPath $rollbackDir -Force | Where-Object { $_.Name -match '\.(accept|backup)-' }).Count -ne 0) {
+        throw "SignPath acceptance left temporary or backup files after rollback"
+    }
     Write-Output "selftest_stage=signpath_reject_done"
 
     Write-Output "windows_signing_selftest=ok valid=ok tampered_rejected=HashMismatch unsigned_rejected=ok wrong_publisher_rejected=ok missing_rfc3161_rejected=ok legacy_timestamp_rejected=ok version_metadata_rejected=ok missing_credentials_rejected=ok setup_fixture_verified=ok signpath_selftest=ok"

@@ -635,19 +635,30 @@ class SignPathProviderAndState(unittest.TestCase):
             "Copy-Item",
         ]:
             self.assertIn(expected, stage)
-        verify_index = accept.index("verify-windows-signature.ps1")
-        copy_index = accept.index("Copy-Item")
-        self.assertLess(verify_index, copy_index)
         for expected in [
             "ReparsePoint",
             "verify-windows-signature.ps1",
             "receipt.sha256",
-            "Move-Item",
             "BuildInfoPath",
             "setup_exe_sha256",
             "Get-FileHash",
+            "Commit-StagedFile",
+            "Restore-CommittedFile",
+            "-Path $tempDestination",
+            "Retained backups",
         ]:
             self.assertIn(expected, accept)
+        verify_index = accept.index("& $verifyScript -Path $tempDestination")
+        placement_index = accept.index(
+            "Commit-StagedFile -StagedPath $tempDestination -TargetPath $destinationFull"
+        )
+        receipt_commit_index = accept.index(
+            "Commit-StagedFile -StagedPath $tempReceipt -TargetPath $receiptFull"
+        )
+        self.assertLess(verify_index, placement_index)
+        self.assertLess(placement_index, receipt_commit_index)
+        self.assertIn("Refusing existing SignPath staging directory", stage)
+        self.assertNotIn("Remove-Item -LiteralPath $stageFull -Recurse", stage)
 
 
 class SigningWorkflowWiring(unittest.TestCase):
@@ -677,7 +688,7 @@ class SigningWorkflowWiring(unittest.TestCase):
         self.assertIn("test-windows-signing.ps1", job)
         self.assertLess(
             job.index("test-windows-signing.ps1"),
-            job.index("Build work-time release"),
+            job.index("Build Work Time release"),
         )
         self.assertLess(
             job.index("Sign Windows portable executable"),
@@ -786,6 +797,24 @@ class SigningWorkflowWiring(unittest.TestCase):
         self.assertIn(
             "windows_signing",
             (REPO / "packaging/rune/release.py").read_text(encoding="utf-8"),
+        )
+
+    def test_workflows_bind_release_version_as_data_before_shell_use(self):
+        for name, workflow in [
+            ("package", self.PACKAGE),
+            ("private", self.SETUP_WORKFLOW),
+        ]:
+            with self.subTest(workflow=name):
+                self.assertIn(
+                    "RELEASE_VERSION: ${{ steps.signing.outputs.release_version }}",
+                    workflow,
+                )
+                self.assertIn('--release-version "$env:RELEASE_VERSION"', workflow)
+                self.assertNotIn('--release-version "${{ inputs.release_version', workflow)
+                self.assertNotIn('-Version "${{ inputs.release_version', workflow)
+        self.assertIn(
+            "RELEASE_VERSION: ${{ steps.version.outputs.release_version }}",
+            self.PACKAGE.split("  release-assets:\n", 1)[1],
         )
 
     def test_signpath_steps_are_opt_in_pinned_read_only_and_ordered(self):

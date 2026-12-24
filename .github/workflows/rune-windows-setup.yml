@@ -85,23 +85,28 @@ jobs:
         shell: pwsh
         run: ./packaging/rune/test-windows-signing.ps1
 
+      - name: Check Windows signing contract
+        id: signing
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ inputs.release_version || '0.1.0-alpha.3' }}
+        run: |
+          $raw = python packaging/rune/windows_signing.py status --format github-output --release-version "$env:RELEASE_VERSION"
+          if ($LASTEXITCODE -ne 0) { throw "Windows signing contract check failed" }
+          foreach ($line in ($raw -split [Environment]::NewLine)) { if ($line) { Add-Content -Path $env:GITHUB_OUTPUT -Value $line } }
+
       - name: Build Work Time release
         shell: bash
         env:
           RUSTFLAGS: "-C target-feature=+crt-static"
-        run: python packaging/rune/build.py ${{ inputs.production && '--production' || '' }} --release-version "${{ inputs.release_version || '0.1.0-alpha.3' }}"
+          RELEASE_VERSION: ${{ steps.signing.outputs.release_version }}
+        run: python packaging/rune/build.py ${{ inputs.production && '--production' || '' }} --release-version "$RELEASE_VERSION"
 
       - name: Verify Windows app version metadata
         shell: pwsh
-        run: ./packaging/rune/check-windows-version.ps1 -Path rune/target/release/work-time.exe -Artifact installed -Version "${{ inputs.release_version || '0.1.0-alpha.3' }}"
-
-      - name: Check Windows signing contract
-        id: signing
-        shell: pwsh
-        run: |
-          $raw = python packaging/rune/windows_signing.py status --format github-output --release-version "${{ inputs.release_version || '0.1.0-alpha.3' }}"
-          if ($LASTEXITCODE -ne 0) { throw "Windows signing contract check failed" }
-          foreach ($line in ($raw -split [Environment]::NewLine)) { if ($line) { Add-Content -Path $env:GITHUB_OUTPUT -Value $line } }
+        env:
+          RELEASE_VERSION: ${{ steps.signing.outputs.release_version }}
+        run: ./packaging/rune/check-windows-version.ps1 -Path rune/target/release/work-time.exe -Artifact installed -Version "$env:RELEASE_VERSION"
 
       - name: Refuse unsupported SignPath provider in private handoff
         if: ${{ inputs.production && steps.signing.outputs.configured == 'true' && steps.signing.outputs.provider != 'local' }}
@@ -122,7 +127,7 @@ jobs:
         shell: pwsh
         env:
           REQUIRE_GUI: ${{ inputs.production && '1' || '0' }}
-          RELEASE_VERSION: ${{ inputs.release_version || '0.1.0-alpha.3' }}
+          RELEASE_VERSION: ${{ steps.signing.outputs.release_version }}
         run: |
           $params = @{
             Version = $env:RELEASE_VERSION
@@ -135,7 +140,9 @@ jobs:
 
       - name: Verify Windows setup version metadata
         shell: pwsh
-        run: ./packaging/rune/check-windows-version.ps1 -Path "windows-setup-out/WorkTime-${{ steps.signing.outputs.release_version }}-windows-x64-setup.exe" -Artifact setup -Version "${{ steps.signing.outputs.release_version }}"
+        env:
+          RELEASE_VERSION: ${{ steps.signing.outputs.release_version }}
+        run: ./packaging/rune/check-windows-version.ps1 -Path "windows-setup-out/WorkTime-$env:RELEASE_VERSION-windows-x64-setup.exe" -Artifact setup -Version "$env:RELEASE_VERSION"
 
       - name: Verify Windows setup signature
         if: ${{ inputs.production && steps.signing.outputs.configured == 'true' }}

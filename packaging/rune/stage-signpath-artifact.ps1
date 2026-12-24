@@ -50,9 +50,9 @@ if ([string]::IsNullOrWhiteSpace($stageFull) -or $stageFull -eq [System.IO.Path]
     throw "Refusing unsafe SignPath staging directory: $StagingDir"
 }
 if (Test-Path -LiteralPath $stageFull) {
-    Remove-Item -LiteralPath $stageFull -Recurse -Force
+    throw "Refusing existing SignPath staging directory: $StagingDir"
 }
-New-Item -ItemType Directory -Force -Path $stageFull | Out-Null
+New-Item -ItemType Directory -Path $stageFull | Out-Null
 $stagedPath = Join-Path $stageFull $FileName
 Copy-Item -LiteralPath $sourcePath -Destination $stagedPath -Force
 $sourceHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $sourcePath).Hash.ToLowerInvariant()
