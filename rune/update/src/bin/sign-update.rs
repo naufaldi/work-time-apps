@@ -3,13 +3,14 @@
 //! and sends no key.
 
 use std::error::Error;
+use std::ffi::OsString;
 use std::fs::{self, File};
-use std::io::Read;
-use std::path::PathBuf;
+use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 use sha2::{Digest, Sha256};
-use work_time_update::{Version, owner, release};
+use work_time_update::{Version, apply, owner, release};
 
 const USAGE: &str = "sign-update <setup> <its SHA-256> <minisign secret key> <minisign public key> [minisign program]";
 
@@ -45,9 +46,7 @@ fn run() -> Result<String> {
         .and_then(|k| owner::key(k.lines().last()?.trim()))
         .ok_or("the public key isn't a minisign Ed25519 key (minisign -G -E)")?;
 
-    let mut file = File::open(setup)?;
-    let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes)?;
+    let bytes = fs::read(setup)?;
     let sum: String = Sha256::digest(&bytes)
         .iter()
         .map(|b| format!("{b:02x}"))
@@ -62,6 +61,12 @@ fn run() -> Result<String> {
         return Err("the setup has no Windows signature yet. Sign it for Windows first".into());
     }
 
+    // minisign gets a copy of the bytes checked above, in a folder of its own, and its signature
+    // leaves that folder only once it is good. The file given can change meanwhile.
+    let desk = Desk::beside(setup)?;
+    let (copy, made) = (desk.0.join("setup.exe"), desk.0.join("setup.exe.minisig"));
+    fs::write(&copy, &bytes)?;
+    let held = apply::hold(&copy)?;
     let statement = owner::statement(&version);
     println!("Signing {statement}");
     let status = Command::new(&program)
@@ -69,20 +74,25 @@ fn run() -> Result<String> {
         .arg("-s")
         .arg(secret)
         .arg("-m")
-        .arg(setup)
+        .arg(&copy)
         .arg("-x")
-        .arg(&signature)
+        .arg(&made)
         .args(["-t", &statement])
         .status()
         .map_err(|e| format!("couldn't run {}: {e}", program.display()))?;
-    // The app's own check, on the file as it is now.
+    let text = fs::read_to_string(&made).unwrap_or_default();
     let good = status.success()
-        && fs::read(setup)? == bytes
-        && fs::read_to_string(&signature)
-            .is_ok_and(|s| owner::approve(&file, &s, std::slice::from_ref(&key), &version).is_ok());
+        && fs::read(&copy)? == bytes
+        && owner::approve(&held, &text, std::slice::from_ref(&key), &version).is_ok();
     if !good {
+        return Err("minisign failed, or the two keys aren't a pair".into());
+    }
+    let mut out = File::create_new(&signature)
+        .map_err(|e| format!("couldn't create {}: {e}", signature.display()))?;
+    if let Err(e) = out.write_all(text.as_bytes()).and_then(|()| out.sync_all()) {
+        drop(out);
         let _ = fs::remove_file(&signature);
-        return Err("minisign failed, the keys aren't a pair, or the setup changed".into());
+        return Err(e.into());
     }
     if !owner::keys().contains(&key) {
         println!("Note: this key isn't in owner-keys.json, so no app built from here accepts it.");
@@ -90,7 +100,7 @@ fn run() -> Result<String> {
     Ok(format!("Signed: {}", signature.display()))
 }
 
-fn version(setup: &std::path::Path) -> Option<Version> {
+fn version(setup: &Path) -> Option<Version> {
     let name = setup.file_name()?.to_str()?;
     let version: Version = name
         .strip_prefix("WorkTime-")?
@@ -100,27 +110,84 @@ fn version(setup: &std::path::Path) -> Option<Version> {
     (release::setup_name(&version) == name).then_some(version)
 }
 
-/// Whether a Windows program carries a signature at all. Packaging checks that it is a good one;
-/// its SHA-256 ties the two together.
+/// A new folder beside the setup, gone again when the tool ends.
+struct Desk(PathBuf);
+
+impl Desk {
+    fn beside(setup: &Path) -> Result<Self> {
+        let mut name = OsString::from(setup);
+        name.push(format!(".signing-{}", std::process::id()));
+        fs::create_dir(&name)?;
+        #[cfg(unix)]
+        fs::set_permissions(&name, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
+        Ok(Desk(name.into()))
+    }
+}
+
+impl Drop for Desk {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Whether a Windows program carries an Authenticode signature. Packaging checks that it is a
+/// good one; its SHA-256 ties the two together.
 fn windows_signed(bytes: &[u8]) -> bool {
-    let number = |at: usize| {
-        let four = bytes.get(at..at.checked_add(4)?)?;
-        Some(u32::from_le_bytes(four.try_into().ok()?) as usize)
+    signature_table(bytes).is_some_and(is_authenticode)
+}
+
+fn number(bytes: &[u8], at: usize) -> Option<usize> {
+    let four = bytes.get(at..at.checked_add(4)?)?;
+    usize::try_from(u32::from_le_bytes(four.try_into().ok()?)).ok()
+}
+
+fn signature_table(bytes: &[u8]) -> Option<&[u8]> {
+    let header = number(bytes, 0x3c)?;
+    let program = bytes.get(header..)?;
+    if !bytes.starts_with(b"MZ") || !program.starts_with(b"PE\0\0") {
+        return None;
+    }
+    // The fifth data directory, which comes later in 64-bit programs.
+    let entry = match number(program, 24)? & 0xffff {
+        0x10b => 24 + 96 + 4 * 8,
+        0x20b => 24 + 112 + 4 * 8,
+        _ => return None,
     };
-    let table = || {
-        let header = number(0x3c)?;
-        if bytes.get(..2)? != b"MZ" || bytes.get(header..header.checked_add(4)?)? != b"PE\0\0" {
+    let (at, size) = (number(program, entry)?, number(program, entry + 4)?);
+    bytes.get(at..at.checked_add(size)?)
+}
+
+/// The first record of the table: its length, revision 2.0, the PKCS#7 kind, and signed data
+/// with something in it.
+fn is_authenticode(table: &[u8]) -> bool {
+    const REVISION_AND_KIND: [u8; 4] = [0, 2, 2, 0];
+    const SIGNED_DATA: [u8; 11] = [6, 9, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 1, 7, 2];
+    let content = || {
+        let record = table.get(..number(table, 0)?)?;
+        if record.get(4..8)? != REVISION_AND_KIND {
             return None;
         }
-        // The fifth data directory, which comes later in 64-bit programs.
-        let start = match number(header + 24)? & 0xffff {
-            0x10b => header + 24 + 96 + 4 * 8,
-            0x20b => header + 24 + 112 + 4 * 8,
-            _ => return None,
-        };
-        Some((number(start)?, number(start + 4)?))
+        der(record.get(8..)?, 0x30)?
+            .strip_prefix(&SIGNED_DATA)
+            .and_then(|rest| der(rest, 0xa0))
+            .and_then(|inner| der(inner, 0x30))
     };
-    table().is_some_and(|(at, size)| {
-        at > 0 && size > 0 && at.checked_add(size).is_some_and(|end| end <= bytes.len())
-    })
+    content().is_some_and(|signed| !signed.is_empty())
+}
+
+/// The value of the DER element `bytes` starts with, if it is of this kind and all there.
+fn der(bytes: &[u8], kind: u8) -> Option<&[u8]> {
+    let (&found, rest) = bytes.split_first()?;
+    let (&first, rest) = rest.split_first()?;
+    let (size, value) = if first < 0x80 {
+        (usize::from(first), rest)
+    } else {
+        let (size, value) = rest.split_at_checked(usize::from(first & 0x7f))?;
+        if size.is_empty() || size.len() > 4 {
+            return None;
+        }
+        let size = size.iter().fold(0, |n, b| n << 8 | usize::from(*b));
+        (size, value)
+    };
+    (found == kind).then(|| value.get(..size)).flatten()
 }

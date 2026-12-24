@@ -367,6 +367,8 @@ fn an_owner_key_list_in_any_other_form_trusts_no_key() {
         format!(r#"{{"keys": "{OWNER}"}}"#),
         format!(r#"{{"keys": ["{OWNER}"], "also": 1}}"#),
         format!(r#"{{"keys": ["{OWNER}", "{OWNER}"]}}"#),
+        format!(r#"{{"keys": ["{STRANGER}"], "keys": ["{OWNER}"]}}"#),
+        format!(r#"[["{OWNER}"]]"#),
         format!(r#"{{"keys": ["{OWNER}", "RWshort"]}}"#),
         format!(r#"{{"keys": ["{OWNER}", null]}}"#),
         format!(r#"{{"keys": [" {OWNER}"]}}"#),
@@ -420,6 +422,10 @@ fn a_publisher_list_in_any_other_form_trusts_no_one() {
         format!(r#"[[{entry}]]"#),
         format!(r#"{{"publishers": [["{SUBJECT}", "{IDENTITY}"]]}}"#),
         format!(r#"{{"publishers": [{entry}, {entry}]}}"#),
+        format!(r#"{{"publishers": [], "publishers": [{entry}]}}"#),
+        format!(
+            r#"{{"publishers": [{{"subject": "{SUBJECT}", "identity": "{IDENTITY}", "identity": null}}]}}"#
+        ),
         format!(r#"{{"publishers": [{entry}, {{"subject": "CN=Another"}}]}}"#),
         format!(r#"{{"publishers": [{entry}, {{"subject": " CN=Another", "identity": null}}]}}"#),
         format!(r#"{{"publishers": [{entry}, {{"subject": "", "identity": null}}]}}"#),

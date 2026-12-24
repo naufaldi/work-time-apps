@@ -7,9 +7,9 @@ use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
 
 use minisign_verify::{PublicKey, Signature};
+use serde::Deserialize;
 use serde_json::Value;
 
-use crate::trust::fields;
 use crate::{Problem, Version, release};
 
 /// Far above a real signature (about 350 bytes).
@@ -26,13 +26,21 @@ pub fn keys() -> Vec<PublicKey> {
     pinned(PINNED)
 }
 
-/// A list with anything unexpected in it trusts no key.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct List {
+    keys: Vec<String>,
+}
+
+/// A list with anything unexpected in it, or a field twice, trusts no key.
 pub(crate) fn pinned(json: &str) -> Vec<PublicKey> {
     let list = || {
-        let json: Value = serde_json::from_str(json).ok()?;
+        let List { keys } = serde_json::from_str(json).ok()?;
+        // Reading into a struct also takes a plain array.
+        serde_json::from_str::<Value>(json).ok()?.as_object()?;
         let mut found = Vec::new();
-        for entry in fields(&json, ["keys"])?[0].as_array()? {
-            let key = key(entry.as_str()?)?;
+        for entry in keys {
+            let key = key(&entry)?;
             if found.contains(&key) {
                 return None;
             }

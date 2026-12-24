@@ -4,6 +4,7 @@ use std::fs::File;
 use std::path::Path;
 
 use minisign_verify::PublicKey;
+use serde::Deserialize;
 use serde_json::Value;
 
 use crate::owner::Approved;
@@ -12,7 +13,8 @@ use crate::{Problem, Version};
 /// Who may sign Work Time's setup, fixed when the app is built and never learned from a
 /// download. More than one lets a planned change of identity overlap. A foundation signs many
 /// projects under one name, so a publisher is never enough without the owner's signature.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Publisher {
     /// The signing certificate's whole subject, as PowerShell prints it.
     pub subject: String,
@@ -30,59 +32,40 @@ pub fn publishers() -> Vec<Publisher> {
     pinned(PINNED)
 }
 
-/// A list packaging would refuse trusts no one: the same rules as `load_trust` in
-/// `packaging/rune/windows_signing.py`, and one bad entry refuses all of them.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct List {
+    publishers: Vec<Publisher>,
+}
+
+/// A list packaging would refuse trusts no one: the rules of `load_trust` in
+/// `packaging/rune/windows_signing.py`, and no field twice. One bad entry refuses all of them.
 pub(crate) fn pinned(json: &str) -> Vec<Publisher> {
     let list = || {
-        let json: Value = serde_json::from_str(json).ok()?;
-        let entries = fields(&json, ["publishers"])?[0].as_array()?;
-        let mut found = Vec::new();
-        for entry in entries {
-            let publisher = publisher(entry)?;
-            if found.contains(&publisher) {
-                return None;
-            }
-            found.push(publisher);
-        }
-        Some(found)
+        let List { publishers } = serde_json::from_str(json).ok()?;
+        // Reading into a struct also takes a plain array, and a missing identity as null.
+        let shape: Value = serde_json::from_str(json).ok()?;
+        let named = |entry: &Value| entry.get("identity").is_some();
+        let whole = shape.get("publishers")?.as_array()?.iter().all(named);
+        let good = publishers
+            .iter()
+            .enumerate()
+            .all(|(n, p)| p.is_well_formed() && !publishers[..n].contains(p));
+        (whole && good).then_some(publishers)
     };
     list().unwrap_or_default()
 }
 
-fn publisher(entry: &Value) -> Option<Publisher> {
-    let [subject, identity] = fields(entry, ["subject", "identity"])?;
-    let subject = subject.as_str()?;
-    if subject.is_empty() || subject != subject.trim() {
-        return None;
+impl Publisher {
+    fn is_well_formed(&self) -> bool {
+        let number = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+        !self.subject.is_empty()
+            && self.subject == self.subject.trim()
+            && self
+                .identity
+                .as_ref()
+                .is_none_or(|id| id.contains('.') && id.split('.').all(number))
     }
-    let number = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
-    let identity = match identity {
-        Value::Null => None,
-        id => {
-            let id = id.as_str()?;
-            if !id.contains('.') || !id.split('.').all(number) {
-                return None;
-            }
-            Some(id.to_owned())
-        }
-    };
-    Some(Publisher {
-        subject: subject.to_owned(),
-        identity,
-    })
-}
-
-/// The values of an object that has exactly these keys.
-pub(crate) fn fields<'a, const N: usize>(
-    json: &'a Value,
-    keys: [&str; N],
-) -> Option<[&'a Value; N]> {
-    let object = json.as_object().filter(|o| o.len() == N)?;
-    let mut found = [json; N];
-    for (at, key) in found.iter_mut().zip(keys) {
-        *at = object.get(key)?;
-    }
-    Some(found)
 }
 
 /// What a signed setup says about itself.

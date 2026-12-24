@@ -212,7 +212,7 @@ impl Job {
 
 /// Opens a file so that others may read and run it but not write, rename or delete it (Windows
 /// only; elsewhere it is just opened).
-pub(crate) fn hold(file: &Path) -> io::Result<File> {
+pub fn hold(file: &Path) -> io::Result<File> {
     let mut options = OpenOptions::new();
     #[cfg(windows)]
     {
