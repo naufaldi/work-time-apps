@@ -16,10 +16,10 @@ PUBLISHER = "CN=Work Time Test Signer, O=Work Time Tests"
 VERSION = "0.1.0-alpha.5"
 
 
-def write_trust(root: Path, publishers=None) -> Path:
+def write_trust(root: Path, publishers=None, name="windows-trust.json") -> Path:
     if publishers is None:
         publishers = [{"subject": PUBLISHER, "identity": None}]
-    path = root / "windows-trust.json"
+    path = root / name
     path.write_text(json.dumps({"publishers": publishers}), encoding="utf-8")
     return path
 
@@ -76,7 +76,11 @@ def receipt(
         "version_info": {
             "product_name": "Work Time",
             "product_version": version,
-            "original_filename": f"WorkTime-{version}-windows-x64-setup.exe",
+            "original_filename": (
+                f"WorkTime-{version}-windows-x64-setup.exe"
+                if kind == "setup"
+                else "work-time.exe"
+            ),
         },
         "verified_at": "2026-12-23T15:30:00Z",
     }
@@ -103,9 +107,22 @@ class TrustContract(unittest.TestCase):
 
         self.assertTrue(SETTINGS_FILE.is_file(), "missing signing settings")
         settings = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
-        self.assertEqual(set(settings), {"schema", "timestamp_url"})
+        self.assertEqual(
+            set(settings), {"schema", "timestamp_url", "provider", "signpath"}
+        )
         self.assertEqual(settings["schema"], 1)
         self.assertIsInstance(settings["timestamp_url"], str)
+        self.assertEqual(settings["provider"], "local")
+        self.assertEqual(
+            settings["signpath"],
+            {
+                "organization_id": "",
+                "project_slug": "",
+                "signing_policy_slug": "",
+                "app_artifact_configuration_slug": "",
+                "setup_artifact_configuration_slug": "",
+            },
+        )
 
     def test_trust_loader_rejects_malformed_or_unreviewed_configuration(self):
         import windows_signing
@@ -424,6 +441,226 @@ class ReleaseSigningGuard(unittest.TestCase):
                 self._assemble(root, trust, inputs, receipts)
 
 
+    def test_configured_trust_rejects_portable_or_installed_version_metadata_mismatch(
+        self,
+    ):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            inputs = make_inputs(root / "in")
+            trust = write_trust(root)
+            for kind in ("portable", "installed"):
+                with self.subTest(kind=kind):
+                    receipts = self._write_receipts(root, inputs)
+                    data = json.loads(receipts[kind].read_text())
+                    data["version_info"]["original_filename"] = (
+                        f"WorkTime-{VERSION}-windows-x64-setup.exe"
+                    )
+                    receipts[kind].write_text(json.dumps(data))
+                    with self.assertRaises(ValueError):
+                        self._assemble(root, trust, inputs, receipts)
+                    receipts = self._write_receipts(root, inputs)
+                    data = json.loads(receipts[kind].read_text())
+                    data["version_info"]["product_version"] = "0.1.0"
+                    receipts[kind].write_text(json.dumps(data))
+                    with self.assertRaises(ValueError):
+                        self._assemble(root, trust, inputs, receipts)
+
+
+class SignPathProviderAndState(unittest.TestCase):
+    SIGNPATH_FIELDS = {
+        "organization_id": "org-123",
+        "project_slug": "work-time",
+        "signing_policy_slug": "release-signing",
+        "app_artifact_configuration_slug": "windows-app",
+        "setup_artifact_configuration_slug": "windows-setup",
+    }
+
+    def _settings(self, root: Path, **overrides) -> Path:
+        settings = {
+            "schema": 1,
+            "timestamp_url": "",
+            "provider": "signpath",
+            "signpath": dict(self.SIGNPATH_FIELDS),
+        }
+        settings.update(overrides)
+        path = root / "settings.json"
+        path.write_text(json.dumps(settings), encoding="utf-8")
+        return path
+
+    def test_signpath_requires_full_config_only_when_trust_is_configured(self):
+        import windows_signing
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            settings = windows_signing.load_signing_settings(self._settings(root))
+            self.assertEqual(settings["provider"], "signpath")
+            self.assertIsNone(
+                windows_signing.require_timestamp_url(
+                    settings, signing_configured=True
+                )
+            )
+            configured = windows_signing.require_signpath_config(
+                settings, trust_configured=True
+            )
+            self.assertEqual(configured["project_slug"], "work-time")
+            self.assertIsNone(
+                windows_signing.require_signpath_config(
+                    settings, trust_configured=False
+                )
+            )
+            missing = dict(self.SIGNPATH_FIELDS)
+            missing["setup_artifact_configuration_slug"] = ""
+            path = self._settings(root, signpath=missing)
+            settings = windows_signing.load_signing_settings(path)
+            self.assertIsNone(
+                windows_signing.require_signpath_config(
+                    settings, trust_configured=False
+                )
+            )
+            with self.assertRaises(ValueError):
+                windows_signing.require_signpath_config(
+                    settings, trust_configured=True
+                )
+            for bad in [
+                {"schema": 1, "timestamp_url": "", "provider": "azure"},
+                {
+                    "schema": 1,
+                    "timestamp_url": "",
+                    "provider": "signpath",
+                    "signpath": {**self.SIGNPATH_FIELDS, "extra": "x"},
+                },
+                {
+                    "schema": 1,
+                    "timestamp_url": "",
+                    "provider": "signpath",
+                    "signpath": {**self.SIGNPATH_FIELDS, "project_slug": "bad slug!"},
+                },
+                {
+                    "schema": 1,
+                    "timestamp_url": "",
+                    "provider": "signpath",
+                    "signpath": {**self.SIGNPATH_FIELDS, "organization_id": "x\ny"},
+                },
+            ]:
+                with self.subTest(bad=bad):
+                    path = root / "bad-settings.json"
+                    path.write_text(json.dumps(bad), encoding="utf-8")
+                    with self.assertRaises(ValueError):
+                        windows_signing.load_signing_settings(path)
+
+    def test_status_github_output_gates_integration_on_configured_trust(self):
+        import subprocess
+        import sys
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            empty_trust = write_trust(root, [], name="empty-trust.json")
+            configured_trust = write_trust(
+                root, [{"subject": PUBLISHER, "identity": None}]
+            )
+            settings = self._settings(root)
+            script = str(HERE / "windows_signing.py")
+
+            def run(trust, settings_path, release="0.1.0-alpha.5"):
+                return subprocess.run(
+                    [
+                        sys.executable,
+                        "-B",
+                        script,
+                        "status",
+                        "--trust",
+                        str(trust),
+                        "--settings",
+                        str(settings_path),
+                        "--format",
+                        "github-output",
+                        "--release-version",
+                        release,
+                    ],
+                    capture_output=True,
+                    text=True,
+                )
+
+            disabled = run(empty_trust, settings)
+            self.assertEqual(disabled.returncode, 0, disabled.stderr)
+            self.assertIn("configured=false", disabled.stdout.splitlines())
+            self.assertIn("provider=signpath", disabled.stdout.splitlines())
+
+            enabled = run(configured_trust, settings)
+            self.assertEqual(enabled.returncode, 0, enabled.stderr)
+            lines = enabled.stdout.splitlines()
+            for expected in [
+                "configured=true",
+                "provider=signpath",
+                "release_version=0.1.0-alpha.5",
+                "signpath_organization_id=org-123",
+                "signpath_project_slug=work-time",
+                "signpath_signing_policy_slug=release-signing",
+                "signpath_app_artifact_configuration_slug=windows-app",
+                "signpath_setup_artifact_configuration_slug=windows-setup",
+            ]:
+                self.assertIn(expected, lines)
+
+            missing = dict(self.SIGNPATH_FIELDS)
+            missing["organization_id"] = ""
+            missing_settings = self._settings(root, signpath=missing)
+            bad = run(configured_trust, missing_settings)
+            self.assertNotEqual(bad.returncode, 0)
+
+            bad_version = run(configured_trust, settings, release="../bad")
+            self.assertNotEqual(bad_version.returncode, 0)
+
+            local_settings = root / "local.json"
+            local_settings.write_text(
+                json.dumps(
+                    {
+                        "schema": 1,
+                        "timestamp_url": "http://timestamp.digicert.com",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            local = run(configured_trust, local_settings)
+            self.assertEqual(local.returncode, 0, local.stderr)
+            self.assertIn("provider=local", local.stdout.splitlines())
+
+    def test_accept_and_stage_scripts_verify_returned_files_before_copy(self):
+        stage = (HERE / "stage-signpath-artifact.ps1").read_text(encoding="utf-8")
+        accept = (HERE / "accept-signpath-artifact.ps1").read_text(encoding="utf-8")
+        for expected in [
+            "Get-AuthenticodeSignature",
+            "NotSigned",
+            "Assert-WindowsVersionInfo",
+            "Test-Path",
+            "Copy-Item",
+        ]:
+            self.assertIn(expected, stage)
+        for expected in [
+            "ReparsePoint",
+            "verify-windows-signature.ps1",
+            "receipt.sha256",
+            "BuildInfoPath",
+            "setup_exe_sha256",
+            "Get-FileHash",
+            "Commit-StagedFile",
+            "Restore-CommittedFile",
+            "-Path $tempDestination",
+            "Retained backups",
+        ]:
+            self.assertIn(expected, accept)
+        verify_index = accept.index("& $verifyScript -Path $tempDestination")
+        placement_index = accept.index(
+            "Commit-StagedFile -StagedPath $tempDestination -TargetPath $destinationFull"
+        )
+        receipt_commit_index = accept.index(
+            "Commit-StagedFile -StagedPath $tempReceipt -TargetPath $receiptFull"
+        )
+        self.assertLess(verify_index, placement_index)
+        self.assertLess(placement_index, receipt_commit_index)
+        self.assertIn("Refusing existing SignPath staging directory", stage)
+        self.assertNotIn("Remove-Item -LiteralPath $stageFull -Recurse", stage)
+
+
 class SigningWorkflowWiring(unittest.TestCase):
     PACKAGE = (REPO / ".github/workflows/rune-package.yml").read_text(
         encoding="utf-8"
@@ -451,7 +688,7 @@ class SigningWorkflowWiring(unittest.TestCase):
         self.assertIn("test-windows-signing.ps1", job)
         self.assertLess(
             job.index("test-windows-signing.ps1"),
-            job.index("Build work-time release"),
+            job.index("Build Work Time release"),
         )
         self.assertLess(
             job.index("Sign Windows portable executable"),
@@ -562,6 +799,86 @@ class SigningWorkflowWiring(unittest.TestCase):
             (REPO / "packaging/rune/release.py").read_text(encoding="utf-8"),
         )
 
+    def test_workflows_bind_release_version_as_data_before_shell_use(self):
+        for name, workflow in [
+            ("package", self.PACKAGE),
+            ("private", self.SETUP_WORKFLOW),
+        ]:
+            with self.subTest(workflow=name):
+                self.assertIn(
+                    "RELEASE_VERSION: ${{ steps.signing.outputs.release_version }}",
+                    workflow,
+                )
+                self.assertIn('--release-version "$env:RELEASE_VERSION"', workflow)
+                self.assertNotIn('--release-version "${{ inputs.release_version', workflow)
+                self.assertNotIn('-Version "${{ inputs.release_version', workflow)
+        self.assertIn(
+            "RELEASE_VERSION: ${{ steps.version.outputs.release_version }}",
+            self.PACKAGE.split("  release-assets:\n", 1)[1],
+        )
+
+    def test_signpath_steps_are_opt_in_pinned_read_only_and_ordered(self):
+        for job_name, next_name in [
+            ("windows-x64", "windows-x64-setup"),
+            ("windows-x64-setup", "macos-arm64"),
+        ]:
+            with self.subTest(job=job_name):
+                job = self.job(self.PACKAGE, job_name, next_name)
+                self.assertIn("actions: read", job)
+                self.assertIn("contents: read", job)
+                self.assertNotIn("contents: write", job)
+                self.assertNotIn("actions: write", job)
+                self.assertIn(
+                    "signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb",
+                    job,
+                )
+                self.assertIn("secrets.SIGNPATH_API_TOKEN", job)
+                self.assertIn("steps.signing.outputs.provider == 'signpath'", job)
+                self.assertIn("stage-signpath-artifact.ps1", job)
+                self.assertIn("accept-signpath-artifact.ps1", job)
+                self.assertIn("steps.signing.outputs.provider == 'local'", job)
+                upload = job.split("- name: Upload Windows package", 1)
+                if len(upload) == 2:
+                    signpath_part = job[: job.index("- name: Run core engine")]
+                    self.assertIn("signpath-app-unsigned", signpath_part)
+                self.assertNotIn("SIGNING_REQUIRED", job)
+        portable = self.job(self.PACKAGE, "windows-x64", "windows-x64-setup")
+        self.assertLess(
+            portable.index("Accept signed Windows app from SignPath"),
+            portable.index("Package portable zip"),
+        )
+        setup = self.job(self.PACKAGE, "windows-x64-setup", "macos-arm64")
+        self.assertLess(
+            setup.index("Accept signed Windows app from SignPath"),
+            setup.index("./packaging/windows-setup/build.ps1"),
+        )
+        self.assertLess(
+            setup.index("./packaging/windows-setup/build.ps1"),
+            setup.index("Sign Windows setup with SignPath"),
+        )
+        self.assertLess(
+            setup.index("Sign Windows setup with SignPath"),
+            setup.index("Accept signed Windows setup from SignPath"),
+        )
+        self.assertLess(
+            setup.index("Accept signed Windows setup from SignPath"),
+            setup.index("- name: Run isolated Windows install test"),
+        )
+        self.assertIn("-BuildInfoPath windows-setup-out/build-info.json", setup)
+        self.assertIn("check-windows-version.ps1", portable)
+        self.assertIn("check-windows-version.ps1", setup)
+        self.assertIn("--release-version", portable)
+        self.assertIn("--release-version", setup)
+
+    def test_private_handoff_workflow_refuses_signpath_and_never_uploads_plaintext(self):
+        wf = self.SETUP_WORKFLOW
+        self.assertNotIn("signpath/github-action-submit-signing-request", wf)
+        self.assertNotIn("SIGNPATH_API_TOKEN", wf)
+        self.assertIn("steps.signing.outputs.provider != 'local'", wf)
+        self.assertIn("Refuse unsupported SignPath", wf)
+        self.assertIn("--release-version", wf)
+        self.assertIn("check-windows-version.ps1", wf)
+
     def test_isolated_windows_signing_self_test_uses_throwaway_cert_and_cleans_up(
         self,
     ):
@@ -582,6 +899,9 @@ class SigningWorkflowWiring(unittest.TestCase):
             "unsigned",
             "RFC3161",
             "Remove-Item",
+            "stage-signpath-artifact.ps1",
+            "accept-signpath-artifact.ps1",
+            "signpath_selftest=ok",
         ):
             self.assertIn(expected, script)
         self.assertIn("test-windows-signing.ps1", self.PACKAGE)

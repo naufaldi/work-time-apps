@@ -6,6 +6,10 @@ import subprocess
 from pathlib import Path
 
 PRODUCTION_SHA256 = "e2a1a078615fe16dc50aac4850168f8f03642a6fb3e4782a623586e757d7573e"
+RELEASE_VERSION_PATTERN = re.compile(
+    r"^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
+    r"(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?$"
+)
 PE_SUBSYSTEM_OFFSET = 68
 PE32_MAGIC = 0x10B
 PE32_PLUS_MAGIC = 0x20B
@@ -62,6 +66,24 @@ def production_settings(env, approved):
             "Production account settings have not been approved or have changed"
         )
     return settings
+
+
+def validate_release_version(version):
+    if not isinstance(version, str) or not RELEASE_VERSION_PATTERN.fullmatch(version):
+        raise ValueError(f"Invalid release version: {version!r}")
+    return version
+
+
+def prepare_windows_version(version, target_dir=Path("rune/target")):
+    path = Path(target_dir) / "windows-version.txt"
+    if version is None:
+        if path.exists():
+            path.unlink()
+        return None
+    version = validate_release_version(version)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(version + "\n", encoding="utf-8")
+    return path
 
 
 def build_environment(source, production):
@@ -122,6 +144,7 @@ def verify_windows_subsystem(payload, expected=WINDOWS_GUI_SUBSYSTEM):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--production", action="store_true")
+    parser.add_argument("--release-version", default=None)
     parser.add_argument("--verify-windows-exe", metavar="PATH")
     parser.add_argument(
         "--expect-subsystem",
@@ -143,6 +166,10 @@ def main():
         print(f"windows_subsystem={subsystem} ({SUBSYSTEM_NAMES[subsystem]})")
         print(f"sha256={hashlib.sha256(payload).hexdigest()}")
         return
+    if args.release_version is not None:
+        validate_release_version(args.release_version)
+    if os.name == "nt":
+        prepare_windows_version(args.release_version)
     env = build_environment(os.environ, args.production)
     subprocess.run(
         [

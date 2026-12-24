@@ -1,4 +1,12 @@
 {
   "schema": 1,
-  "timestamp_url": ""
+  "timestamp_url": "",
+  "provider": "local",
+  "signpath": {
+    "organization_id": "",
+    "project_slug": "",
+    "signing_policy_slug": "",
+    "app_artifact_configuration_slug": "",
+    "setup_artifact_configuration_slug": ""
+  }
 }

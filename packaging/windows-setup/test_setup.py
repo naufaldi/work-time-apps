@@ -134,9 +134,18 @@ class SetupWorkflow(unittest.TestCase):
             )
             self.assertRegex(WORKFLOW, pattern)
         self.assertIn(
-            "python packaging/rune/build.py ${{ inputs.production && '--production' || '' }}",
+            "RELEASE_VERSION: ${{ inputs.release_version || '0.1.0-alpha.3' }}",
             WORKFLOW,
         )
+        self.assertIn(
+            "RELEASE_VERSION: ${{ steps.signing.outputs.release_version }}",
+            WORKFLOW,
+        )
+        self.assertIn(
+            "python packaging/rune/build.py ${{ inputs.production && '--production' || '' }} --release-version \"$RELEASE_VERSION\"",
+            WORKFLOW,
+        )
+        self.assertNotIn('--release-version "${{ inputs.release_version', WORKFLOW)
 
     def test_production_requires_the_console_free_build(self):
         self.assertIn(

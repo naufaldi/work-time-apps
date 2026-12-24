@@ -251,6 +251,7 @@ def assemble(
             artifact="portable",
             trust=trust,
             expected_sha256=sha256_file(sources[names["windows_exe"]]),
+            version=version,
         )
         setup = _require_receipt(
             windows_setup_receipt,
@@ -266,6 +267,7 @@ def assemble(
             artifact="installed",
             trust=trust,
             expected_sha256=windows_installed_sha256,
+            version=version,
         )
         subjects = {
             portable["publisher_subject"],

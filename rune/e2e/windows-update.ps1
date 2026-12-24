@@ -174,8 +174,20 @@ try {
     $cases = Join-Path $work "cases"
     New-Item -ItemType Directory -Path $cases | Out-Null
     $copy = { param($Name, $From) $to = Join-Path $cases "$Name.exe"; Copy-Item -LiteralPath $From -Destination $to; $to }
-    $good = & $copy "good" $unsigned
-    Set-Signature $good $ours
+    # The good one goes through packaging's own SignPath steps, with the test publisher signing in
+    # SignPath's place: what they accept is the finished setup the owner gets.
+    $packaging = Join-Path $PSScriptRoot "../../packaging/rune"
+    $packaged = Join-Path $work "packaged"
+    Copy-Item -Recurse -LiteralPath (Split-Path -Parent $unsigned) -Destination $packaged
+    $final = Join-Path $packaged (Split-Path -Leaf $unsigned)
+    $trust = Join-Path $work "windows-trust.json"
+    @{ publishers = @(@{ subject = $ours.Subject; identity = $null }) } | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath $trust -Encoding utf8NoBOM
+    $returned = Join-Path $work "returned"
+    & "$packaging/stage-signpath-artifact.ps1" -Source $final -StagingDir $returned -Artifact setup -Version $new -TrustPath $trust | Out-Host
+    Set-Signature (Join-Path $returned (Split-Path -Leaf $final)) $ours
+    & "$packaging/accept-signpath-artifact.ps1" -ReturnedDirectory $returned -Destination $final -Artifact setup -Version $new -TrustPath $trust -ReceiptPath (Join-Path $packaged "windows-setup-signing.json") -BuildInfoPath (Join-Path $packaged "build-info.json") | Out-Host
+    $finalSha = (Get-Content -Raw -LiteralPath (Join-Path $packaged "build-info.json") | ConvertFrom-Json).setup_exe_sha256
+    $good = & $copy "good" $final
     $wrong = & $copy "another-publisher" $unsigned
     Set-Signature $wrong $other
     $fake = & $copy "copycat-name" $unsigned
@@ -207,11 +219,12 @@ try {
     Copy-Item -LiteralPath $unsigned -Destination $finished
     $said = & $Sign $finished (Get-Sha $finished) $owner.Secret $owner.File $minisign 2>&1 | Out-String
     if ($LASTEXITCODE -eq 0 -or -not $said.Contains("no Windows signature yet")) { throw "the owner's tool signed a setup without a Windows signature: $said" }
-    Copy-Item -LiteralPath $good -Destination $finished -Force
-    $said = & $Sign $finished (Get-Sha $good) $stranger.Secret $owner.File $minisign 2>&1 | Out-String
+    Copy-Item -LiteralPath $final -Destination $finished -Force
+    $said = & $Sign $finished $finalSha $stranger.Secret $owner.File $minisign 2>&1 | Out-String
     if ($LASTEXITCODE -eq 0 -or (Test-Path "$finished.minisig")) { throw "the owner's tool kept a signature by another key: $said" }
-    & $Sign $finished (Get-Sha $good) $owner.Secret $owner.File $minisign | Out-Host
-    Assert-Equal $LASTEXITCODE 0 "the owner's tool on the finished setup"
+    & $Sign $finished $finalSha $owner.Secret $owner.File $minisign | Out-Host
+    Assert-Equal $LASTEXITCODE 0 "the owner's tool on the setup packaging accepted"
+    Assert-Equal (Get-Sha $finished).ToLowerInvariant() $finalSha "the setup after the owner signed it"
     Copy-Item -LiteralPath "$finished.minisig" -Destination "$good.minisig"
     Copy-Item -LiteralPath "$finished.minisig" -Destination $EvidenceDir
 

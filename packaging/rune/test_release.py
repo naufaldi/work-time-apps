@@ -279,9 +279,18 @@ class RunePackageWorkflow(unittest.TestCase):
             setup_body,
         )
         self.assertIn(
-            "python packaging/rune/build.py ${{ inputs.production && '--production' || '' }}",
+            "RELEASE_VERSION: ${{ inputs.release_version || '0.1.0-alpha.5' }}",
             setup_body,
         )
+        self.assertIn(
+            "RELEASE_VERSION: ${{ steps.signing.outputs.release_version }}",
+            setup_body,
+        )
+        self.assertIn(
+            "python packaging/rune/build.py ${{ inputs.production && '--production' || '' }} --release-version \"$RELEASE_VERSION\"",
+            setup_body,
+        )
+        self.assertNotIn('--release-version "${{ inputs.release_version', setup_body)
         release_job = workflow.split("  release-assets:\n", 1)[1]
         self.assertRegex(release_job, r"needs:\s*\[[^\]]*windows-x64-setup[^\]]*\]")
         self.assertIn("name: rune-windows-x64-setup-production", release_job)

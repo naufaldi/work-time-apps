@@ -50,7 +50,7 @@ Apps learn keys only when they are built, never from a download. Copies built be
 ## Sign a release
 
 1. Finish Windows signing first. The file must not change afterwards, because the owner signs its exact bytes.
-2. Take the setup and its SHA-256 from the packaging run that verified the Windows signature. Copy the setup to the offline computer and carry the SHA-256 separately from the file.
+2. Take the setup and its line in `SHA256SUMS.txt` from the production run's `work-time-release-assets` artifact. That run verified the Windows signature of these exact bytes, whether the signer was SignPath or a local certificate. Copy the setup to the offline computer and carry the SHA-256 separately from the file.
 3. Sign it:
 
    ```sh

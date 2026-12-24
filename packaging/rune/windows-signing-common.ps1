@@ -265,3 +265,55 @@ function Get-PeSignatureTimestamp {
         detail = $detail
     }
 }
+
+function Get-WindowsVersionInfo {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Path
+    )
+
+    $resolved = (Resolve-Path -LiteralPath $Path -ErrorAction Stop).Path
+    $item = Get-Item -LiteralPath $resolved
+    if (-not (Test-Path -LiteralPath $resolved -PathType Leaf) -or $item.Length -eq 0) {
+        throw "Missing or empty Windows file: $Path"
+    }
+    $fileInfo = $item.VersionInfo
+    return [ordered]@{
+        product_name      = ([string]$fileInfo.ProductName).TrimEnd()
+        product_version   = ([string]$fileInfo.ProductVersion).TrimEnd()
+        original_filename = ([string]$fileInfo.OriginalFilename).TrimEnd()
+    }
+}
+
+function Assert-WindowsVersionInfo {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Path,
+        [Parameter(Mandatory = $true)]
+        [ValidateSet("installed", "portable", "setup")]
+        [string]$Artifact,
+        [Parameter(Mandatory = $true)]
+        [string]$Version
+    )
+
+    if ($Version -notmatch '^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?$') {
+        throw "Windows metadata verification requires a valid release version"
+    }
+    $info = Get-WindowsVersionInfo -Path $Path
+    $expectedOriginal = if ($Artifact -ceq "setup") {
+        "WorkTime-$Version-windows-x64-setup.exe"
+    }
+    else {
+        "work-time.exe"
+    }
+    if ($info.product_name -cne "Work Time") {
+        throw "VersionInfo ProductName mismatch: '$($info.product_name)'"
+    }
+    if ($info.product_version -cne $Version) {
+        throw "VersionInfo ProductVersion mismatch: '$($info.product_version)' expected '$Version'"
+    }
+    if ($info.original_filename -cne $expectedOriginal) {
+        throw "VersionInfo OriginalFilename mismatch: '$($info.original_filename)' expected '$expectedOriginal'"
+    }
+    return $info
+}

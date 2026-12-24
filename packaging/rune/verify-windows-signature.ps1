@@ -21,10 +21,8 @@ $resolved = (Resolve-Path -LiteralPath $Path).Path
 if (-not (Test-Path -LiteralPath $resolved -PathType Leaf) -or (Get-Item -LiteralPath $resolved).Length -eq 0) {
     throw "Missing or empty Windows artifact: $Path"
 }
-if ($Artifact -eq "setup") {
-    if ($Version -notmatch '^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?$') {
-        throw "Setup signature verification requires a valid release version"
-    }
+if ($Version -notmatch '^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?$') {
+    throw "Windows signature verification requires a valid release version"
 }
 
 $signature = Get-AuthenticodeSignature -LiteralPath $resolved
@@ -89,25 +87,7 @@ if (-not $timestampDetails.token_trusted) {
     throw "Windows RFC3161 timestamp signer certificate chain is not trusted: $($timestampDetails.detail)"
 }
 
-$versionInfo = $null
-if ($Artifact -eq "setup") {
-    $fileInfo = (Get-Item -LiteralPath $resolved).VersionInfo
-    $versionInfo = [ordered]@{
-        product_name      = ([string]$fileInfo.ProductName).TrimEnd()
-        product_version   = ([string]$fileInfo.ProductVersion).TrimEnd()
-        original_filename = ([string]$fileInfo.OriginalFilename).TrimEnd()
-    }
-    if ($versionInfo.product_name -cne "Work Time") {
-        throw "Setup VersionInfo ProductName mismatch: '$($versionInfo.product_name)'"
-    }
-    if ($versionInfo.product_version -cne $Version) {
-        throw "Setup VersionInfo ProductVersion mismatch: '$($versionInfo.product_version)' expected '$Version'"
-    }
-    $expectedOriginal = "WorkTime-$Version-windows-x64-setup.exe"
-    if ($versionInfo.original_filename -cne $expectedOriginal) {
-        throw "Setup VersionInfo OriginalFilename mismatch: '$($versionInfo.original_filename)' expected '$expectedOriginal'"
-    }
-}
+$versionInfo = Assert-WindowsVersionInfo -Path $resolved -Artifact $Artifact -Version $Version
 
 $receipt = [ordered]@{
     schema            = 1
