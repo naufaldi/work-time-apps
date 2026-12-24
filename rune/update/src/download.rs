@@ -1,10 +1,11 @@
-//! The two requests Work Time makes: GitHub's public release list, and one setup file.
+//! The requests Work Time makes: GitHub's public release list, one setup file and its signature.
 
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use crate::owner::{SIGNATURE_MAX, signature_of};
 use crate::release::{Listed, newest, setup_name};
 use crate::{Problem, Release, Version};
 
@@ -67,7 +68,7 @@ impl Source {
         serde_json::from_reader(answer.into_reader().take(LIST_MAX)).map_err(|_| Problem::Offline)
     }
 
-    /// Saves the release's setup in `dir`. The file has its real name only once every byte the
+    /// Saves the release's setup in `dir`, with the owner's signature beside it. The file has its real name only once every byte the
     /// release promised is on disk. `progress` hears the bytes so far.
     pub fn fetch(
         &self,
@@ -79,15 +80,19 @@ impl Source {
         let name = setup_name(&release.version);
         let part = dir.join(format!("{name}.part"));
         let url = format!("{}/v{}/{name}", self.files, release.version);
-        let answer = self
-            .agent()
-            .get(&url)
-            .call()
-            .map_err(|_| Problem::Offline)?;
+        let get = |url: &str| self.agent().get(url).call().map_err(|_| Problem::Offline);
+        let mut signature = Vec::new();
+        get(&format!("{url}.minisig"))?
+            .into_reader()
+            .take(SIGNATURE_MAX)
+            .read_to_end(&mut signature)
+            .map_err(|_| Problem::Incomplete)?;
+        let answer = get(&url)?;
         fs::create_dir_all(dir).map_err(|_| Problem::Storage)?;
         let done = save(answer.into_reader(), &part, release.size, progress, wanted);
         let done = done.and_then(|()| {
             let whole = dir.join(&name);
+            fs::write(signature_of(&whole), &signature).map_err(|_| Problem::Storage)?;
             fs::rename(&part, &whole).map_err(|_| Problem::Storage)?;
             Ok(whole)
         });

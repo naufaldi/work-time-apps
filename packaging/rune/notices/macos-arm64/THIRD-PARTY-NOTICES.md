@@ -56,6 +56,7 @@ notices are in `RUNE-LICENSE.txt` and `RUNE-THIRD-PARTY-NOTICES.md`.
 | litemap | 0.8.3 | Unicode-3.0 | [crates.io](https://crates.io/crates/litemap/0.8.3) | `THIRD-PARTY-LICENSES/litemap-0.8.3/` |
 | log | 0.4.35 | MIT OR Apache-2.0 | [crates.io](https://crates.io/crates/log/0.4.35) | `THIRD-PARTY-LICENSES/log-0.4.35/` |
 | memchr | 2.8.4 | Unlicense OR MIT | [crates.io](https://crates.io/crates/memchr/2.8.4) | `THIRD-PARTY-LICENSES/memchr-2.8.4/` |
+| minisign-verify | 0.3.2 | MIT | [crates.io](https://crates.io/crates/minisign-verify/0.3.2) | `THIRD-PARTY-LICENSES/minisign-verify-0.3.2/` |
 | miniz_oxide | 0.9.1 | MIT OR Zlib OR Apache-2.0 | [crates.io](https://crates.io/crates/miniz_oxide/0.9.1) | `THIRD-PARTY-LICENSES/miniz_oxide-0.9.1/` |
 | num-traits | 0.2.19 | MIT OR Apache-2.0 | [crates.io](https://crates.io/crates/num-traits/0.2.19) | `THIRD-PARTY-LICENSES/num-traits-0.2.19/` |
 | once_cell | 1.21.4 | MIT OR Apache-2.0 | [crates.io](https://crates.io/crates/once_cell/1.21.4) | `THIRD-PARTY-LICENSES/once_cell-1.21.4/` |

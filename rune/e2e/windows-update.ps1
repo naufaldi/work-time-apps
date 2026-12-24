@@ -1,13 +1,16 @@
 # The installed Windows update flow on a throwaway computer (a hosted runner): install an older
 # test version, then update it from inside the app. Refused, offline and failing updates must
 # leave the old version working; the good one must keep the data. Two test certificates are made
-# here and trusted on this computer only; nothing is published and no real identity is used. The
-# signatures get their timestamps from a public service, which sees only a hash.
+# here and trusted on this computer only, and the owner's minisign keys are made and thrown away
+# here too; nothing is published and no real identity is used. The Windows signatures get their
+# timestamps from a public service, which sees only a hash.
 param(
     # Built with `--features e2e-update`.
     [Parameter(Mandatory = $true)][string]$Exe,
     # `cargo build -p work-time-update --example verify-setup`.
     [Parameter(Mandatory = $true)][string]$Verify,
+    # `cargo build -p work-time-update --bin sign-update`.
+    [Parameter(Mandatory = $true)][string]$Sign,
     [Parameter(Mandatory = $true)][string]$EvidenceDir
 )
 
@@ -73,6 +76,27 @@ function New-Setup([string]$Version, [string]$Program, [string]$To) {
     return Join-Path $To "WorkTime-$Version-windows-x64-setup.exe"
 }
 
+# The official minisign, pinned by its hash.
+function Get-Minisign {
+    $zip = Join-Path $work "minisign.zip"
+    Invoke-WebRequest "https://github.com/jedisct1/minisign/releases/download/2.0.1/minisign-2.0.1-win64.zip" -OutFile $zip -UseBasicParsing
+    if ((Get-Sha $zip) -ne "c96dba875b7b8ad9c0e5f1341182ee1854f03f8b0315dfd7faa39a9770297bf9") { throw "minisign isn't the pinned release" }
+    Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $work "minisign")
+    return Join-Path $work "minisign\minisign-win64\x86_64\minisign.exe"
+}
+function New-OwnerKey([string]$Name) {
+    $key = Join-Path $work $Name
+    & $minisign -G -E -W -p "$key.pub" -s "$key.key" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "couldn't make the $Name key" }
+    return @{ Secret = "$key.key"; File = "$key.pub"; Public = (Get-Content "$key.pub")[-1].Trim() }
+}
+# An owner's signature on any file, without the tool's own checks.
+function Set-OwnerSignature([string]$Path, $Key, [string]$As = $new, [string[]]$Also = @()) {
+    $line = "naufaldi/work-time-apps v$As windows-x64-setup WorkTime-$As-windows-x64-setup.exe"
+    & $minisign -S @Also -s $Key.Secret -m $Path -x "$Path.minisig" -t $line | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "couldn't sign $Path as the owner" }
+}
+
 function Get-App { Get-Process -Name "work-time", "work-time-update" -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $app -and $_.MainWindowHandle -ne 0 } | Select-Object -First 1 }
 function Get-Elements {
     $process = Get-App
@@ -111,7 +135,10 @@ function Start-Server {
     $script:server = Start-Process python -ArgumentList "-m", "http.server", $port, "--bind", "127.0.0.1", "--directory", "`"$site`"" -PassThru -WindowStyle Hidden
     $null = Wait-For { try { (Invoke-WebRequest "http://127.0.0.1:$port/list" -UseBasicParsing).StatusCode -eq 200 } catch { $false } } "the release server"
 }
-function Publish-Setup([string]$From) { Copy-Item -LiteralPath $From -Destination $offered -Force }
+function Publish-Setup([string]$From) {
+    Copy-Item -LiteralPath $From -Destination $offered -Force
+    Copy-Item -LiteralPath "$From.minisig" -Destination "$offered.minisig" -Force
+}
 $database = Join-Path $data "profiles\local\work-time.db"
 $otherDatabase = Join-Path $data "profiles\synthetic-account\work-time.db"
 function Get-Rows([string]$Path, [string]$Query) {
@@ -171,21 +198,56 @@ try {
     }
     $program = & $copy "signed-program-not-setup" $newExe
 
-    Assert-Equal (& $Verify $good $new $ours.Subject $profileOurs) "accepted" "the publisher's own setup"
-    foreach ($file in $unsigned, $wrong, $fake, $neighbour, $tampered, $cut, $relabelled, $unstamped, $legacy, $program) {
-        Assert-Equal (& $Verify $file $new $ours.Subject $profileOurs) "Untrusted" "check of $(Split-Path -Leaf $file)"
+    # The owner signs the finished setup with the tool, offline in real life.
+    $minisign = Get-Minisign
+    $owner = New-OwnerKey "owner"
+    $stranger = New-OwnerKey "stranger"
+    $desk = New-Item -ItemType Directory -Path (Join-Path $work "desk")
+    $finished = Join-Path $desk "WorkTime-$new-windows-x64-setup.exe"
+    Copy-Item -LiteralPath $unsigned -Destination $finished
+    $said = & $Sign $finished (Get-Sha $finished) $owner.Secret $owner.File $minisign 2>&1 | Out-String
+    if ($LASTEXITCODE -eq 0 -or -not $said.Contains("no Windows signature yet")) { throw "the owner's tool signed a setup without a Windows signature: $said" }
+    Copy-Item -LiteralPath $good -Destination $finished -Force
+    $said = & $Sign $finished (Get-Sha $good) $stranger.Secret $owner.File $minisign 2>&1 | Out-String
+    if ($LASTEXITCODE -eq 0 -or (Test-Path "$finished.minisig")) { throw "the owner's tool kept a signature by another key: $said" }
+    & $Sign $finished (Get-Sha $good) $owner.Secret $owner.File $minisign | Out-Host
+    Assert-Equal $LASTEXITCODE 0 "the owner's tool on the finished setup"
+    Copy-Item -LiteralPath "$finished.minisig" -Destination "$good.minisig"
+    Copy-Item -LiteralPath "$finished.minisig" -Destination $EvidenceDir
+
+    # Files Windows accepts from a trusted publisher, without the owner's word for this release.
+    $unapproved = & $copy "no-owner-signature" $good
+    $foreign = & $copy "another-owner" $good
+    Set-OwnerSignature $foreign $stranger
+    $renamed = & $copy "owner-signed-as-older-version" $good
+    Set-OwnerSignature $renamed $owner $old
+    $dated = & $copy "owner-old-signature-format" $good
+    Set-OwnerSignature $dated $owner $new @("-l")
+    $resigned = & $copy "changed-after-the-owner" $unsigned
+    Set-Signature $resigned $ours
+    Copy-Item -LiteralPath "$good.minisig" -Destination "$resigned.minisig"
+    # The owner's signature on files Windows, or their own details, must still refuse.
+    foreach ($file in $unsigned, $wrong, $fake, $tampered, $cut, $relabelled, $unstamped, $legacy, $neighbour, $program) { Set-OwnerSignature $file $owner }
+
+    # A shared publisher: its name is all the app knows, as with a signing foundation.
+    Assert-Equal (& $Verify $good $new $owner.Public $ours.Subject) "accepted" "the owner-signed setup from a shared publisher"
+    foreach ($file in $unapproved, $foreign, $renamed, $dated, $resigned, $unsigned, $wrong, $fake, $tampered, $cut, $relabelled, $unstamped, $legacy, $program) {
+        Assert-Equal (& $Verify $file $new $owner.Public $ours.Subject) "Untrusted" "check of $(Split-Path -Leaf $file)"
     }
-    Assert-Equal (& $Verify $good $new $ours.Subject $profileOther) "Untrusted" "the same setup when another project is expected"
-    Assert-Equal (& $Verify $good $new $ours.Subject "1.3.6.1.5.5.7.3.3") "Untrusted" "an identity every signer has"
-    Assert-Equal (& $Verify $good $new $ours.Subject) "Untrusted" "a publisher name alone"
+    Assert-Equal (& $Verify $good $new $stranger.Public $ours.Subject) "Untrusted" "the same setup when another owner is expected"
+    # A publisher with an identity of its own: that must match too.
+    Assert-Equal (& $Verify $good $new $owner.Public $ours.Subject $profileOurs) "accepted" "the owner-signed setup from the pinned project"
+    Assert-Equal (& $Verify $neighbour $new $owner.Public $ours.Subject $profileOurs) "Untrusted" "another project's certificate under the same name"
+    Assert-Equal (& $Verify $good $new $owner.Public $ours.Subject $profileOther) "Untrusted" "the same setup when another project is expected"
 
     $port = 18973
     $folder = New-Item -ItemType Directory -Path (Join-Path $site "v$new")
     $offered = Join-Path $folder "WorkTime-$new-windows-x64-setup.exe"
     $listing = @(@{ tag_name = "v$new"; draft = $false; prerelease = $true
-            assets = @(@{ name = (Split-Path -Leaf $offered); size = (Get-Item $good).Length }) })
+            assets = @(@{ name = (Split-Path -Leaf $offered); size = (Get-Item $good).Length },
+                @{ name = "$(Split-Path -Leaf $offered).minisig"; size = (Get-Item "$good.minisig").Length }) })
     ConvertTo-Json -InputObject $listing -Depth 5 | Set-Content -LiteralPath (Join-Path $site "list") -Encoding utf8NoBOM
-    @{ list = "http://127.0.0.1:$port/list"; files = "http://127.0.0.1:$port"; subject = $ours.Subject; identity = $profileOurs } |
+    @{ list = "http://127.0.0.1:$port/list"; files = "http://127.0.0.1:$port"; subject = $ours.Subject; owner = $owner.Public } |
         ConvertTo-Json | Set-Content -LiteralPath (Join-Path $data "update-test.json") -Encoding utf8NoBOM
     Publish-Setup $tampered
     Start-Server
@@ -230,7 +292,7 @@ try {
     Wait-Text "You have $old."
     Save-Screen "1-available"
     Invoke-Button "Download update"
-    Wait-Text "isn't signed by Work Time's publisher"
+    Wait-Text "couldn't be verified as Work Time's"
     Save-Screen "2-tampered-refused"
     Assert-OldVersion "after a tampered download"
     Assert-Equal @(Get-ChildItem (Join-Path $data "updates") -ErrorAction SilentlyContinue).Count 0 "files left from the refused download"
@@ -240,12 +302,20 @@ try {
     Wait-Text "The download couldn't start."
     Save-Screen "3-offline"
 
-    # A file the setup must replace is in use, so it fails after it has begun.
-    Publish-Setup $good
+    # A setup Windows trusts from the right publisher, signed by someone other than the owner.
+    Publish-Setup $foreign
     Start-Server
     Invoke-Button "Try again"
+    Wait-Text "couldn't be verified as Work Time's"
+    Save-Screen "4-another-owner-refused"
+    Assert-OldVersion "after another owner's download"
+    Assert-Equal @(Get-ChildItem (Join-Path $data "updates") -ErrorAction SilentlyContinue).Count 0 "files left from another owner's download"
+
+    # A file the setup must replace is in use, so it fails after it has begun.
+    Publish-Setup $good
+    Invoke-Button "Try again"
     Wait-Text "Work Time closes, updates and opens again."
-    Save-Screen "4-ready"
+    Save-Screen "5-ready"
     $first = (Get-App).Id
     $busy = [IO.File]::Open((Join-Path $installDir "LICENSES\LICENSE"), "Open", "Read", "None")
     try {
@@ -256,7 +326,7 @@ try {
     Invoke-Button "Update: Work Time $new wasn't installed"
     Wait-Text "The setup didn't finish. You still have $old."
     Start-Sleep -Seconds 1
-    Save-Screen "5-setup-failed"
+    Save-Screen "6-setup-failed"
     Assert-OldVersion "after a failed setup"
     Assert-Equal (Get-Todos) "Synthetic to-do" "the to-dos after a failed setup"
     Assert-Equal (Get-History) $history "the history after a failed setup"
@@ -274,7 +344,7 @@ try {
     Invoke-Button $chip
     Wait-Text "Version $new"
     Start-Sleep -Seconds 1
-    Save-Screen "6-updated"
+    Save-Screen "7-updated"
     Assert-Equal (Get-Todos) "Synthetic to-do" "the to-dos after the update"
     Assert-Equal (Get-Content -Raw (Join-Path $data "ai-limits.json")) '{"claude":true}' "the settings after the update"
     Assert-Equal (Get-History) $history "the history after the update"
@@ -295,7 +365,7 @@ try {
     Wait-Text "Open release page"
     Assert-Equal (Get-Todos) "Synthetic to-do" "the to-dos behind the temporary copy"
     Start-Sleep -Seconds 1
-    Save-Screen "7-repair"
+    Save-Screen "8-repair"
     Say "windows_update=passed"
 }
 catch {

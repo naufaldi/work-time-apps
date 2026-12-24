@@ -34,6 +34,8 @@ struct Server {
     asked: Arc<Mutex<Vec<String>>>,
     /// While set, a download stops halfway and waits.
     hold: Arc<AtomicBool>,
+    /// The owner hasn't signed these releases.
+    unsigned: Arc<AtomicBool>,
 }
 
 const BODY: &[u8] = &[7; 2_000_000];
@@ -51,16 +53,19 @@ impl Server {
             versions: Arc::new(Mutex::new(versions.to_vec())),
             asked: Arc::default(),
             hold: Arc::default(),
+            unsigned: Arc::default(),
         };
-        let (versions, asked, hold) = (
+        let (versions, asked, hold, unsigned) = (
             server.versions.clone(),
             server.asked.clone(),
             server.hold.clone(),
+            server.unsigned.clone(),
         );
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
                 let (versions, asked, hold) = (versions.clone(), asked.clone(), hold.clone());
-                std::thread::spawn(move || answer(stream, &versions, &asked, &hold));
+                let unsigned = unsigned.load(Ordering::SeqCst);
+                std::thread::spawn(move || answer(stream, &versions, &asked, &hold, unsigned));
             }
         });
         server
@@ -76,6 +81,7 @@ fn answer(
     versions: &Mutex<Vec<&str>>,
     asked: &Mutex<Vec<String>>,
     hold: &AtomicBool,
+    unsigned: bool,
 ) {
     let mut request = [0; 4096];
     let n = stream.read(&mut request).unwrap_or(0);
@@ -91,13 +97,19 @@ fn answer(
         .unwrap()
         .iter()
         .map(|v| {
+            let setup = format!("WorkTime-{v}-windows-x64-setup.exe");
+            let mut assets = vec![serde_json::json!({"name": setup, "size": BODY.len()})];
+            if !unsigned {
+                assets.push(serde_json::json!({"name": format!("{setup}.minisig"), "size": 300}));
+            }
             serde_json::json!({"tag_name": format!("v{v}"), "draft": false, "prerelease": true,
-                "assets": [{"name": format!("WorkTime-{v}-windows-x64-setup.exe"),
-                            "size": BODY.len()}]})
+                "assets": assets})
         })
         .collect();
     let body = if path == "/list" {
         serde_json::to_vec(&list).unwrap()
+    } else if path.ends_with(".minisig") {
+        b"signature".to_vec()
     } else {
         BODY.to_vec()
     };
@@ -108,7 +120,7 @@ fn answer(
     let (first, rest) = body.split_at(body.len() / 2);
     let _ = stream.write_all(head.as_bytes());
     let _ = stream.write_all(first);
-    while path != "/list" && hold.load(Ordering::SeqCst) {
+    while path.ends_with(".exe") && hold.load(Ordering::SeqCst) {
         std::thread::sleep(Duration::from_millis(10));
     }
     let _ = stream.write_all(rest);
@@ -233,8 +245,11 @@ fn a_newer_version_is_offered_downloaded_and_installed_only_when_asked() {
     wait_for(&mut rig, "Work Time closes, updates and opens again.");
     assert_eq!(
         server.asked()[1..],
-        [format!("/v0.1.0-alpha.7/{SETUP}")],
-        "one download"
+        [
+            format!("/v0.1.0-alpha.7/{SETUP}.minisig"),
+            format!("/v0.1.0-alpha.7/{SETUP}")
+        ],
+        "the owner's signature and one download"
     );
     assert!(
         service.leaving_for().is_none(),
@@ -340,14 +355,14 @@ fn an_untrusted_download_is_deleted_and_can_be_tried_again() {
     wait_for(&mut rig, AVAILABLE);
     click(&mut rig, AVAILABLE);
     click(&mut rig, "Download update");
-    wait_for(&mut rig, "isn't signed by Work Time's publisher");
+    wait_for(&mut rig, "couldn't be verified as Work Time's");
     assert!(says(&rig, "You still have 0.1.0-alpha.6."));
     assert!(!button(&rig, "Restart to update"));
     assert_eq!(service.ready(), None);
     assert_eq!(left_in(&base.join("updates")), Vec::<PathBuf>::new());
     click(&mut rig, "Try again");
-    wait_for(&mut rig, "isn't signed by Work Time's publisher");
-    assert_eq!(server.asked().len(), 3);
+    wait_for(&mut rig, "couldn't be verified as Work Time's");
+    assert_eq!(server.asked().len(), 5);
     rig.quit();
 }
 
@@ -477,6 +492,7 @@ fn a_build_without_a_publisher_names_the_version_but_downloads_nothing() {
     let server = Server::start(&["0.1.0-alpha.7"]);
     let no_publisher = Authenticode {
         publishers: Vec::new(),
+        owner: Vec::new(),
     };
     let service = Updates::new(
         &base,
@@ -492,6 +508,35 @@ fn a_build_without_a_publisher_names_the_version_but_downloads_nothing() {
     service.download(T0);
     after_a_check(&mut rig);
     assert_eq!(server.asked(), ["/list"]);
+    rig.quit();
+}
+
+#[test]
+fn a_release_the_owner_has_not_signed_is_only_linked_until_it_is() {
+    let base = temp_dir();
+    let server = Server::start(&["0.1.0-alpha.7"]);
+    server.unsigned.store(true, Ordering::SeqCst);
+    let service = updates(&base, &server, Ok(()));
+    let mut rig = launch(&base, T0, service.clone());
+    wait_for(&mut rig, AVAILABLE);
+    click(&mut rig, AVAILABLE);
+    assert!(says(&rig, "This version has to be installed by hand."));
+    assert!(button(&rig, "Open release page"));
+    assert!(!button(&rig, "Download update"));
+    service.download(T0);
+    after_a_check(&mut rig);
+    assert_eq!(server.asked(), ["/list"]);
+
+    server.unsigned.store(false, Ordering::SeqCst);
+    rig.sleep(13 * 60 * MIN);
+    for _ in 0..400 {
+        rig.sync();
+        if button(&rig, "Download update") {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(button(&rig, "Download update"));
     rig.quit();
 }
 
@@ -624,13 +669,14 @@ fn updates_renders() {
         wait_for(&mut rig, AVAILABLE);
         click(&mut rig, AVAILABLE);
         click(&mut rig, "Download update");
-        wait_for(&mut rig, "isn't signed by");
+        wait_for(&mut rig, "couldn't be verified as");
         shot(&mut rig, "untrusted");
         rig.quit();
 
         let base = temp_dir();
         let bare = Authenticode {
             publishers: Vec::new(),
+            owner: Vec::new(),
         };
         let service = Updates::new(
             &base,
@@ -642,6 +688,14 @@ fn updates_renders() {
         wait_for(&mut rig, AVAILABLE);
         click(&mut rig, AVAILABLE);
         shot(&mut rig, "no-publisher");
+        rig.quit();
+
+        let base = temp_dir();
+        server.unsigned.store(true, Ordering::SeqCst);
+        let mut rig = Rig::launch_with(&base, T0, size, updates(&base, &server, Ok(())));
+        wait_for(&mut rig, AVAILABLE);
+        click(&mut rig, AVAILABLE);
+        shot(&mut rig, "not-owner-signed");
         rig.quit();
 
         let base = temp_dir();
