@@ -18,7 +18,7 @@ The current public build is [v0.1.0-alpha.5](https://github.com/naufaldi/work-ti
 
 Install steps, checksums and the Windows license notices are on the [release page](https://github.com/naufaldi/work-time-apps/releases/tag/v0.1.0-alpha.5): [INSTALL.md](https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.5/INSTALL.md), [SHA256SUMS.txt](https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.5/SHA256SUMS.txt) and [WorkTime-0.1.0-alpha.5-windows-x64-LICENSES.zip](https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.5/WorkTime-0.1.0-alpha.5-windows-x64-LICENSES.zip).
 
-These are early test builds. The Windows setup and exe are unsigned and use the GUI subsystem, so no console window opens; the macOS app is ad-hoc signed and not notarized. SmartScreen or Gatekeeper may block the first launch. If your OS blocks it, don't disable its security controls; build from source or wait for a signed build. See [Release status](#release-status) for what is not ready yet.
+These are early test builds. The Windows setup and exe are unsigned and use the GUI subsystem, so no console window opens; the macOS app is ad-hoc signed and not notarized. SmartScreen or Gatekeeper may block the first launch. If your OS blocks it, don't disable its security controls; build from source or wait for a signed build. See [Code signing policy](#code-signing-policy), [Privacy Policy](PRIVACY.md) and [Release status](#release-status) for signing status, data handling and what is not ready yet.
 
 ### Inside the app
 
@@ -29,6 +29,16 @@ _Today: open to-dos and completed work keep their Pomodoros and partial minutes.
 ![Work Time Activity tab: tracking off with an Enable tracking button, the main tabs Today, Scene, History, Activity and Water, and the week of 21 to 27 December 2026 with Previous week and Next week controls.](docs/screenshots/activity.png)
 
 _Activity on `main`: now a main tab beside Today, Scene, History and Water. Tracking stays off until you press Enable tracking, and saved weeks remain reachable while tracking is off._
+
+## Code signing policy
+
+Work Time is applying to the [SignPath Foundation](https://signpath.org/) for free code signing of its Windows x64 releases (the standalone/portable executable, the per-user setup installer and the app executable it wraps). Until SignPath approves the project and a signed Windows build passes verification, the current Windows downloads remain unsigned; this section and the release notes will be updated only after that verification.
+
+Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+- **Committers and reviewers:** [@naufaldi](https://github.com/naufaldi), repository owner and maintainer.
+- **Approvers:** [@naufaldi](https://github.com/naufaldi); every signing request requires manual approval in SignPath.
+- **Privacy policy:** [PRIVACY.md](PRIVACY.md), covering local data, optional account/sync services, update checks and third-party providers.
 
 ## What it does
 
@@ -69,6 +79,8 @@ Signing in is optional; local work stays offline. With sync configured, the Acco
 Work Time is one native window built in Rust on Rune. Closing the window hides it to the tray (the menu bar on macOS) while the timer keeps running. The tray shows the clock and timer actions. Desktop notifications follow focus, breaks and water reminders. On compact window sizes, the header wraps into two rows and keeps the live clock visible.
 
 ## Privacy and local data
+
+See [PRIVACY.md](PRIVACY.md) for the complete privacy policy, including optional account and sync providers, update checks and deletion. In summary:
 
 Work Time is local-first. The timer, to-do ledger, History, Activity and Water work offline without an account. Each profile is a folder of SQLite files on this computer.
 
