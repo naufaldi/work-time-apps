@@ -279,7 +279,7 @@ class RunePackageWorkflow(unittest.TestCase):
             setup_body,
         )
         self.assertIn(
-            "python packaging/rune/build.py ${{ inputs.production && '--production' || '' }}",
+            "python packaging/rune/build.py ${{ inputs.production && '--production' || '' }} --release-version \"${{ inputs.release_version || '0.1.0-alpha.5' }}\"",
             setup_body,
         )
         release_job = workflow.split("  release-assets:\n", 1)[1]

@@ -15,6 +15,15 @@ VERSION_PATTERN = re.compile(
     r"(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?$"
 )
 TIMESTAMP_URL_PATTERN = re.compile(r"^https?://[A-Za-z0-9.-]+(?::[0-9]+)?(?:/\S*)?$")
+SAFE_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+PROVIDERS = ("local", "signpath")
+SIGNPATH_KEYS = (
+    "organization_id",
+    "project_slug",
+    "signing_policy_slug",
+    "app_artifact_configuration_slug",
+    "setup_artifact_configuration_slug",
+)
 ARTIFACTS = ("setup", "portable", "installed")
 
 
@@ -68,10 +77,16 @@ def load_trust(path=None):
 def load_signing_settings(path=None):
     path = Path(path) if path is not None else DEFAULT_SETTINGS_PATH
     data = _read_json(path, "Windows signing settings")
-    if not isinstance(data, dict) or set(data) != {"schema", "timestamp_url"}:
-        raise ValueError(
-            "Windows signing settings require schema and timestamp_url only"
-        )
+    if not isinstance(data, dict):
+        raise ValueError("Windows signing settings must be a JSON object")
+    required = {"schema", "timestamp_url"}
+    allowed = required | {"provider", "signpath"}
+    missing = sorted(required - set(data))
+    if missing:
+        raise ValueError(f"Windows signing settings missing: {', '.join(missing)}")
+    unknown = sorted(set(data) - allowed)
+    if unknown:
+        raise ValueError(f"Unsupported Windows signing settings keys: {', '.join(unknown)}")
     schema = data["schema"]
     if isinstance(schema, bool) or schema != SCHEMA:
         raise ValueError(f"Unsupported Windows signing settings schema: {schema!r}")
@@ -80,18 +95,54 @@ def load_signing_settings(path=None):
         raise ValueError("Windows signing timestamp_url must be a string")
     if timestamp_url and not TIMESTAMP_URL_PATTERN.fullmatch(timestamp_url):
         raise ValueError(f"Invalid Windows signing timestamp_url: {timestamp_url!r}")
-    return {"timestamp_url": timestamp_url}
+    provider = data.get("provider", "local")
+    if provider not in PROVIDERS:
+        raise ValueError(f"Unsupported Windows signing provider: {provider!r}")
+    signpath = data.get("signpath")
+    if signpath is None:
+        signpath = dict.fromkeys(SIGNPATH_KEYS, "")
+    if not isinstance(signpath, dict) or set(signpath) != set(SIGNPATH_KEYS):
+        raise ValueError(
+            "Windows signing signpath must contain exactly: " + ", ".join(SIGNPATH_KEYS)
+        )
+    normalized_signpath = {}
+    for key in SIGNPATH_KEYS:
+        value = signpath[key]
+        if not isinstance(value, str):
+            raise ValueError(f"Windows signing signpath.{key} must be a string")
+        if value and not SAFE_ID_PATTERN.fullmatch(value):
+            raise ValueError(f"Invalid Windows signing signpath.{key}: {value!r}")
+        normalized_signpath[key] = value
+    return {
+        "schema": SCHEMA,
+        "timestamp_url": timestamp_url,
+        "provider": provider,
+        "signpath": normalized_signpath,
+    }
 
 
 def require_timestamp_url(settings, *, signing_configured):
     timestamp_url = settings["timestamp_url"]
     if timestamp_url:
         return timestamp_url
-    if signing_configured:
+    if settings["provider"] == "local" and signing_configured:
         raise ValueError(
             "Windows signing is configured but windows-signing.json has no timestamp_url"
         )
     return None
+
+
+def require_signpath_config(settings, *, trust_configured):
+    if settings["provider"] != "signpath" or not trust_configured:
+        return None
+    fields = settings["signpath"]
+    missing = [key for key in SIGNPATH_KEYS if not fields[key]]
+    if missing:
+        raise ValueError(
+            "SignPath signing is configured but windows-signing.json is missing: "
+            + ", ".join(missing)
+        )
+    return fields
 
 
 def _validate_sha256(value, label):
@@ -162,19 +213,22 @@ def validate_receipt(
     ):
         raise ValueError(f"{label} is missing a verified RFC 3161 timestamp")
 
-    if artifact == "setup":
-        if not isinstance(version, str) or not VERSION_PATTERN.fullmatch(version):
-            raise ValueError(f"{label} requires a valid release version")
-        version_info = receipt.get("version_info")
-        if not isinstance(version_info, dict):
-            raise ValueError(f"{label} is missing setup VersionInfo")
-        if version_info.get("product_name") != "Work Time":
-            raise ValueError(f"{label} has the wrong ProductName")
-        if version_info.get("product_version") != version:
-            raise ValueError(f"{label} has the wrong ProductVersion")
-        expected_original = f"WorkTime-{version}-windows-x64-setup.exe"
-        if version_info.get("original_filename") != expected_original:
-            raise ValueError(f"{label} has the wrong OriginalFilename")
+    if not isinstance(version, str) or not VERSION_PATTERN.fullmatch(version):
+        raise ValueError(f"{label} requires a valid release version")
+    version_info = receipt.get("version_info")
+    if not isinstance(version_info, dict):
+        raise ValueError(f"{label} is missing VersionInfo")
+    if version_info.get("product_name") != "Work Time":
+        raise ValueError(f"{label} has the wrong ProductName")
+    if version_info.get("product_version") != version:
+        raise ValueError(f"{label} has the wrong ProductVersion")
+    expected_original = (
+        f"WorkTime-{version}-windows-x64-setup.exe"
+        if artifact == "setup"
+        else "work-time.exe"
+    )
+    if version_info.get("original_filename") != expected_original:
+        raise ValueError(f"{label} has the wrong OriginalFilename")
     return receipt
 
 
@@ -190,23 +244,51 @@ def read_receipt(path, *, artifact, trust, expected_sha256, version=None):
     )
 
 
+def status_payload(trust, settings, *, release_version=""):
+    if release_version and not VERSION_PATTERN.fullmatch(release_version):
+        raise ValueError(f"Invalid release version: {release_version!r}")
+    required_timestamp = require_timestamp_url(
+        settings, signing_configured=trust["configured"]
+    )
+    signpath = require_signpath_config(settings, trust_configured=trust["configured"])
+    return {
+        "configured": trust["configured"],
+        "publishers": len(trust["publishers"]),
+        "provider": settings["provider"],
+        "timestamp_url": required_timestamp or "",
+        "release_version": release_version,
+        "signpath": signpath or dict.fromkeys(SIGNPATH_KEYS, ""),
+    }
+
+
+def github_output_lines(payload):
+    lines = [
+        f"configured={'true' if payload['configured'] else 'false'}",
+        f"provider={payload['provider']}",
+        f"release_version={payload['release_version']}",
+    ]
+    for key in SIGNPATH_KEYS:
+        lines.append(f"signpath_{key}={payload['signpath'][key]}")
+    return "\n".join(lines) + "\n"
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("command", choices=["status"])
     parser.add_argument("--trust", default=None)
     parser.add_argument("--settings", default=None)
+    parser.add_argument("--format", choices=["json", "github-output"], default="json")
+    parser.add_argument("--release-version", default="")
     args = parser.parse_args()
     trust = load_trust(args.trust)
     settings = load_signing_settings(args.settings)
-    require_timestamp_url(settings, signing_configured=trust["configured"])
-    print(
-        json.dumps(
-            {
-                "configured": trust["configured"],
-                "publishers": len(trust["publishers"]),
-            }
-        )
+    payload = status_payload(
+        trust, settings, release_version=args.release_version or ""
     )
+    if args.format == "github-output":
+        print(github_output_lines(payload), end="")
+    else:
+        print(json.dumps(payload))
 
 
 if __name__ == "__main__":

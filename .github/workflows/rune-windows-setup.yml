@@ -14,6 +14,9 @@ on:
       - "packaging/rune/verify-windows-signature.ps1"
       - "packaging/rune/test-windows-signing.ps1"
       - "packaging/rune/test-windows-signing.iss"
+      - "packaging/rune/check-windows-version.ps1"
+      - "packaging/rune/stage-signpath-artifact.ps1"
+      - "packaging/rune/accept-signpath-artifact.ps1"
       - "packaging/rune/test_windows_signing.py"
       - "packaging/rune/Rune-LICENSE.txt"
       - "packaging/rune/Rune-THIRD_PARTY_NOTICES.md"
@@ -86,26 +89,34 @@ jobs:
         shell: bash
         env:
           RUSTFLAGS: "-C target-feature=+crt-static"
-        run: python packaging/rune/build.py ${{ inputs.production && '--production' || '' }}
+        run: python packaging/rune/build.py ${{ inputs.production && '--production' || '' }} --release-version "${{ inputs.release_version || '0.1.0-alpha.3' }}"
+
+      - name: Verify Windows app version metadata
+        shell: pwsh
+        run: ./packaging/rune/check-windows-version.ps1 -Path rune/target/release/work-time.exe -Artifact installed -Version "${{ inputs.release_version || '0.1.0-alpha.3' }}"
 
       - name: Check Windows signing contract
         id: signing
         shell: pwsh
         run: |
-          $raw = python packaging/rune/windows_signing.py status
+          $raw = python packaging/rune/windows_signing.py status --format github-output --release-version "${{ inputs.release_version || '0.1.0-alpha.3' }}"
           if ($LASTEXITCODE -ne 0) { throw "Windows signing contract check failed" }
-          $status = $raw | ConvertFrom-Json
-          "configured=$($status.configured.ToString().ToLowerInvariant())" | Add-Content -Path $env:GITHUB_OUTPUT
+          foreach ($line in ($raw -split [Environment]::NewLine)) { if ($line) { Add-Content -Path $env:GITHUB_OUTPUT -Value $line } }
+
+      - name: Refuse unsupported SignPath provider in private handoff
+        if: ${{ inputs.production && steps.signing.outputs.configured == 'true' && steps.signing.outputs.provider != 'local' }}
+        shell: pwsh
+        run: throw "SignPath signing runs only in the public release packaging workflow; this private encrypted handoff requires the local certificate adapter until an approved confidential artifact flow exists"
 
       - name: Sign Windows setup app executable
-        if: ${{ inputs.production && steps.signing.outputs.configured == 'true' }}
+        if: ${{ inputs.production && steps.signing.outputs.configured == 'true' && steps.signing.outputs.provider == 'local' }}
         shell: pwsh
         run: ./packaging/rune/sign-windows.ps1 -Path rune/target/release/work-time.exe
 
       - name: Verify Windows setup app signature
         if: ${{ inputs.production && steps.signing.outputs.configured == 'true' }}
         shell: pwsh
-        run: ./packaging/rune/verify-windows-signature.ps1 -Path rune/target/release/work-time.exe -Artifact installed -ReceiptPath windows-setup-out/windows-app-signing.json
+        run: ./packaging/rune/verify-windows-signature.ps1 -Path rune/target/release/work-time.exe -Artifact installed -Version "${{ steps.signing.outputs.release_version }}" -ReceiptPath windows-setup-out/windows-app-signing.json
 
       - name: Build per-user setup
         shell: pwsh
@@ -119,8 +130,12 @@ jobs:
             OutputDir = "windows-setup-out"
           }
           if ($env:REQUIRE_GUI -eq "1") { $params.RequireGuiSubsystem = $true }
-          if ($env:REQUIRE_GUI -eq "1" -and "${{ steps.signing.outputs.configured }}" -eq "true") { $params.Sign = $true }
+          if ($env:REQUIRE_GUI -eq "1" -and "${{ steps.signing.outputs.configured }}" -eq "true" -and "${{ steps.signing.outputs.provider == 'local' }}" -eq "true") { $params.Sign = $true }
           ./packaging/windows-setup/build.ps1 @params
+
+      - name: Verify Windows setup version metadata
+        shell: pwsh
+        run: ./packaging/rune/check-windows-version.ps1 -Path "windows-setup-out/WorkTime-${{ steps.signing.outputs.release_version }}-windows-x64-setup.exe" -Artifact setup -Version "${{ steps.signing.outputs.release_version }}"
 
       - name: Verify Windows setup signature
         if: ${{ inputs.production && steps.signing.outputs.configured == 'true' }}

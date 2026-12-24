@@ -134,7 +134,7 @@ class SetupWorkflow(unittest.TestCase):
             )
             self.assertRegex(WORKFLOW, pattern)
         self.assertIn(
-            "python packaging/rune/build.py ${{ inputs.production && '--production' || '' }}",
+            "python packaging/rune/build.py ${{ inputs.production && '--production' || '' }} --release-version \"${{ inputs.release_version || '0.1.0-alpha.3' }}\"",
             WORKFLOW,
         )
 
