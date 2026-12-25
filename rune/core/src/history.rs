@@ -42,12 +42,20 @@ pub(crate) fn overlap(start: i64, end: i64, from: i64, to: i64) -> i64 {
     (end.min(to) - start.max(from)).max(0)
 }
 
+pub(crate) struct Segment {
+    pub(crate) start: i64,
+    pub(crate) end: i64,
+    pub(crate) task_id: Option<String>,
+    pub(crate) task_title: Option<String>,
+}
+
 pub(crate) struct Session {
     pub(crate) id: String,
     pub(crate) this_device: bool,
     pub(crate) category: String,
     pub(crate) started_at: i64,
     pub(crate) ended_at: i64,
+    pub(crate) credit_day: Option<String>,
     pub(crate) completed: bool,
     pub(crate) gap_id: Option<String>,
     pub(crate) gap_start: Option<i64>,
@@ -55,7 +63,7 @@ pub(crate) struct Session {
     pub(crate) extra_min: i64,
     pub(crate) task_id: Option<String>,
     pub(crate) task_title: Option<String>,
-    pub(crate) segments: Vec<(i64, i64)>,
+    pub(crate) segments: Vec<Segment>,
 }
 
 impl Session {
@@ -63,7 +71,7 @@ impl Session {
         let segs: i64 = self
             .segments
             .iter()
-            .map(|&(s, e)| overlap(s, e, from, to))
+            .map(|seg| overlap(seg.start, seg.end, from, to))
             .sum();
         let extra = match self.gap_start {
             Some(g) if g >= from && g < to => self.extra_min * 60_000,
@@ -87,13 +95,13 @@ impl Engine {
         let conn = self.conn();
         let mut stmt = conn.prepare(
             "SELECT s.id, s.device_id, s.category, s.started_at, COALESCE(s.ended_at, s.started_at), s.outcome,
-                    gp.start, COALESCE(gp.extra_min, 0),
-                    (SELECT t.title FROM segments g LEFT JOIN tasks t ON t.id = g.task_id AND t.deleted = 0
-                       WHERE g.session_id = s.id ORDER BY g.end DESC, g.id DESC LIMIT 1),
-                    gp.id, gp.end,
-                    (SELECT t.id FROM segments g LEFT JOIN tasks t ON t.id = g.task_id AND t.deleted = 0
-                       WHERE g.session_id = s.id ORDER BY g.end DESC, g.id DESC LIMIT 1)
-             FROM sessions s LEFT JOIN gaps gp ON gp.session_id = s.id
+                    s.credit_day, gp.start, COALESCE(gp.extra_min, 0), t.title, gp.id, gp.end, t.id
+             FROM sessions s
+             LEFT JOIN gaps gp ON gp.session_id = s.id
+             LEFT JOIN tasks t ON t.id = (
+               SELECT g.task_id FROM segments g WHERE g.session_id = s.id
+               ORDER BY g.end DESC, g.id DESC LIMIT 1
+             ) AND t.deleted = 0
              WHERE s.outcome != 'running'
                AND (EXISTS (SELECT 1 FROM segments g WHERE g.session_id = s.id AND g.end > ?1 AND g.start < ?2)
                     OR (gp.start >= ?1 AND gp.start < ?2 AND gp.extra_min > 0))
@@ -109,21 +117,34 @@ impl Engine {
                     started_at: r.get(3)?,
                     ended_at: r.get(4)?,
                     completed: r.get::<_, String>(5)? == "completed",
-                    gap_start: r.get(6)?,
-                    extra_min: r.get(7)?,
-                    task_title: r.get(8)?,
-                    gap_id: r.get(9)?,
-                    gap_end: r.get(10)?,
-                    task_id: r.get(11)?,
+                    credit_day: r.get(6)?,
+                    gap_start: r.get(7)?,
+                    extra_min: r.get(8)?,
+                    task_title: r.get(9)?,
+                    gap_id: r.get(10)?,
+                    gap_end: r.get(11)?,
+                    task_id: r.get(12)?,
                     segments: Vec::new(),
                 })
             })?
             .collect::<Result<Vec<_>, _>>()?;
-        let mut seg_stmt =
-            conn.prepare("SELECT start, end FROM segments WHERE session_id = ?1 ORDER BY start")?;
+        let mut seg_stmt = conn.prepare(
+            "SELECT g.start, g.end,
+                    CASE WHEN t.deleted = 0 THEN t.id END,
+                    CASE WHEN t.deleted = 0 THEN t.title END
+             FROM segments g LEFT JOIN tasks t ON t.id = g.task_id
+             WHERE g.session_id = ?1 ORDER BY g.start, g.id",
+        )?;
         for s in &mut sessions {
             s.segments = seg_stmt
-                .query_map([&s.id], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .query_map([&s.id], |r| {
+                    Ok(Segment {
+                        start: r.get(0)?,
+                        end: r.get(1)?,
+                        task_id: r.get(2)?,
+                        task_title: r.get(3)?,
+                    })
+                })?
                 .collect::<Result<Vec<_>, _>>()?;
         }
         Ok(sessions)

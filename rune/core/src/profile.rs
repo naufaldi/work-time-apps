@@ -47,15 +47,8 @@ fn cleanup_marker(base: &Path) -> PathBuf {
     base.join("signout-pending.json")
 }
 
-fn remove_file(path: &Path) -> Result<(), String> {
-    match std::fs::remove_file(path) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
-        _ => Ok(()),
-    }
-}
-
-fn remove_dir(path: &Path) -> Result<(), String> {
-    match std::fs::remove_dir_all(path) {
+fn ignore_missing(result: std::io::Result<()>) -> Result<(), String> {
+    match result {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
         _ => Ok(()),
     }
@@ -119,14 +112,14 @@ pub fn finish_sign_out(
         None => true,
     };
     if owned_by_account {
-        remove_file(&saved_path(base))?;
+        ignore_missing(std::fs::remove_file(saved_path(base)))?;
     }
     cleanup.tokens.delete(account_id)?;
     (cleanup.forget)(&account_profile(base, account_id))?;
     if delete_data {
-        remove_dir(&account_profile(base, account_id))?;
+        ignore_missing(std::fs::remove_dir_all(account_profile(base, account_id)))?;
     }
-    remove_file(&cleanup_marker(base))
+    ignore_missing(std::fs::remove_file(cleanup_marker(base)))
 }
 
 /// Persists the decision to sign an account out. Once this succeeds the account's profile is
