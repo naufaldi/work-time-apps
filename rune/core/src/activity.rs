@@ -330,9 +330,9 @@ impl Engine {
         let mut removed = 0;
         for session in self.finished_sessions(from, to)? {
             focus += session.counted_in(from, to);
-            for (s, e) in session.segments {
+            for seg in session.segments {
                 for at in &deleted {
-                    removed += overlap(s, e, *at, *at + MINUTE);
+                    removed += overlap(seg.start, seg.end, *at, *at + MINUTE);
                 }
             }
         }

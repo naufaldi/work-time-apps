@@ -12,6 +12,7 @@ use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::db::{delete_meta, meta, put_meta};
 use crate::model::{CmdResult, CommandError};
 
 pub const INTERVALS_MIN: [i64; 3] = [60, 90, 120];
@@ -81,13 +82,7 @@ impl WaterSettings {
                 ));
             }
         }
-        if let Some(t) = self.target {
-            if !(1..=TARGET_MAX).contains(&t) {
-                return Err(CommandError::Invalid(format!(
-                    "A personal target is 1 to {TARGET_MAX} drinks, or none."
-                )));
-            }
-        }
+        check_target(self.target, None)?;
         Ok(self)
     }
 }
@@ -149,6 +144,33 @@ fn check_amount(ml: i64) -> CmdResult<i64> {
     Ok(ml)
 }
 
+fn drink_gone() -> CommandError {
+    CommandError::NotFound("That drink is no longer here.".into())
+}
+
+fn check_target(drinks: Option<i64>, ml: Option<i64>) -> CmdResult<()> {
+    if drinks.is_some() && ml.is_some() {
+        return Err(CommandError::Invalid(
+            "Pick a target in drinks or in ml, not both.".into(),
+        ));
+    }
+    if let Some(t) = drinks {
+        if !(1..=TARGET_MAX).contains(&t) {
+            return Err(CommandError::Invalid(format!(
+                "A personal target is 1 to {TARGET_MAX} drinks, or none."
+            )));
+        }
+    }
+    if let Some(t) = ml {
+        if !(TARGET_ML_MIN..=TARGET_ML_MAX).contains(&t) {
+            return Err(CommandError::Invalid(format!(
+                "An amount target is {TARGET_ML_MIN} to {TARGET_ML_MAX} ml, or none."
+            )));
+        }
+    }
+    Ok(())
+}
+
 fn clean_name(name: &str) -> CmdResult<String> {
     let n = name.trim();
     if n.is_empty() {
@@ -167,6 +189,10 @@ fn valid_id(id: &str) -> bool {
         && id
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+fn valid_serving(s: &Serving) -> bool {
+    valid_id(&s.id) && clean_name(&s.name).is_ok() && check_amount(s.ml).is_ok()
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -212,18 +238,8 @@ pub struct WaterView {
     pub drinks: Vec<DrinkView>,
 }
 
-fn meta(conn: &Connection, key: &str) -> CmdResult<Option<String>> {
-    Ok(conn
-        .query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get(0))
-        .optional()?)
-}
-
-fn put_meta(conn: &Connection, key: &str, value: &str) -> CmdResult<()> {
-    conn.execute(
-        "INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-        params![key, value],
-    )?;
-    Ok(())
+fn meta_num<T: std::str::FromStr>(conn: &Connection, key: &str) -> CmdResult<Option<T>> {
+    Ok(meta(conn, key)?.and_then(|v| v.parse().ok()))
 }
 
 /// The profile's servings and the one the header logs. A profile that never saved its own
@@ -232,11 +248,7 @@ pub fn servings(conn: &Connection) -> CmdResult<(Vec<Serving>, String)> {
     let saved: Option<Vec<Serving>> = meta(conn, "water_servings")?
         .and_then(|v| serde_json::from_str(&v).ok())
         .filter(|list: &Vec<Serving>| {
-            !list.is_empty()
-                && list.len() <= SERVINGS_MAX
-                && list.iter().all(|s| {
-                    valid_id(&s.id) && clean_name(&s.name).is_ok() && check_amount(s.ml).is_ok()
-                })
+            !list.is_empty() && list.len() <= SERVINGS_MAX && list.iter().all(valid_serving)
         });
     let list = saved.unwrap_or_else(default_servings);
     let default = meta(conn, "water_default_serving")?
@@ -283,45 +295,22 @@ pub fn save_servings(conn: &mut Connection, list: Vec<Serving>, default_id: &str
 
 /// The personal amount target in ml, if one is set.
 fn target_ml(conn: &Connection) -> CmdResult<Option<i64>> {
-    Ok(meta(conn, "water_target_ml")?
-        .and_then(|v| v.parse().ok())
+    Ok(meta_num::<i64>(conn, "water_target_ml")?
         .filter(|v| (TARGET_ML_MIN..=TARGET_ML_MAX).contains(v)))
 }
 
 /// Sets the optional personal target: none, a number of drinks, or an amount. Setting one
 /// clears the other, so there is never more than one target.
 pub fn save_target(conn: &mut Connection, drinks: Option<i64>, ml: Option<i64>) -> CmdResult<()> {
-    if drinks.is_some() && ml.is_some() {
-        return Err(CommandError::Invalid(
-            "Pick a target in drinks or in ml, not both.".into(),
-        ));
-    }
-    if let Some(t) = drinks {
-        if !(1..=TARGET_MAX).contains(&t) {
-            return Err(CommandError::Invalid(format!(
-                "A personal target is 1 to {TARGET_MAX} drinks, or none."
-            )));
-        }
-    }
-    if let Some(t) = ml {
-        if !(TARGET_ML_MIN..=TARGET_ML_MAX).contains(&t) {
-            return Err(CommandError::Invalid(format!(
-                "An amount target is {TARGET_ML_MIN} to {TARGET_ML_MAX} ml, or none."
-            )));
-        }
-    }
+    check_target(drinks, ml)?;
     let tx = conn.transaction()?;
     match drinks {
         Some(t) => put_meta(&tx, "water_target", &t.to_string())?,
-        None => {
-            tx.execute("DELETE FROM meta WHERE key = 'water_target'", [])?;
-        }
+        None => delete_meta(&tx, "water_target")?,
     }
     match ml {
         Some(t) => put_meta(&tx, "water_target_ml", &t.to_string())?,
-        None => {
-            tx.execute("DELETE FROM meta WHERE key = 'water_target_ml'", [])?;
-        }
+        None => delete_meta(&tx, "water_target_ml")?,
     }
     tx.commit()?;
     Ok(())
@@ -350,9 +339,7 @@ pub fn save_hours(conn: &mut Connection, hours: Option<(i64, i64)>) -> CmdResult
             }
             put_meta(conn, "water_hours", &format!("{from}-{to}"))?;
         }
-        None => {
-            conn.execute("DELETE FROM meta WHERE key = 'water_hours'", [])?;
-        }
+        None => delete_meta(conn, "water_hours")?,
     }
     Ok(())
 }
@@ -470,16 +457,12 @@ fn next_in_hours(window: Option<(i64, i64)>, due: i64, now: i64) -> i64 {
 pub fn settings(conn: &Connection) -> CmdResult<WaterSettings> {
     let d = WaterSettings::default();
     let enabled = meta(conn, "water_enabled")?.map_or(d.enabled, |v| v == "1");
-    let interval_min = meta(conn, "water_interval_min")?
-        .and_then(|v| v.parse().ok())
+    let interval_min = meta_num::<i64>(conn, "water_interval_min")?
         .filter(|v| INTERVALS_MIN.contains(v))
         .unwrap_or(d.interval_min);
-    let target = meta(conn, "water_target")?
-        .and_then(|v| v.parse().ok())
-        .filter(|v| (1..=TARGET_MAX).contains(v));
-    let timed_min = meta(conn, "water_timed_min")?
-        .and_then(|v| v.parse().ok())
-        .filter(|v| TIMED_INTERVALS_MIN.contains(v));
+    let target = meta_num::<i64>(conn, "water_target")?.filter(|v| (1..=TARGET_MAX).contains(v));
+    let timed_min =
+        meta_num::<i64>(conn, "water_timed_min")?.filter(|v| TIMED_INTERVALS_MIN.contains(v));
     Ok(WaterSettings {
         enabled,
         interval_min,
@@ -495,13 +478,7 @@ pub fn save_settings(conn: &mut Connection, now: i64, s: WaterSettings) -> CmdRe
     let s = s.validate()?;
     let old = settings(conn)?;
     let tx = conn.transaction()?;
-    let put = |k: &str, v: String| {
-        tx.execute(
-            "INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            params![k, v],
-        )
-    };
-    put("water_enabled", if s.enabled { "1" } else { "0" }.into())?;
+    put_meta(&tx, "water_enabled", if s.enabled { "1" } else { "0" })?;
     if !s.enabled {
         tx.execute(
             "UPDATE water SET answer = 'skip', answered_at = ?1
@@ -509,17 +486,17 @@ pub fn save_settings(conn: &mut Connection, now: i64, s: WaterSettings) -> CmdRe
             [now],
         )?;
     }
-    put("water_interval_min", s.interval_min.to_string())?;
+    put_meta(&tx, "water_interval_min", &s.interval_min.to_string())?;
     match s.timed_min {
         Some(min) => {
-            put("water_timed_min", min.to_string())?;
+            put_meta(&tx, "water_timed_min", &min.to_string())?;
             if s.timed_min != old.timed_min {
-                put("water_timed_since", now.to_string())?;
+                put_meta(&tx, "water_timed_since", &now.to_string())?;
             }
         }
         None => {
-            tx.execute("DELETE FROM meta WHERE key = 'water_timed_min'", [])?;
-            tx.execute("DELETE FROM meta WHERE key = 'water_timed_since'", [])?;
+            delete_meta(&tx, "water_timed_min")?;
+            delete_meta(&tx, "water_timed_since")?;
         }
     }
     if s.timed_min.is_none() {
@@ -531,12 +508,10 @@ pub fn save_settings(conn: &mut Connection, now: i64, s: WaterSettings) -> CmdRe
     }
     match s.target {
         Some(t) => {
-            put("water_target", t.to_string())?;
-            tx.execute("DELETE FROM meta WHERE key = 'water_target_ml'", [])?;
+            put_meta(&tx, "water_target", &t.to_string())?;
+            delete_meta(&tx, "water_target_ml")?;
         }
-        None => {
-            tx.execute("DELETE FROM meta WHERE key = 'water_target'", [])?;
-        }
+        None => delete_meta(&tx, "water_target")?,
     }
     tx.commit()?;
     Ok(())
@@ -561,12 +536,7 @@ pub fn maybe_nudge(tx: &Transaction<'_>, break_id: &str, now: i64) -> CmdResult<
     if timed_open {
         return Ok(false);
     }
-    let last: Option<i64> = tx.query_row(
-        "SELECT MAX(at) FROM water WHERE kind IN ('nudge', 'drank')",
-        [],
-        |r| r.get(0),
-    )?;
-    if let Some(last) = last {
+    if let Some(last) = last_event_at(tx)? {
         if now - last < s.interval_min * 60_000 {
             return Ok(false);
         }
@@ -586,34 +556,29 @@ fn last_event_at(conn: &Connection) -> CmdResult<Option<i64>> {
     )?)
 }
 
-fn open_break_nudge(conn: &Connection, break_id: &str) -> CmdResult<Option<WaterNudge>> {
+fn timed_anchor(conn: &Connection, last_event: Option<i64>) -> CmdResult<Option<i64>> {
+    let since = meta_num::<i64>(conn, "water_timed_since")?;
+    Ok(match (last_event, since) {
+        (Some(a), Some(b)) => Some(a.max(b)),
+        (a, b) => a.or(b),
+    })
+}
+
+fn open_nudge(
+    conn: &Connection,
+    break_id: Option<&str>,
+    timed: bool,
+) -> CmdResult<Option<WaterNudge>> {
     Ok(conn
         .query_row(
-            "SELECT id, at FROM water WHERE kind = 'nudge' AND break_id = ?1 AND answer IS NULL
+            "SELECT id, at FROM water WHERE kind = 'nudge' AND break_id IS ?1 AND answer IS NULL
              ORDER BY at DESC LIMIT 1",
             [break_id],
             |r| {
                 Ok(WaterNudge {
                     id: r.get(0)?,
                     at: r.get(1)?,
-                    timed: false,
-                })
-            },
-        )
-        .optional()?)
-}
-
-fn open_timed_nudge(conn: &Connection) -> CmdResult<Option<WaterNudge>> {
-    Ok(conn
-        .query_row(
-            "SELECT id, at FROM water WHERE kind = 'nudge' AND break_id IS NULL AND answer IS NULL
-             ORDER BY at DESC LIMIT 1",
-            [],
-            |r| {
-                Ok(WaterNudge {
-                    id: r.get(0)?,
-                    at: r.get(1)?,
-                    timed: true,
+                    timed,
                 })
             },
         )
@@ -636,20 +601,15 @@ pub fn tick_timed(
     if !in_hours(hours(conn)?, now) {
         return Ok(None);
     }
-    if open_timed_nudge(conn)?.is_some() {
+    if open_nudge(conn, None, true)?.is_some() {
         return Ok(None);
     }
     if let Some(b) = current_break {
-        if open_break_nudge(conn, b)?.is_some() {
+        if open_nudge(conn, Some(b), false)?.is_some() {
             return Ok(None);
         }
     }
-    let since = meta(conn, "water_timed_since")?.and_then(|v| v.parse::<i64>().ok());
-    let anchor = match (last_event_at(conn)?, since) {
-        (Some(a), Some(b)) => Some(a.max(b)),
-        (a, b) => a.or(b),
-    };
-    let Some(anchor) = anchor else {
+    let Some(anchor) = timed_anchor(conn, last_event_at(conn)?)? else {
         return Ok(None);
     };
     if now - anchor < min * 60_000 {
@@ -682,6 +642,21 @@ fn amount_of(conn: &Connection, drink: &DrinkInput) -> CmdResult<(i64, Option<St
         .find(|s| s.id == id)
         .ok_or_else(|| CommandError::NotFound("That serving is no longer here.".into()))?;
     Ok((s.ml, Some(s.name)))
+}
+
+fn insert_drink(
+    tx: &Transaction<'_>,
+    at: i64,
+    kind: WaterKind,
+    ml: Option<i64>,
+    name: Option<String>,
+) -> CmdResult<String> {
+    let id = Uuid::now_v7().to_string();
+    tx.execute(
+        "INSERT INTO water (id, at, kind, ml, name) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![id, at, kind.as_str(), ml, name],
+    )?;
+    Ok(id)
 }
 
 /// Answers one "Water?" card, or logs a drink from the header/panel. A card answer names its
@@ -725,11 +700,7 @@ pub fn log(
                     params![id, kind.as_str(), now],
                 )? == 1;
                 if answered {
-                    let id = Uuid::now_v7().to_string();
-                    tx.execute(
-                        "INSERT INTO water (id, at, kind, ml, name) VALUES (?1, ?2, ?3, ?4, ?5)",
-                        params![id, now, kind.as_str(), ml, name],
-                    )?;
+                    let id = insert_drink(&tx, now, kind, ml, name)?;
                     if kind == WaterKind::Drank {
                         put_meta(&tx, "water_last_logged", &id)?;
                     }
@@ -742,11 +713,7 @@ pub fn log(
                     "Skip answers a water reminder.".into(),
                 ));
             }
-            let id = Uuid::now_v7().to_string();
-            tx.execute(
-                "INSERT INTO water (id, at, kind, ml, name) VALUES (?1, ?2, 'drank', ?3, ?4)",
-                params![id, now, ml, name],
-            )?;
+            let id = insert_drink(&tx, now, kind, ml, name)?;
             put_meta(&tx, "water_last_logged", &id)?;
             if let Some(b) = current_break {
                 tx.execute(
@@ -817,9 +784,7 @@ pub fn undo(conn: &mut Connection, now: i64, drink_id: &str) -> CmdResult<()> {
         )
         .optional()?;
     let Some((at, kind)) = row else {
-        return Err(CommandError::NotFound(
-            "That drink is no longer here.".into(),
-        ));
+        return Err(drink_gone());
     };
     if kind != "drank" {
         return Err(CommandError::Invalid(
@@ -855,9 +820,7 @@ pub fn remove(conn: &mut Connection, now: i64, drink_id: &str) -> CmdResult<()> 
         )
         .optional()?;
     let Some((at, ml, name)) = row else {
-        return Err(CommandError::NotFound(
-            "That drink is no longer here.".into(),
-        ));
+        return Err(drink_gone());
     };
     tx.execute(
         "INSERT OR REPLACE INTO water_removed (id, at, ml, name, removed_at) VALUES (?1, ?2, ?3, ?4, ?5)",
@@ -893,10 +856,7 @@ pub fn restore(conn: &mut Connection, now: i64, drink_id: &str) -> CmdResult<()>
             "That removal is too old to undo.".into(),
         ));
     }
-    tx.execute(
-        "INSERT INTO water (id, at, kind, ml, name) VALUES (?1, ?2, 'drank', ?3, ?4)",
-        params![Uuid::now_v7().to_string(), at, ml, name],
-    )?;
+    insert_drink(&tx, at, WaterKind::Drank, ml, name)?;
     tx.execute("DELETE FROM water_removed WHERE id = ?1", [drink_id])?;
     tx.commit()?;
     Ok(())
@@ -909,34 +869,25 @@ pub fn view(
     current_break: Option<&str>,
 ) -> CmdResult<WaterView> {
     let s = settings(conn)?;
-    let drinks_today: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM water WHERE kind = 'drank' AND at >= ?1 AND at < ?2",
-        params![day.0, day.1],
-        |r| r.get(0),
-    )?;
     let break_card = match current_break {
-        Some(b) if s.enabled => open_break_nudge(conn, b)?,
+        Some(b) if s.enabled => open_nudge(conn, Some(b), false)?,
         _ => None,
     };
     let nudge = match break_card {
         Some(n) => Some(n),
-        None if s.timed_min.is_some() => open_timed_nudge(conn)?,
+        None if s.timed_min.is_some() => open_nudge(conn, None, true)?,
         None => None,
     };
     let window = hours(conn)?;
+    let last_event = last_event_at(conn)?;
     let next_reminder_at = match s.timed_min {
         Some(min) => {
-            let since = meta(conn, "water_timed_since")?.and_then(|v| v.parse::<i64>().ok());
-            let anchor = match (last_event_at(conn)?, since) {
-                (Some(a), Some(b)) => Some(a.max(b)),
-                (a, b) => a.or(b),
-            };
-            anchor.map(|a| next_in_hours(window, a + min * 60_000, now))
+            timed_anchor(conn, last_event)?.map(|a| next_in_hours(window, a + min * 60_000, now))
         }
         None => None,
     };
     let next_break_after = if s.enabled {
-        last_event_at(conn)?
+        last_event
             .map(|a| a + s.interval_min * 60_000)
             .map(|at| next_in_hours(window, at, now))
     } else {
@@ -956,13 +907,13 @@ pub fn view(
             })
         })?
         .collect::<Result<_, _>>()?;
+    let drinks_today = drinks.len() as i64;
     let ml_today = drinks.iter().filter_map(|d| d.ml).sum();
     let unknown_today = drinks.iter().filter(|d| d.ml.is_none()).count() as i64;
     let (servings, default_serving_id) = servings(conn)?;
-    let target_ml = if s.target.is_some() {
-        None
-    } else {
-        target_ml(conn)?
+    let target_ml = match s.target {
+        Some(_) => None,
+        None => target_ml(conn)?,
     };
     let last_drink_id = undoable_drink(conn)?;
     Ok(WaterView {
