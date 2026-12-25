@@ -1006,7 +1006,10 @@ impl Engine {
         self.task_views(true)
     }
 
-    fn task_views(&self, archived: bool) -> CmdResult<Vec<TaskView>> {
+    /// Effort is totalled once per to-do, not looked up again for each one: this runs every
+    /// second, over every finished session. Only listed to-dos are totalled, so a damaged record
+    /// that belongs to none of them can't fail the list.
+    fn task_views_sql(archived: bool) -> String {
         // The current session's to-do keeps its Today row, even when another computer archived
         // it meanwhile, so its controls never disappear mid-focus.
         let (filter, order) = if archived {
@@ -1020,25 +1023,42 @@ impl Engine {
                 "(t.done_at IS NOT NULL), COALESCE(t.done_at, t.created_at), t.id",
             )
         };
-        let mut stmt = self.conn.prepare(&format!(
-            "WITH credit AS (
+        format!(
+            "WITH listed AS (
+               SELECT * FROM tasks t WHERE t.deleted = 0 AND {filter}
+             ),
+             credit AS (
                SELECT s.id AS session_id,
                       (SELECT task_id FROM segments g WHERE g.session_id = s.id ORDER BY g.end DESC, g.id DESC LIMIT 1) AS task_id,
                       COALESCE(gp.extra_min, 0) AS extra_min
                FROM sessions s LEFT JOIN gaps gp ON gp.session_id = s.id
                WHERE s.outcome = 'completed'
+             ),
+             credited AS (
+               SELECT task_id, COUNT(*) AS pomodoros, SUM(extra_min) * 60000 AS extra_ms
+               FROM credit WHERE task_id IN (SELECT id FROM listed) GROUP BY task_id
+             ),
+             spent AS (
+               SELECT g.task_id, SUM(g.end - g.start) AS ms,
+                      SUM(CASE WHEN s.outcome = 'partial' THEN g.end - g.start ELSE 0 END) AS partial_ms
+               FROM segments g JOIN sessions s ON s.id = g.session_id
+               WHERE s.outcome != 'running' AND g.task_id IN (SELECT id FROM listed)
+               GROUP BY g.task_id
              )
              SELECT t.id, t.title, t.estimate, t.done_at, t.created_at,
-               (SELECT COUNT(*) FROM credit c WHERE c.task_id = t.id),
-               (SELECT COALESCE(SUM(g.end - g.start), 0) FROM segments g JOIN sessions s ON s.id = g.session_id
-                  WHERE g.task_id = t.id AND s.outcome != 'running')
-                 + (SELECT COALESCE(SUM(c.extra_min), 0) * 60000 FROM credit c WHERE c.task_id = t.id),
-               (SELECT COALESCE(SUM(g.end - g.start), 0) FROM segments g JOIN sessions s ON s.id = g.session_id
-                  WHERE g.task_id = t.id AND s.outcome = 'partial'),
+               COALESCE(c.pomodoros, 0),
+               COALESCE(p.ms, 0) + COALESCE(c.extra_ms, 0),
+               COALESCE(p.partial_ms, 0),
                t.archived_at
-             FROM tasks t WHERE t.deleted = 0 AND {filter}
+             FROM listed t
+             LEFT JOIN credited c ON c.task_id = t.id
+             LEFT JOIN spent p ON p.task_id = t.id
              ORDER BY {order}"
-        ))?;
+        )
+    }
+
+    fn task_views(&self, archived: bool) -> CmdResult<Vec<TaskView>> {
+        let mut stmt = self.conn.prepare_cached(&Self::task_views_sql(archived))?;
         let rows = stmt.query_map([self.session_task()?], |r| {
             Ok(TaskView {
                 id: r.get(0)?,
@@ -1391,5 +1411,59 @@ impl Engine {
             }
         }
         Ok(snap)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rusqlite::StatementStatus;
+
+    /// SQLite steps to list `n` to-dos with one completed focus each.
+    fn steps_to_list(n: i64) -> i32 {
+        let e = Engine::open_in_memory(0).unwrap();
+        e.conn
+            .execute_batch(&format!(
+                "WITH RECURSIVE i(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM i WHERE n < {n})
+                 INSERT INTO tasks (id, title, created_at) SELECT 't' || n, 'To-do', n FROM i;
+                 INSERT INTO sessions (id, device_id, started_at, outcome, credited_at)
+                   SELECT 's' || id, 'd', created_at, 'completed', created_at FROM tasks;
+                 INSERT INTO segments (session_id, task_id, start, end)
+                   SELECT 's' || id, id, created_at, created_at + 60000 FROM tasks;"
+            ))
+            .unwrap();
+        let mut stmt = e.conn.prepare(&Engine::task_views_sql(false)).unwrap();
+        let credited: Vec<i64> = stmt
+            .query_map([None::<String>], |r| r.get(5))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(credited, vec![1; n as usize]);
+        stmt.get_status(StatementStatus::VmStep)
+    }
+
+    /// The list is read every second, so its work may grow with the profile but not multiply
+    /// to-dos by sessions: twice the profile is about twice the work, not four times.
+    #[test]
+    fn listing_to_dos_does_not_rescan_every_session_for_each_to_do() {
+        let (small, twice) = (steps_to_list(100), steps_to_list(200));
+        assert!(twice < small * 3, "{small} steps grew to {twice}");
+    }
+
+    /// Sync accepts any `end >= start`, so two such segments overflow a sum.
+    #[test]
+    fn damaged_time_on_no_listed_to_do_leaves_the_list_readable() {
+        let e = Engine::open_in_memory(0).unwrap();
+        e.conn
+            .execute_batch(
+                "INSERT INTO tasks (id, title, created_at) VALUES ('t', 'To-do', 1);
+                 INSERT INTO sessions (id, device_id, started_at, outcome) VALUES ('s', 'd', 0, 'partial');
+                 INSERT INTO segments (session_id, task_id, start, end)
+                   VALUES ('s', NULL, 0, 5000000000000000000), ('s', NULL, 0, 5000000000000000000);",
+            )
+            .unwrap();
+        let tasks = e.tasks().unwrap();
+        assert_eq!(tasks.len(), 1);
+        assert_eq!((tasks[0].id.as_str(), tasks[0].focus_ms), ("t", 0));
     }
 }
