@@ -189,6 +189,21 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Windows signing contract check failed" }
           foreach ($line in ($raw -split [Environment]::NewLine)) { if ($line) { Add-Content -Path $env:GITHUB_OUTPUT -Value $line } }
 
+      - name: Verify installer policy tests
+        if: ${{ !inputs.production }}
+        shell: pwsh
+        run: python -B -m unittest discover -s packaging/windows-setup -p "test_*.py"
+
+      - name: Verify packaging guard tests
+        if: ${{ !inputs.production }}
+        shell: pwsh
+        run: python -B -m unittest discover -s packaging/rune -p "test_build.py"
+
+      - name: Verify Windows signing guard tests
+        if: ${{ !inputs.production }}
+        shell: pwsh
+        run: python -B -m unittest discover -s packaging/rune -p "test_windows_signing.py"
+
       - name: Run core engine and AI limits tests on this host
         id: core-tests
         background: true

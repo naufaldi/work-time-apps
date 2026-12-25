@@ -249,6 +249,9 @@ class SetupWorkflow(unittest.TestCase):
             "\n  windows-x64-setup:\n", 1
         )[0]
         reusable = [
+            "Verify installer policy tests",
+            "Verify packaging guard tests",
+            "Verify Windows signing guard tests",
             "Build per-user setup",
             "Verify Windows setup version metadata",
             "Check console-free production guard",
@@ -257,11 +260,25 @@ class SetupWorkflow(unittest.TestCase):
             "Upload Windows setup package",
         ]
         package_steps = setup_steps(PACKAGE)
+        self.assertEqual(
+            [name for name in package_steps if name in reusable],
+            reusable,
+        )
         portable_steps = {}
         for step in re.split(r"(?m)^      - name: ", portable)[1:]:
             name, _, body = step.partition("\n")
             portable_steps[name.strip()] = body.strip()
-        self.assertEqual(list(portable_steps)[-len(reusable) :], reusable)
+        portable_names = list(portable_steps)
+        self.assertEqual(
+            [name for name in portable_names if name in reusable],
+            reusable,
+        )
+        for name in reusable[:3]:
+            self.assertLess(
+                portable_names.index(name),
+                portable_names.index("Build Work Time release"),
+                name,
+            )
         for name in reusable:
             self.assertTrue(
                 portable_steps[name].startswith("if: ${{ !inputs.production }}\n"),
