@@ -4,6 +4,8 @@
 
 The workflow supplies four reviewed public values only for production candidates. To change them, confirm the values with the provider and Worker owners, including the Worker’s accepted public client ID. Update the workflow and `PRODUCTION_SHA256` in `build.py` together in a reviewed change. The pin is the SHA-256 hex digest of the four UTF-8 values in `KEYS` order, separated by one LF each, no trailing LF. Use bare HTTPS origins without a trailing slash for issuer and sync, and the hosted HTTPS `/sign-up` URL for registration. Never enter a secret in these settings. `build.py` verifies that packaged binaries contain every configured value and no staging, development, secret, preview or test-clock markers.
 
+Test builds reuse compiled third-party dependencies from the GitHub Actions cache and always rebuild the workspace crates. Runs on `main` that change dependencies refresh the cache for new pull requests. Production runs never restore or save it, so release candidates compile everything from source.
+
 ## Windows publisher signing
 
 `packaging/rune/windows-trust.json` is the single publisher pin, shared with the in-app updater (NAU-903). It contains only a `publishers` list:
