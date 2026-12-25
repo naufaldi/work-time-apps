@@ -107,7 +107,7 @@ fn waking_after_a_sleep_longer_than_a_minute_asks_keep_or_discard_everywhere_at_
     lifecycle::on_power(
         &mut app,
         PowerEvent::DidWake { user: true },
-        &mut Tx::at(0.0),
+        &mut Tx::default(),
     );
     let s = rig.until(|s| s.phase == "gapPending");
     assert_eq!(s.away_ms, Some(10 * MIN));
@@ -131,7 +131,7 @@ fn quit_during_a_focus_asks_first_and_every_other_phase_quits_at_once() {
     let rig = Rig::start("quit", T0);
     let mut app = App::default();
     rig.attach(&mut app);
-    let mut tx = Tx::at(0.0);
+    let mut tx = Tx::default();
     assert_eq!(
         lifecycle::on_quit_request(&mut app, QuitReason::User, &mut tx),
         QuitResponse::Defer,
@@ -199,7 +199,7 @@ fn a_quit_while_the_timer_is_busy_still_asks_during_a_focus_and_never_blocks_the
         Ok(Vec::new())
     });
     let asked_at = Instant::now();
-    let answer = lifecycle::on_quit_request(&mut app, QuitReason::User, &mut Tx::at(0.0));
+    let answer = lifecycle::on_quit_request(&mut app, QuitReason::User, &mut Tx::default());
     assert!(
         asked_at.elapsed() < Duration::from_millis(200),
         "the window never waits"
@@ -270,7 +270,7 @@ fn data_that_cannot_open_is_told_to_the_person_and_quit_still_quits() {
     let mut app = App::default();
     let prefs = std::sync::Arc::new(work_time_core::mini::MiniPrefs::load(&dir));
     app.shell.attach(handle.clone(), windows.clone(), prefs);
-    let mut tx = Tx::at(0.0);
+    let mut tx = Tx::default();
     assert_eq!(
         lifecycle::on_quit_request(&mut app, QuitReason::User, &mut tx),
         QuitResponse::Defer

@@ -39,7 +39,7 @@ fn settle(rt: &mut Runtime<App>) {
 }
 
 fn ask_to_quit(rt: &mut Runtime<App>, rig: &Rig) {
-    let answer = lifecycle::on_quit_request(&mut rt.state, QuitReason::User, &mut Tx::at(0.0));
+    let answer = lifecycle::on_quit_request(&mut rt.state, QuitReason::User, &mut Tx::default());
     assert_eq!(answer, rune::QuitResponse::Defer);
     assert_eq!(
         rig.windows.asked_quit_at_least(1),
