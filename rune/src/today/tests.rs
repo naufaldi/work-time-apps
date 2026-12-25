@@ -2,6 +2,7 @@
 //! a fake clock). Expected words come from the product specs and the screen copy.
 
 use chrono::{Local, TimeZone};
+use rune::memo::MemoVerifyMode;
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 use work_time_core::commands;
 use work_time_core::engine::Engine;
@@ -95,6 +96,7 @@ fn view(s: &App, cx: &mut Cx<App>) -> El {
 
 fn window(app: App, size: (f32, f32)) -> Runtime<App> {
     let mut rt = Runtime::new(app, view, size, Env::new(false, 1.0));
+    rt.verify_memos(MemoVerifyMode::STRICT);
     settle(&mut rt);
     rt
 }
@@ -1068,6 +1070,30 @@ fn the_titles_are_one_tab_stop_that_arrows_move_through_and_return_opens() {
         Some("Done: Review PR #214 feedback"),
         "the moved Tab stop stays where the arrows left it"
     );
+}
+
+#[test]
+fn a_change_from_another_computer_shows_on_its_row_and_arrows_follow_the_new_list() {
+    let mut rt = window(four(), (1100.0, 720.0));
+    rt.focus_by_role("button", "Edit Write the weekly update");
+    settle(&mut rt);
+
+    let now = rt.state.now;
+    let s = &mut rt.state;
+    let renamed = s.snapshot.tasks[0].id.clone();
+    s.engine.task_rename(&renamed, "Send the notes").unwrap();
+    s.engine
+        .task_create(now + 1, "Call the bank", Some(1))
+        .unwrap();
+    s.snapshot = s.engine.snapshot(now + 1).unwrap();
+    settle(&mut rt);
+
+    assert!(says(&rt, "Send the notes"));
+    assert!(!says(&rt, "Draft the Q1 handover notes"));
+    key(&mut rt, Key::Down);
+    assert_eq!(focused_name(&rt).as_deref(), Some("Edit Call the bank"));
+    key(&mut rt, Key::Home);
+    assert_eq!(focused_name(&rt).as_deref(), Some("Edit Send the notes"));
 }
 
 // ---------------------------------------------------------------- long titles

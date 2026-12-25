@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
+use rune::memo::MemoVerifyMode;
 use rune::{Env, Runtime};
 use rune_notify::Permission;
 use work_time_core::notify::AlertMessage;
@@ -110,6 +111,7 @@ impl Rig {
         })
         .expect("the app assembles");
         let mut rt = app.headless_runtime(size, Env::new(false, 1.0));
+        rt.verify_memos(MemoVerifyMode::STRICT);
         rt.frame(0.0);
         let mut rig = Rig {
             rt,
