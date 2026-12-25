@@ -240,6 +240,59 @@ class SetupWorkflow(unittest.TestCase):
         for path in ("packaging/rune/**", "packaging/windows-setup/**", "rune/**", "LICENSE"):
             self.assertIn(f'- "{path}"', triggers)
 
+    def test_package_workflow_reuses_the_portable_build_for_non_production_setup(self):
+        setup_job = PACKAGE.split("\n  windows-x64-setup:\n", 1)[1].split(
+            "\n  macos-arm64:\n", 1
+        )[0]
+        self.assertIn("if: ${{ inputs.production }}\n", setup_job)
+        portable = PACKAGE.split("\n  windows-x64:\n", 1)[1].split(
+            "\n  windows-x64-setup:\n", 1
+        )[0]
+        reusable = [
+            "Verify installer policy tests",
+            "Verify packaging guard tests",
+            "Verify Windows signing guard tests",
+            "Build per-user setup",
+            "Verify Windows setup version metadata",
+            "Check console-free production guard",
+            "Run isolated Windows install test",
+            "Write setup checksums",
+            "Upload Windows setup package",
+        ]
+        package_steps = setup_steps(PACKAGE)
+        self.assertEqual(
+            [name for name in package_steps if name in reusable],
+            reusable,
+        )
+        portable_steps = {}
+        for step in re.split(r"(?m)^      - name: ", portable)[1:]:
+            name, _, body = step.partition("\n")
+            portable_steps[name.strip()] = body.strip()
+        portable_names = list(portable_steps)
+        self.assertEqual(
+            [name for name in portable_names if name in reusable],
+            reusable,
+        )
+        self.assertEqual(portable_names[-6:], reusable[3:])
+        for name in reusable[:3]:
+            self.assertLess(
+                portable_names.index(name),
+                portable_names.index("Build Work Time release"),
+                name,
+            )
+        for name in reusable:
+            self.assertTrue(
+                portable_steps[name].startswith("if: ${{ !inputs.production }}\n"),
+                name,
+            )
+            self.assertEqual(
+                portable_steps[name]
+                .removeprefix("if: ${{ !inputs.production }}\n")
+                .strip(),
+                package_steps[name],
+                name,
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
