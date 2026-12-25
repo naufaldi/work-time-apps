@@ -16,7 +16,7 @@ cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace
 ```
 
-To run the Rune real flow on Linux, build with the test-only clock: `cargo build --locked --release --features e2e-clock` (from `rune/`), then `bash e2e/linux-real-flow.sh target/release/work-time <work dir> <screens dir>`. Its test clock reads `<data dir>/clock-offset-ms`. The `e2e-clock` feature is test-only; never ship an `e2e-clock` build. The same goes for `e2e-update`, used only by `rune/e2e/windows-update.ps1` on a hosted Windows runner.
+To run the Rune real flow on Linux, build with the test-only clock: `cargo build --locked --profile real-flow --features e2e-clock` (from `rune/`), then `bash e2e/linux-real-flow.sh target/real-flow/work-time <work dir> <screens dir>`. The `real-flow` profile is only for local real-flow and screenshot iterations; use `--release` for benchmarks, packaging and release-equivalence checks, and never ship or benchmark a `real-flow` build. Its test clock reads `<data dir>/clock-offset-ms`. The `e2e-clock` feature is test-only; never ship an `e2e-clock` build. The same goes for `e2e-update`, used only by `rune/e2e/windows-update.ps1` on a hosted Windows runner.
 
 Sync service and retained TypeScript checks:
 
