@@ -273,6 +273,7 @@ class SetupWorkflow(unittest.TestCase):
             [name for name in portable_names if name in reusable],
             reusable,
         )
+        self.assertEqual(portable_names[-6:], reusable[3:])
         for name in reusable[:3]:
             self.assertLess(
                 portable_names.index(name),
