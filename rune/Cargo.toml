@@ -56,3 +56,10 @@ members = ["ui", "core", "foreground", "quota", "update", "src/shell"]
 [profile.release]
 lto = "thin"
 codegen-units = 1
+
+# Local Linux real-flow and screenshot builds only (`target/real-flow/`). Never ship or benchmark it.
+[profile.real-flow]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true

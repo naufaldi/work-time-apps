@@ -16,7 +16,16 @@ cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace
 ```
 
-To run the Rune real flow on Linux, build with the test-only clock: `cargo build --locked --release --features e2e-clock` (from `rune/`), then `bash e2e/linux-real-flow.sh target/release/work-time <work dir> <screens dir>`. Its test clock reads `<data dir>/clock-offset-ms`. The `e2e-clock` feature is test-only; never ship an `e2e-clock` build. The same goes for `e2e-update`, used only by `rune/e2e/windows-update.ps1` on a hosted Windows runner.
+On Capy cloud machines, Setup already prepares the toolchain, Bun packages and Cargo dependencies, and small and medium machines normally start with the workspace tests and Clippy compiled in `rune/target`. Keep that cache warm:
+
+- Run the commands above as written, from the prepared checkout's `rune/`. They are the same with or without the cache. If it is missing or older than your branch, Cargo rebuilds what changed; don't skip or shorten a check.
+- Don't run `cargo clean`, delete `rune/target`, or change `CARGO_TARGET_DIR`, `CARGO_HOME` or `RUSTFLAGS` as routine steps. A new clone or worktree starts with an empty `target`. If one crate looks stale, use `cargo clean --locked -p <crate>`.
+- Don't add `--release` or `--profile real-flow` to these checks. Neither is prebuilt, and neither replaces the default test and Clippy runs.
+- A `Cargo.lock`, dependency or toolchain change can recompile most crates and take several minutes.
+
+While CI runs, use your host's pull request notifications where it has them (on Capy, end the turn or wait on the pull request) instead of a shell loop with `sleep`. Without them, use `gh pr checks <number> --watch`.
+
+To run the Rune real flow on Linux, build with the test-only clock: `cargo build --locked --profile real-flow --features e2e-clock` (from `rune/`), then `bash e2e/linux-real-flow.sh target/real-flow/work-time <work dir> <screens dir>`. The `real-flow` profile is only for local real-flow and screenshot iterations; use `--release` for benchmarks, packaging and release-equivalence checks, and never ship or benchmark a `real-flow` build. Its test clock reads `<data dir>/clock-offset-ms`. The `e2e-clock` feature is test-only; never ship an `e2e-clock` build. The same goes for `e2e-update`, used only by `rune/e2e/windows-update.ps1` on a hosted Windows runner.
 
 Sync service and retained TypeScript checks:
 

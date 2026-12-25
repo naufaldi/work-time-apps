@@ -33,9 +33,11 @@ Scenes: `today`, `scene`, `history`, `water`.
 The real binary in real windows (Xvfb, openbox, a private session bus with dunst), on fresh data folders:
 
 ```sh
-cargo build --locked --release --features e2e-clock   # test-only clock; never ship it
-bash e2e/linux-real-flow.sh target/release/work-time <work dir> <screens dir>
+cargo build --locked --profile real-flow --features e2e-clock   # test-only clock; never ship it
+bash e2e/linux-real-flow.sh target/real-flow/work-time <work dir> <screens dir>
 ```
+
+The `real-flow` profile is `release` without link-time optimization and with incremental builds, so a small edit rebuilds in seconds instead of about three minutes. The first build takes as long as a release build. Use it only for local real-flow and screenshot iterations. For benchmarks, packaging and release-equivalence checks, build with `--release` and pass `target/release/work-time`.
 
 It checks the tray-driven timer, notifications sent once (a launch alert included, after a crash), the saved Pomodoro and drink across relaunches, quit during a focus, and a refused notification server.
 

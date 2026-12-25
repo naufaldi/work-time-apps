@@ -3,8 +3,11 @@
 # Xvfb + openbox, its tray on a private session bus, a real notification server (dunst) and the
 # real profile on disk. Every run uses fresh data folders made inside <work dir>.
 #
-#   cargo build --locked --release --features e2e-clock
-#   bash e2e/linux-real-flow.sh target/release/work-time <work dir> <screens dir>
+#   cargo build --locked --profile real-flow --features e2e-clock
+#   bash e2e/linux-real-flow.sh target/real-flow/work-time <work dir> <screens dir>
+#
+# The real-flow profile is for local iterations; for a release-equivalence run, build with
+# --release and pass target/release/work-time.
 #
 # The e2e-clock feature is test only: <data dir>/clock-offset-ms moves the app's clock. Never
 # enable it in a build you ship.
