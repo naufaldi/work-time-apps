@@ -594,8 +594,8 @@ fn the_update_chip_pushes_nothing_out_of_the_window() {
                     email: Some("ana.wijayakusuma.long.address@example.com".into()),
                     name: None,
                 });
-                rig.rt.frame(1.0 / 60.0);
-                rig.rt.frame(1.0 / 60.0);
+                rig.rt.step_headless(1.0 / 60.0);
+                rig.rt.step_headless(1.0 / 60.0);
             }
             let bar = [
                 "updates/trigger",

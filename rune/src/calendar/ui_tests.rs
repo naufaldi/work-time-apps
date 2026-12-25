@@ -108,10 +108,10 @@ fn window(w: &World) -> Runtime<App> {
 
 fn settle(rt: &mut Runtime<App>) {
     super::sync(&mut rt.state.cal);
-    rt.frame(1.0 / 60.0);
+    rt.step_headless(1.0 / 60.0);
     rt.settle_all();
-    rt.frame(1.0 / 60.0);
-    rt.frame(1.0 / 60.0);
+    rt.step_headless(1.0 / 60.0);
+    rt.step_headless(1.0 / 60.0);
 }
 
 /// Waits (as the window's poll would) until a worker thread's change reaches the view.

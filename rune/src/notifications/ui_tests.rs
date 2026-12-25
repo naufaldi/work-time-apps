@@ -51,14 +51,14 @@ fn settle(rt: &mut Runtime<App>) {
     let end = Instant::now() + Duration::from_secs(10);
     loop {
         super::sync(&mut rt.state.notify);
-        rt.frame(1.0 / 60.0);
+        rt.step_headless(1.0 / 60.0);
         rt.settle_all();
-        rt.frame(1.0 / 60.0);
+        rt.step_headless(1.0 / 60.0);
         if rt.state.notify.live().is_idle() {
             super::sync(&mut rt.state.notify);
-            rt.frame(1.0 / 60.0);
+            rt.step_headless(1.0 / 60.0);
             rt.settle_all();
-            rt.frame(1.0 / 60.0);
+            rt.step_headless(1.0 / 60.0);
             return;
         }
         assert!(
@@ -232,7 +232,7 @@ fn returning_to_the_window_keeps_the_panel_usable_and_its_last_result() {
     let slow_system = os.answering.lock().unwrap();
     super::on_window_focus(&mut rt.state, true);
     super::sync(&mut rt.state.notify);
-    rt.frame(1.0 / 60.0);
+    rt.step_headless(1.0 / 60.0);
     rt.click_by_role("switch", "Desktop notifications");
     drop(slow_system);
     settle(&mut rt);

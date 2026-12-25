@@ -34,7 +34,7 @@ fn window(rig: &Rig) -> Runtime<App> {
 
 fn settle(rt: &mut Runtime<App>) {
     for _ in 0..12 {
-        rt.frame(1.0 / 60.0);
+        rt.step_headless(1.0 / 60.0);
     }
 }
 
