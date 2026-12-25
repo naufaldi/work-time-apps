@@ -189,6 +189,21 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Windows signing contract check failed" }
           foreach ($line in ($raw -split [Environment]::NewLine)) { if ($line) { Add-Content -Path $env:GITHUB_OUTPUT -Value $line } }
 
+      - name: Verify installer policy tests
+        if: ${{ !inputs.production }}
+        shell: pwsh
+        run: python -B -m unittest discover -s packaging/windows-setup -p "test_*.py"
+
+      - name: Verify packaging guard tests
+        if: ${{ !inputs.production }}
+        shell: pwsh
+        run: python -B -m unittest discover -s packaging/rune -p "test_build.py"
+
+      - name: Verify Windows signing guard tests
+        if: ${{ !inputs.production }}
+        shell: pwsh
+        run: python -B -m unittest discover -s packaging/rune -p "test_windows_signing.py"
+
       - name: Run core engine and AI limits tests on this host
         id: core-tests
         background: true
@@ -382,10 +397,112 @@ jobs:
             rune-bundle-out/work-time-windows-x86_64/LICENSES
           if-no-files-found: error
 
+      - name: Build per-user setup
+        if: ${{ !inputs.production }}
+        shell: pwsh
+        env:
+          REQUIRE_GUI: ${{ inputs.production && '1' || '0' }}
+          RELEASE_VERSION: ${{ steps.signing.outputs.release_version }}
+        run: |
+          $params = @{
+            Version = $env:RELEASE_VERSION
+            Exe = "rune/target/release/work-time.exe"
+            OutputDir = "windows-setup-out"
+          }
+          if ($env:REQUIRE_GUI -eq "1") { $params.RequireGuiSubsystem = $true }
+          if ($env:REQUIRE_GUI -eq "1" -and "${{ steps.signing.outputs.configured }}" -eq "true" -and "${{ steps.signing.outputs.provider == 'local' }}" -eq "true") { $params.Sign = $true }
+          ./packaging/windows-setup/build.ps1 @params
+
+      - name: Verify Windows setup version metadata
+        if: ${{ !inputs.production }}
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ steps.signing.outputs.release_version }}
+        run: ./packaging/rune/check-windows-version.ps1 -Path "windows-setup-out/WorkTime-$env:RELEASE_VERSION-windows-x64-setup.exe" -Artifact setup -Version "$env:RELEASE_VERSION"
+
+      - name: Check console-free production guard
+        if: ${{ !inputs.production }}
+        shell: pwsh
+        env:
+          REQUIRE_GUI: ${{ inputs.production && '1' || '0' }}
+        run: |
+          $info = Get-Content windows-setup-out/build-info.json -Raw | ConvertFrom-Json
+          if ($env:REQUIRE_GUI -eq "1") {
+            if ($info.work_time_subsystem -ne 2) { throw "production setup must wrap the console-free GUI executable" }
+            if ($info.setup_subsystem -ne 2) { throw "production setup must use the GUI subsystem" }
+            "console-free production guard: GUI subsystem verified for app and setup" | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+          }
+          elseif ($info.work_time_subsystem -ne 2) {
+            $guardOut = Join-Path $env:RUNNER_TEMP ("work-time-guard-" + [guid]::NewGuid().ToString("N"))
+            $rejected = $false
+            try {
+              ./packaging/windows-setup/build.ps1 -Version $info.version -Exe rune/target/release/work-time.exe -OutputDir $guardOut -RequireGuiSubsystem
+            }
+            catch {
+              if ($_.Exception.Message -match "console-free Windows GUI executable") { $rejected = $true } else { throw }
+            }
+            if (-not $rejected) { throw "production guard did not reject the console-subsystem executable" }
+            if (Test-Path -LiteralPath $guardOut) {
+              if (@(Get-ChildItem -LiteralPath $guardOut -Filter "*.exe" -ErrorAction SilentlyContinue).Count -ne 0) { throw "rejected guard still produced a setup executable" }
+            }
+            "console-free production guard rejected the console-subsystem build: ok" | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+          }
+
+      - name: Run isolated Windows install test
+        if: ${{ !inputs.production }}
+        shell: pwsh
+        env:
+          REQUIRE_GUI: ${{ inputs.production && '1' || '0' }}
+        run: |
+          $info = Get-Content windows-setup-out/build-info.json -Raw | ConvertFrom-Json
+          $params = @{
+            SetupExe = $info.setup_exe
+            PortableExe = (Resolve-Path "rune/target/release/work-time.exe").Path
+            Version = $info.version
+            EvidenceDir = "windows-setup-evidence"
+          }
+          if ($env:REQUIRE_GUI -eq "1") { $params.RequireGuiSubsystem = $true }
+          ./packaging/windows-setup/test-install.ps1 @params
+
+      - name: Write setup checksums
+        if: ${{ !inputs.production }}
+        shell: pwsh
+        run: |
+          $info = Get-Content windows-setup-out/build-info.json -Raw | ConvertFrom-Json
+          $setupHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $info.setup_exe).Hash.ToLowerInvariant()
+          if ($setupHash -ne $info.setup_exe_sha256) { throw "setup hash changed after build" }
+          $exePath = (Resolve-Path "rune/target/release/work-time.exe").Path
+          $exeHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $exePath).Hash.ToLowerInvariant()
+          $lines = @(
+            "$setupHash  $(Split-Path -Leaf $info.setup_exe)"
+            "$exeHash  work-time.exe"
+          )
+          Set-Content -LiteralPath windows-setup-out/SHA256SUMS.txt -Value $lines -Encoding ascii
+          Get-Content windows-setup-out/SHA256SUMS.txt
+
+      - name: Upload Windows setup package
+        if: ${{ !inputs.production }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: rune-windows-x64-setup-${{ inputs.production && 'production' || 'test' }}
+          path: |
+            windows-setup-out/WorkTime-*-windows-x64-setup.exe
+            windows-setup-out/SHA256SUMS.txt
+            windows-setup-out/build-info.json
+            windows-setup-out/windows-app-signing.json
+            windows-setup-out/windows-setup-signing.json
+            windows-setup-evidence/evidence.json
+            windows-setup-evidence/before-start-menu.png
+            windows-setup-evidence/after-start-menu.png
+            windows-setup-evidence/setup-install.log
+            windows-setup-evidence/setup-uninstall.log
+          if-no-files-found: error
+
   windows-x64-setup:
     name: Windows x64 per-user setup
     runs-on: windows-latest
     timeout-minutes: 60
+    if: ${{ inputs.production }}
     permissions:
       actions: read
       contents: read
