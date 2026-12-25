@@ -69,6 +69,15 @@ jobs:
         shell: bash
         run: rustup show active-toolchain
 
+      - name: Reuse compiled dependencies
+        if: ${{ !inputs.production }}
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rune
+          env-vars: ImageOS
+          shared-key: windows-x64
+          save-if: "false"
+
       - name: Verify installer policy tests
         shell: pwsh
         run: python -B -m unittest discover -s packaging/windows-setup -p "test_*.py"
