@@ -22,4 +22,6 @@ pub mod wiring;
 #[cfg(test)]
 mod harness;
 #[cfg(test)]
+mod perf;
+#[cfg(test)]
 mod tests;
