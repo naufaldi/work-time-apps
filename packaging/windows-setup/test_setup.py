@@ -240,6 +240,41 @@ class SetupWorkflow(unittest.TestCase):
         for path in ("packaging/rune/**", "packaging/windows-setup/**", "rune/**", "LICENSE"):
             self.assertIn(f'- "{path}"', triggers)
 
+    def test_package_workflow_reuses_the_portable_build_for_non_production_setup(self):
+        setup_job = PACKAGE.split("\n  windows-x64-setup:\n", 1)[1].split(
+            "\n  macos-arm64:\n", 1
+        )[0]
+        self.assertIn("if: ${{ inputs.production }}\n", setup_job)
+        portable = PACKAGE.split("\n  windows-x64:\n", 1)[1].split(
+            "\n  windows-x64-setup:\n", 1
+        )[0]
+        reusable = [
+            "Build per-user setup",
+            "Verify Windows setup version metadata",
+            "Check console-free production guard",
+            "Run isolated Windows install test",
+            "Write setup checksums",
+            "Upload Windows setup package",
+        ]
+        package_steps = setup_steps(PACKAGE)
+        portable_steps = {}
+        for step in re.split(r"(?m)^      - name: ", portable)[1:]:
+            name, _, body = step.partition("\n")
+            portable_steps[name.strip()] = body.strip()
+        self.assertEqual(list(portable_steps)[-len(reusable) :], reusable)
+        for name in reusable:
+            self.assertTrue(
+                portable_steps[name].startswith("if: ${{ !inputs.production }}\n"),
+                name,
+            )
+            self.assertEqual(
+                portable_steps[name]
+                .removeprefix("if: ${{ !inputs.production }}\n")
+                .strip(),
+                package_steps[name],
+                name,
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
