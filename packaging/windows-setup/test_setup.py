@@ -10,6 +10,25 @@ TEST = (HERE / "test-install.ps1").read_text(encoding="utf-8")
 WORKFLOW = (REPO / ".github/workflows/rune-windows-setup.yml").read_text(
     encoding="utf-8"
 )
+PACKAGE = (REPO / ".github/workflows/rune-package.yml").read_text(encoding="utf-8")
+PRIVATE_HANDOFF_STEPS = {
+    "Refuse unsupported SignPath provider in private handoff",
+    "Verify private handoff encryption roundtrip",
+    "Encrypt production setup for private handoff",
+    "Upload setup evidence",
+    "Upload Windows test setup package",
+    "Upload encrypted production setup handoff",
+}
+
+
+def setup_steps(workflow):
+    job = workflow.split("\n  windows-x64-setup:\n", 1)[1]
+    job = re.split(r"(?m)^  \S", job, maxsplit=1)[0]
+    steps = {}
+    for step in re.split(r"(?m)^      - name: ", job)[1:]:
+        name, _, body = step.partition("\n")
+        steps[name.strip()] = body.strip()
+    return steps
 
 
 def section(name):
@@ -197,6 +216,29 @@ class SetupWorkflow(unittest.TestCase):
         self.assertIn("CipherMode]::CBC", crypto)
         self.assertIn("HMACSHA256", crypto)
         self.assertIn("ciphertext equals plaintext", WORKFLOW)
+
+    def test_package_workflow_runs_the_same_setup_checks_on_pull_requests(self):
+        standalone = setup_steps(WORKFLOW)
+        package = setup_steps(PACKAGE)
+        shared = [name for name in standalone if name not in PRIVATE_HANDOFF_STEPS]
+        self.assertIn("Run isolated Windows install test", shared)
+        self.assertEqual(shared, [name for name in package if name in standalone])
+        for name in shared:
+            expected, actual = standalone[name], package[name]
+            if name == "Check Windows signing contract":
+                version = r"'0\.1\.0-alpha\.\d+'"
+                expected = re.sub(version, "VERSION", expected)
+                actual = re.sub(version, "VERSION", actual)
+            if name == "Check console-free production guard":
+                expected = expected.partition("elseif")[2]
+                actual = actual.partition("elseif")[2]
+            with self.subTest(step=name):
+                self.assertTrue(expected)
+                self.assertEqual(expected, actual)
+
+        triggers = PACKAGE.split("  pull_request:\n", 1)[1].split("  push:\n", 1)[0]
+        for path in ("packaging/rune/**", "packaging/windows-setup/**", "rune/**", "LICENSE"):
+            self.assertIn(f'- "{path}"', triggers)
 
 
 if __name__ == "__main__":

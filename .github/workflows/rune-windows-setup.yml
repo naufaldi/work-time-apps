@@ -4,26 +4,8 @@ on:
   pull_request:
     paths:
       - ".github/workflows/rune-windows-setup.yml"
-      - "packaging/windows-setup/**"
-      - "packaging/rune/build.py"
-      - "packaging/rune/windows_signing.py"
-      - "packaging/rune/windows-trust.json"
-      - "packaging/rune/windows-signing.json"
-      - "packaging/rune/windows-signing-common.ps1"
-      - "packaging/rune/sign-windows.ps1"
-      - "packaging/rune/verify-windows-signature.ps1"
-      - "packaging/rune/test-windows-signing.ps1"
-      - "packaging/rune/test-windows-signing.iss"
-      - "packaging/rune/check-windows-version.ps1"
-      - "packaging/rune/stage-signpath-artifact.ps1"
-      - "packaging/rune/accept-signpath-artifact.ps1"
-      - "packaging/rune/test_windows_signing.py"
-      - "packaging/rune/Rune-LICENSE.txt"
-      - "packaging/rune/Rune-THIRD_PARTY_NOTICES.md"
-      - "packaging/rune/icons/icon.ico"
-      - "packaging/rune/notices/windows-x64/**"
-      - "rune/ui/assets/fonts/OFL.txt"
-      - "LICENSE"
+      - "packaging/windows-setup/build.ps1"
+      - "packaging/windows-setup/handoff-crypto.ps1"
   workflow_dispatch:
     inputs:
       production:
