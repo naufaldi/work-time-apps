@@ -20,6 +20,7 @@ use crate::account::service::{
 };
 use crate::account::session::Session;
 use crate::account::sync::SyncConfig;
+use crate::harness::consent_at_once;
 
 pub struct Fixture {
     child: Child,
@@ -120,11 +121,7 @@ impl Browser for Approves {
         if self.1.load(Ordering::SeqCst) {
             return Ok(());
         }
-        let url = url.to_string();
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(150));
-            let _ = ureq::get(&url).call();
-        });
+        consent_at_once(url);
         Ok(())
     }
 }
