@@ -1,9 +1,10 @@
 use chrono::{Local, LocalResult, NaiveTime, TimeZone};
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use uuid::Uuid;
 
 use crate::db;
 use crate::model::*;
+use crate::water::{DrinkInput, Serving, WaterKind, WaterSettings};
 
 /// The single owner of the timer phase. Every input runs `reconcile` first (TRD §3.1),
 /// except `resolve_gap`, and every state change commits in one transaction.
@@ -21,6 +22,14 @@ pub struct Engine {
 
 fn new_id() -> String {
     Uuid::now_v7().to_string()
+}
+
+fn task_gone() -> CommandError {
+    CommandError::NotFound("That to-do no longer exists.".into())
+}
+
+fn focus_gone() -> CommandError {
+    CommandError::NotFound("That focus no longer exists.".into())
 }
 
 pub fn local_day(ms: i64) -> String {
@@ -53,17 +62,26 @@ fn focus_deadline(started_at: i64, paused_ms: i64) -> i64 {
     started_at + FOCUS_MS + paused_ms
 }
 
-pub fn validate_title(title: &str) -> CmdResult<String> {
-    let t = title.trim();
+fn trimmed_text(text: &str, max: usize, empty: &str, too_long: &str) -> CmdResult<String> {
+    let t = text.trim();
     if t.is_empty() {
-        return Err(CommandError::Invalid("Give the to-do a title.".into()));
+        return Err(CommandError::Invalid(empty.into()));
     }
-    if t.chars().count() > TITLE_MAX {
+    if t.chars().count() > max {
         return Err(CommandError::Invalid(format!(
-            "Keep the title under {TITLE_MAX} characters."
+            "{too_long} {max} characters."
         )));
     }
     Ok(t.to_string())
+}
+
+pub fn validate_title(title: &str) -> CmdResult<String> {
+    trimmed_text(
+        title,
+        TITLE_MAX,
+        "Give the to-do a title.",
+        "Keep the title under",
+    )
 }
 
 pub fn validate_estimate(estimate: Option<i64>) -> CmdResult<Option<i64>> {
@@ -77,21 +95,18 @@ pub fn validate_estimate(estimate: Option<i64>) -> CmdResult<Option<i64>> {
 
 /// A session category (P15): a short free-text name, never empty.
 pub fn validate_category(category: &str) -> CmdResult<String> {
-    let c = category.trim();
-    if c.is_empty() {
-        return Err(CommandError::Invalid("Give the category a name.".into()));
-    }
-    if c.chars().count() > CATEGORY_MAX {
-        return Err(CommandError::Invalid(format!(
-            "Keep the category under {CATEGORY_MAX} characters."
-        )));
-    }
+    let c = trimmed_text(
+        category,
+        CATEGORY_MAX,
+        "Give the category a name.",
+        "Keep the category under",
+    )?;
     if c.chars().any(char::is_control) {
         return Err(CommandError::Invalid(
             "A category can't contain line breaks or other control characters.".into(),
         ));
     }
-    Ok(c.to_string())
+    Ok(c)
 }
 
 impl Engine {
@@ -135,11 +150,7 @@ impl Engine {
             "INSERT OR IGNORE INTO meta (key, value) VALUES ('created_at', ?1)",
             [now.to_string()],
         )?;
-        let device_id: Option<String> = conn
-            .query_row("SELECT value FROM meta WHERE key = 'device_id'", [], |r| {
-                r.get(0)
-            })
-            .optional()?;
+        let device_id = db::meta(&conn, "device_id")?;
         let installed = install
             .and_then(|p| std::fs::read_to_string(p).ok())
             .map(|s| s.trim().to_string())
@@ -148,10 +159,7 @@ impl Engine {
             Some(d) => d,
             None => {
                 let d = installed.clone().unwrap_or_else(new_id);
-                conn.execute(
-                    "INSERT INTO meta (key, value) VALUES ('device_id', ?1)",
-                    [&d],
-                )?;
+                db::put_meta(&conn, "device_id", &d)?;
                 d
             }
         };
@@ -197,7 +205,7 @@ impl Engine {
         Ok(serde_json::from_str(&json)?)
     }
 
-    fn write_phase(tx: &rusqlite::Transaction<'_>, phase: &Phase, now: i64) -> CmdResult<()> {
+    fn write_phase(tx: &Transaction<'_>, phase: &Phase, now: i64) -> CmdResult<()> {
         tx.execute(
             "UPDATE runtime SET phase_json = ?1, heartbeat_at = ?2 WHERE id = 1",
             params![serde_json::to_string(phase)?, now],
@@ -206,12 +214,7 @@ impl Engine {
     }
 
     /// Inserts an at-most-once notification key. Returns true only the first time.
-    fn claim_alert(
-        tx: &rusqlite::Transaction<'_>,
-        key: &str,
-        now: i64,
-        result: &str,
-    ) -> CmdResult<bool> {
+    fn claim_alert(tx: &Transaction<'_>, key: &str, now: i64, result: &str) -> CmdResult<bool> {
         let n = tx.execute(
             "INSERT OR IGNORE INTO notifications (key, attempted_at, result) VALUES (?1, ?2, ?3)",
             params![key, now, result],
@@ -227,29 +230,34 @@ impl Engine {
         Ok(())
     }
 
-    /// A deleted task's time reads as untitled (US-128), so it has no title.
-    fn task_title(&self, task_id: Option<&str>) -> CmdResult<Option<String>> {
-        let Some(id) = task_id else { return Ok(None) };
+    /// A to-do that still exists (not deleted): its title and whether it is archived.
+    fn live_task(&self, task_id: &str) -> CmdResult<Option<(String, bool)>> {
         Ok(self
             .conn
             .query_row(
-                "SELECT title FROM tasks WHERE id = ?1 AND deleted = 0",
-                [id],
-                |r| r.get(0),
+                "SELECT title, archived_at IS NOT NULL FROM tasks WHERE id = ?1 AND deleted = 0",
+                [task_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?)
     }
 
-    /// The task id the renderer sees: none once that task was deleted, so the run reads untitled.
-    fn live_task_id(&self, task_id: Option<String>) -> CmdResult<Option<String>> {
-        match task_id {
-            Some(id) if self.task_exists(&id)? => Ok(Some(id)),
-            _ => Ok(None),
-        }
+    /// A deleted task's time reads as untitled (US-128), so it has no title.
+    fn task_title(&self, task_id: Option<&str>) -> CmdResult<Option<String>> {
+        let Some(id) = task_id else { return Ok(None) };
+        Ok(self.live_task(id)?.map(|(title, _)| title))
+    }
+
+    fn close_gap(tx: &Transaction<'_>, gap_id: &str, now: i64) -> CmdResult<()> {
+        tx.execute(
+            "UPDATE gaps SET end = ?2 WHERE id = ?1 AND end IS NULL",
+            params![gap_id, now],
+        )?;
+        Ok(())
     }
 
     fn insert_segment(
-        tx: &rusqlite::Transaction<'_>,
+        tx: &Transaction<'_>,
         session_id: &str,
         task_id: Option<&str>,
         start: i64,
@@ -403,7 +411,7 @@ impl Engine {
     /// The only code that credits a Pomodoro (TRD §4.2). Guarded so it can change one row once.
     /// Writes the FocusOver phase and opens the gap at the deadline.
     fn complete_focus(
-        tx: &rusqlite::Transaction<'_>,
+        tx: &Transaction<'_>,
         session_id: &str,
         deadline: i64,
         now: i64,
@@ -434,34 +442,16 @@ impl Engine {
     }
 
     fn task_exists(&self, task_id: &str) -> CmdResult<bool> {
-        Ok(self
-            .conn
-            .query_row(
-                "SELECT 1 FROM tasks WHERE id = ?1 AND deleted = 0",
-                [task_id],
-                |_| Ok(()),
-            )
-            .optional()?
-            .is_some())
+        Ok(self.live_task(task_id)?.is_some())
     }
 
     /// A focus can start on, or switch to, a to-do that exists and isn't archived (NAU-353). A
     /// list shown before an archive may still send its id. The current session's own to-do
     /// stays startable even when another computer archived it meanwhile.
     fn ensure_startable(&self, task_id: &str) -> CmdResult<()> {
-        let archived: Option<bool> = self
-            .conn
-            .query_row(
-                "SELECT archived_at IS NOT NULL FROM tasks WHERE id = ?1 AND deleted = 0",
-                [task_id],
-                |r| r.get(0),
-            )
-            .optional()?;
-        match archived {
-            None => Err(CommandError::NotFound(
-                "That to-do no longer exists.".into(),
-            )),
-            Some(true) if self.session_task()?.as_deref() != Some(task_id) => {
+        match self.live_task(task_id)? {
+            None => Err(task_gone()),
+            Some((_, true)) if self.session_task()?.as_deref() != Some(task_id) => {
                 Err(CommandError::NotAllowed(
                     "That to-do is archived. Restore it to focus on it.".into(),
                 ))
@@ -493,10 +483,7 @@ impl Engine {
             }
             Phase::FocusOver { gap_id, .. } => {
                 let tx = self.conn.transaction()?;
-                tx.execute(
-                    "UPDATE gaps SET end = ?2 WHERE id = ?1 AND end IS NULL",
-                    params![gap_id, now],
-                )?;
+                Self::close_gap(&tx, &gap_id, now)?;
                 tx.commit()?;
                 alerts.extend(self.begin_session(now, task_id, category)?);
             }
@@ -714,14 +701,12 @@ impl Engine {
                 session_id, gap_id, ..
             } => {
                 let break_id = new_id();
+                let deadline = now + BREAK_MS;
                 let tx = self.conn.transaction()?;
-                tx.execute(
-                    "UPDATE gaps SET end = ?2 WHERE id = ?1 AND end IS NULL",
-                    params![gap_id, now],
-                )?;
+                Self::close_gap(&tx, &gap_id, now)?;
                 tx.execute(
                     "INSERT INTO breaks (id, device_id, after_session_id, started_at, deadline) VALUES (?1, ?2, ?3, ?4, ?5)",
-                    params![break_id, self.device_id, session_id, now, now + BREAK_MS],
+                    params![break_id, self.device_id, session_id, now, deadline],
                 )?;
                 let water = crate::water::maybe_nudge(&tx, &break_id, now)?;
                 let key = format!("break-start:{break_id}");
@@ -733,7 +718,7 @@ impl Engine {
                         break_id,
                         after_session_id: Some(session_id),
                         started_at: now,
-                        deadline: now + BREAK_MS,
+                        deadline,
                     },
                     now,
                 )?;
@@ -791,9 +776,7 @@ impl Engine {
             .optional()?
             .is_some();
         if !exists {
-            return Err(CommandError::NotFound(
-                "That focus no longer exists.".into(),
-            ));
+            return Err(focus_gone());
         }
         self.conn.execute(
             "UPDATE sessions SET category = ?2 WHERE id = ?1 AND category IS NOT ?2",
@@ -815,9 +798,7 @@ impl Engine {
             )
             .optional()?;
         let Some(outcome) = outcome else {
-            return Err(CommandError::NotFound(
-                "That focus no longer exists.".into(),
-            ));
+            return Err(focus_gone());
         };
         if outcome == "running" {
             return Err(CommandError::NotAllowed(
@@ -826,9 +807,7 @@ impl Engine {
         }
         if let Some(t) = task_id {
             if !self.task_exists(t)? {
-                return Err(CommandError::NotFound(
-                    "That to-do no longer exists.".into(),
-                ));
+                return Err(task_gone());
             }
         }
         let tx = self.conn.transaction()?;
@@ -871,21 +850,8 @@ impl Engine {
             return Ok(Vec::new());
         };
         let tx = self.conn.transaction()?;
-        match answer {
-            GapAnswer::Discard => {
-                Self::write_phase(
-                    &tx,
-                    &Phase::Focus {
-                        session_id,
-                        task_id,
-                        started_at,
-                        paused_ms: paused_ms + (answered_at - gap_start).max(0),
-                        paused_since: None,
-                        seg_start: Some(answered_at),
-                    },
-                    answered_at,
-                )?;
-            }
+        let resume_from = match answer {
+            GapAnswer::Discard => Some(gap_start),
             GapAnswer::Keep if deadline <= gap_end => {
                 Self::insert_segment(&tx, &session_id, task_id.as_deref(), gap_start, deadline)?;
                 if Self::complete_focus(&tx, &session_id, deadline, answered_at)? {
@@ -904,22 +870,26 @@ impl Engine {
                         )?;
                     }
                 }
+                None
             }
             GapAnswer::Keep => {
                 Self::insert_segment(&tx, &session_id, task_id.as_deref(), gap_start, gap_end)?;
-                Self::write_phase(
-                    &tx,
-                    &Phase::Focus {
-                        session_id,
-                        task_id,
-                        started_at,
-                        paused_ms: paused_ms + (answered_at - gap_end).max(0),
-                        paused_since: None,
-                        seg_start: Some(answered_at),
-                    },
-                    answered_at,
-                )?;
+                Some(gap_end)
             }
+        };
+        if let Some(resume_from) = resume_from {
+            Self::write_phase(
+                &tx,
+                &Phase::Focus {
+                    session_id,
+                    task_id,
+                    started_at,
+                    paused_ms: paused_ms + (answered_at - resume_from).max(0),
+                    paused_since: None,
+                    seg_start: Some(answered_at),
+                },
+                answered_at,
+            )?;
         }
         tx.commit()?;
         self.last_alive = Some(answered_at);
@@ -934,10 +904,7 @@ impl Engine {
             Phase::Focus { .. } => alerts.extend(self.finish(now)?),
             Phase::FocusOver { gap_id, .. } => {
                 let tx = self.conn.transaction()?;
-                tx.execute(
-                    "UPDATE gaps SET end = ?2 WHERE id = ?1 AND end IS NULL",
-                    params![gap_id, now],
-                )?;
+                Self::close_gap(&tx, &gap_id, now)?;
                 Self::write_phase(&tx, &Phase::Idle, now)?;
                 tx.commit()?;
             }
@@ -971,9 +938,7 @@ impl Engine {
             params![task_id, done, now],
         )?;
         if changed == 0 {
-            return Err(CommandError::NotFound(
-                "That to-do no longer exists.".into(),
-            ));
+            return Err(task_gone());
         }
         Ok(())
     }
@@ -991,9 +956,7 @@ impl Engine {
             )
             .optional()?;
         match current {
-            None => Err(CommandError::NotFound(
-                "That to-do no longer exists.".into(),
-            )),
+            None => Err(task_gone()),
             Some(t) if t == title => Ok(()),
             Some(_) => {
                 self.conn.execute(
@@ -1018,9 +981,7 @@ impl Engine {
     /// be deleted, so a delete never interrupts the timer.
     pub fn task_delete(&mut self, task_id: &str) -> CmdResult<()> {
         if !self.task_exists(task_id)? {
-            return Err(CommandError::NotFound(
-                "That to-do no longer exists.".into(),
-            ));
+            return Err(task_gone());
         }
         if self.task_in_play()?.as_deref() == Some(task_id) {
             return Err(CommandError::NotAllowed(
@@ -1094,19 +1055,23 @@ impl Engine {
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
+    fn last_session_task(&self, session_id: &str) -> CmdResult<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT task_id FROM segments WHERE session_id = ?1 ORDER BY end DESC, id DESC LIMIT 1",
+                [session_id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .flatten())
+    }
+
     /// The to-do the current session is about, while one is showing: a running, paused or
     /// away focus, or a finished focus still waiting for its break.
     fn session_task(&self) -> CmdResult<Option<String>> {
         match self.phase()? {
-            Phase::FocusOver { session_id, .. } => Ok(self
-                .conn
-                .query_row(
-                    "SELECT task_id FROM segments WHERE session_id = ?1 ORDER BY end DESC, id DESC LIMIT 1",
-                    [session_id],
-                    |r| r.get(0),
-                )
-                .optional()?
-                .flatten()),
+            Phase::FocusOver { session_id, .. } => self.last_session_task(&session_id),
             _ => self.task_in_play(),
         }
     }
@@ -1202,20 +1167,20 @@ impl Engine {
     /// The break whose "Water?" card is open: only while the break is running. When the break
     /// ends the card goes with it, so no surface shows it and nothing can answer it any more.
     fn current_break(phase: &Phase) -> Option<&str> {
-        match phase {
-            Phase::Break { break_id, .. } => Some(break_id),
-            _ => None,
-        }
+        let Phase::Break { break_id, .. } = phase else {
+            return None;
+        };
+        Some(break_id)
     }
 
     /// Logs a drink, or answers one nudge by id. Never writes the timer phase.
     pub fn water_log(
         &mut self,
         now: i64,
-        kind: crate::water::WaterKind,
+        kind: WaterKind,
         nudge_id: Option<&str>,
     ) -> CmdResult<()> {
-        self.water_drink(now, kind, nudge_id, &crate::water::DrinkInput::default())
+        self.water_drink(now, kind, nudge_id, &DrinkInput::default())
     }
 
     /// Logs a drink of a given serving or amount (or answers a nudge with the header's
@@ -1223,9 +1188,9 @@ impl Engine {
     pub fn water_drink(
         &mut self,
         now: i64,
-        kind: crate::water::WaterKind,
+        kind: WaterKind,
         nudge_id: Option<&str>,
-        drink: &crate::water::DrinkInput,
+        drink: &DrinkInput,
     ) -> CmdResult<()> {
         let phase = self.phase()?;
         crate::water::log(
@@ -1247,11 +1212,7 @@ impl Engine {
         crate::water::restore(&mut self.conn, now, drink_id)
     }
 
-    pub fn water_servings(
-        &mut self,
-        servings: Vec<crate::water::Serving>,
-        default_id: &str,
-    ) -> CmdResult<()> {
+    pub fn water_servings(&mut self, servings: Vec<Serving>, default_id: &str) -> CmdResult<()> {
         crate::water::save_servings(&mut self.conn, servings, default_id)
     }
 
@@ -1263,11 +1224,7 @@ impl Engine {
         crate::water::save_hours(&mut self.conn, hours)
     }
 
-    pub fn water_settings(
-        &mut self,
-        now: i64,
-        settings: crate::water::WaterSettings,
-    ) -> CmdResult<()> {
+    pub fn water_settings(&mut self, now: i64, settings: WaterSettings) -> CmdResult<()> {
         crate::water::save_settings(&mut self.conn, now, settings)
     }
 
@@ -1276,20 +1233,12 @@ impl Engine {
         if !crate::model::SCENERIES.contains(&scenery) {
             return Err(CommandError::Invalid(format!("unknown scenery: {scenery}")));
         }
-        self.conn.execute(
-            "INSERT INTO meta (key, value) VALUES ('scenery', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            [scenery],
-        )?;
+        db::put_meta(&self.conn, "scenery", scenery)?;
         Ok(())
     }
 
     fn scenery(&self) -> CmdResult<&'static str> {
-        let saved: Option<String> = self
-            .conn
-            .query_row("SELECT value FROM meta WHERE key = 'scenery'", [], |r| {
-                r.get(0)
-            })
-            .optional()?;
+        let saved = db::meta(&self.conn, "scenery")?;
         let all = crate::model::SCENERIES;
         Ok(saved
             .and_then(|v| all.into_iter().find(|s| *s == v))
@@ -1324,21 +1273,33 @@ impl Engine {
         let Some((gap_id, start, Some(end), extra_min)) = row else {
             return Ok(None);
         };
-        let task_id: Option<String> = self
-            .conn
-            .query_row(
-                "SELECT task_id FROM segments WHERE session_id = ?1 ORDER BY end DESC, id DESC LIMIT 1",
-                [session_id],
-                |r| r.get(0),
-            )
-            .optional()?
-            .flatten();
+        let task_id = self.last_session_task(session_id)?;
         Ok(Some(GapEdit {
             gap_id,
             max_minutes: (end - start) / 60_000,
             extra_min,
             task_title: self.task_title(task_id.as_deref())?,
         }))
+    }
+
+    fn fill_session(
+        &self,
+        snap: &mut Snapshot,
+        session_id: String,
+        task_id: Option<String>,
+    ) -> CmdResult<()> {
+        let (live_id, title) = match task_id {
+            Some(id) => match self.live_task(&id)? {
+                Some((title, _)) => (Some(id), Some(title)),
+                None => (None, None),
+            },
+            None => (None, None),
+        };
+        snap.task_id = live_id;
+        snap.task_title = title;
+        snap.session_category = self.session_category(&session_id)?;
+        snap.session_id = Some(session_id);
+        Ok(())
     }
 
     pub fn snapshot(&self, now: i64) -> CmdResult<Snapshot> {
@@ -1383,10 +1344,7 @@ impl Engine {
                 ..
             } => {
                 let deadline = focus_deadline(started_at, paused_ms);
-                snap.task_title = self.task_title(task_id.as_deref())?;
-                snap.session_category = self.session_category(&session_id)?;
-                snap.session_id = Some(session_id);
-                snap.task_id = self.live_task_id(task_id)?;
+                self.fill_session(&mut snap, session_id, task_id)?;
                 match paused_since {
                     Some(since) => {
                         snap.paused = true;
@@ -1403,19 +1361,8 @@ impl Engine {
                 gap_start,
                 ..
             } => {
-                let task_id: Option<String> = self
-                    .conn
-                    .query_row(
-                        "SELECT task_id FROM segments WHERE session_id = ?1 ORDER BY end DESC, id DESC LIMIT 1",
-                        [&session_id],
-                        |r| r.get(0),
-                    )
-                    .optional()?
-                    .flatten();
-                snap.task_title = self.task_title(task_id.as_deref())?;
-                snap.session_category = self.session_category(&session_id)?;
-                snap.task_id = self.live_task_id(task_id)?;
-                snap.session_id = Some(session_id);
+                let task_id = self.last_session_task(&session_id)?;
+                self.fill_session(&mut snap, session_id, task_id)?;
                 snap.gap_start_ms = Some(gap_start);
                 snap.badge = now >= gap_start + REMIND_AFTER_MS;
             }
@@ -1438,10 +1385,7 @@ impl Engine {
                 gap_end,
                 ..
             } => {
-                snap.task_title = self.task_title(task_id.as_deref())?;
-                snap.session_category = self.session_category(&session_id)?;
-                snap.session_id = Some(session_id);
-                snap.task_id = self.live_task_id(task_id)?;
+                self.fill_session(&mut snap, session_id, task_id)?;
                 snap.away_ms = Some(gap_end - gap_start);
                 snap.remaining_ms = Some((deadline - gap_start).max(0));
             }

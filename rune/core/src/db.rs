@@ -1,4 +1,6 @@
-use rusqlite::Connection;
+use rusqlite::{params, Connection, OptionalExtension};
+
+use crate::model::CmdResult;
 
 /// Migration 6. Timed water reminders and Undo tombstones. The water table is rebuilt with a
 /// nullable `break_id` (NULL marks a timed reminder; break cards keep their break id), copying
@@ -179,5 +181,24 @@ pub fn migrate(conn: &mut Connection) -> rusqlite::Result<()> {
         tx.pragma_update(None, "user_version", (i + 1) as i64)?;
         tx.commit()?;
     }
+    Ok(())
+}
+
+pub(crate) fn meta(conn: &Connection, key: &str) -> CmdResult<Option<String>> {
+    Ok(conn
+        .query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get(0))
+        .optional()?)
+}
+
+pub(crate) fn put_meta(conn: &Connection, key: &str, value: &str) -> CmdResult<()> {
+    conn.execute(
+        "INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![key, value],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn delete_meta(conn: &Connection, key: &str) -> CmdResult<()> {
+    conn.execute("DELETE FROM meta WHERE key = ?1", [key])?;
     Ok(())
 }

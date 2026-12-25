@@ -30,6 +30,17 @@ where
     Ok(Outcome { alerts, snapshot })
 }
 
+/// Applies a change that claims no alerts.
+fn change<T, F>(engine: &mut Engine, now: i64, f: F) -> CmdResult<Outcome>
+where
+    F: FnOnce(&mut Engine, i64) -> CmdResult<T>,
+{
+    apply(engine, now, |e, now| {
+        f(e, now)?;
+        Ok(Vec::new())
+    })
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct StartFocusArgs {
@@ -264,16 +275,14 @@ pub fn resolve_gap(engine: &mut Engine, now: i64, args: ResolveGapArgs) -> CmdRe
 }
 
 pub fn set_extra_focus(engine: &mut Engine, now: i64, args: ExtraFocusArgs) -> CmdResult<Outcome> {
-    apply(engine, now, |e, _| {
-        e.set_extra_focus(&args.gap_id, args.minutes)?;
-        Ok(Vec::new())
+    change(engine, now, |e, _| {
+        e.set_extra_focus(&args.gap_id, args.minutes)
     })
 }
 
 pub fn link_session(engine: &mut Engine, now: i64, args: LinkSessionArgs) -> CmdResult<Outcome> {
-    apply(engine, now, |e, _| {
-        e.link_session(&args.session_id, args.task_id.as_deref())?;
-        Ok(Vec::new())
+    change(engine, now, |e, _| {
+        e.link_session(&args.session_id, args.task_id.as_deref())
     })
 }
 
@@ -282,87 +291,61 @@ pub fn set_session_category(
     now: i64,
     args: SessionCategoryArgs,
 ) -> CmdResult<Outcome> {
-    apply(engine, now, |e, _| {
-        e.set_session_category(&args.session_id, &args.category)?;
-        Ok(Vec::new())
+    change(engine, now, |e, _| {
+        e.set_session_category(&args.session_id, &args.category)
     })
 }
 
 pub fn task_create(engine: &mut Engine, now: i64, args: TaskCreateArgs) -> CmdResult<Outcome> {
-    apply(engine, now, |e, now| {
-        e.task_create(now, &args.title, args.estimate)?;
-        Ok(Vec::new())
+    change(engine, now, |e, now| {
+        e.task_create(now, &args.title, args.estimate)
     })
 }
 
 pub fn task_set_done(engine: &mut Engine, now: i64, args: TaskDoneArgs) -> CmdResult<Outcome> {
-    apply(engine, now, |e, now| {
-        e.task_set_done(now, &args.task_id, args.done)?;
-        Ok(Vec::new())
+    change(engine, now, |e, now| {
+        e.task_set_done(now, &args.task_id, args.done)
     })
 }
 
 pub fn task_rename(engine: &mut Engine, now: i64, args: TaskRenameArgs) -> CmdResult<Outcome> {
-    apply(engine, now, |e, _| {
-        e.task_rename(&args.task_id, &args.title)?;
-        Ok(Vec::new())
+    change(engine, now, |e, _| {
+        e.task_rename(&args.task_id, &args.title)
     })
 }
 
 pub fn task_delete(engine: &mut Engine, now: i64, args: TaskDeleteArgs) -> CmdResult<Outcome> {
-    apply(engine, now, |e, _| {
-        e.task_delete(&args.task_id)?;
-        Ok(Vec::new())
-    })
+    change(engine, now, |e, _| e.task_delete(&args.task_id))
 }
 
 pub fn tasks_archive(engine: &mut Engine, now: i64, args: TaskIdsArgs) -> CmdResult<Outcome> {
-    apply(engine, now, |e, now| {
-        e.tasks_archive(now, &args.task_ids)?;
-        Ok(Vec::new())
-    })
+    change(engine, now, |e, now| e.tasks_archive(now, &args.task_ids))
 }
 
 pub fn tasks_restore(engine: &mut Engine, now: i64, args: TaskIdsArgs) -> CmdResult<Outcome> {
-    apply(engine, now, |e, _| {
-        e.tasks_restore(&args.task_ids)?;
-        Ok(Vec::new())
-    })
+    change(engine, now, |e, _| e.tasks_restore(&args.task_ids))
 }
 
 pub fn set_scenery(engine: &mut Engine, now: i64, args: SceneryArgs) -> CmdResult<Outcome> {
-    apply(engine, now, |e, _| {
-        e.set_scenery(&args.scenery)?;
-        Ok(Vec::new())
-    })
+    change(engine, now, |e, _| e.set_scenery(&args.scenery))
 }
 
 pub fn water_log(engine: &mut Engine, now: i64, args: WaterLogArgs) -> CmdResult<Outcome> {
-    apply(engine, now, |e, now| {
-        e.water_drink(now, args.kind, args.nudge_id.as_deref(), &args.drink())?;
-        Ok(Vec::new())
+    change(engine, now, |e, now| {
+        e.water_drink(now, args.kind, args.nudge_id.as_deref(), &args.drink())
     })
 }
 
 pub fn water_undo(engine: &mut Engine, now: i64, args: WaterUndoArgs) -> CmdResult<Outcome> {
-    apply(engine, now, |e, now| {
-        e.water_undo(now, &args.drink_id)?;
-        Ok(Vec::new())
-    })
+    change(engine, now, |e, now| e.water_undo(now, &args.drink_id))
 }
 
 pub fn water_remove(engine: &mut Engine, now: i64, args: WaterDrinkArgs) -> CmdResult<Outcome> {
-    apply(engine, now, |e, now| {
-        e.water_remove(now, &args.drink_id)?;
-        Ok(Vec::new())
-    })
+    change(engine, now, |e, now| e.water_remove(now, &args.drink_id))
 }
 
 pub fn water_restore(engine: &mut Engine, now: i64, args: WaterDrinkArgs) -> CmdResult<Outcome> {
-    apply(engine, now, |e, now| {
-        e.water_restore(now, &args.drink_id)?;
-        Ok(Vec::new())
-    })
+    change(engine, now, |e, now| e.water_restore(now, &args.drink_id))
 }
 
 pub fn water_servings(
@@ -370,24 +353,17 @@ pub fn water_servings(
     now: i64,
     args: WaterServingsArgs,
 ) -> CmdResult<Outcome> {
-    apply(engine, now, |e, _| {
-        e.water_servings(args.servings, &args.default_id)?;
-        Ok(Vec::new())
+    change(engine, now, |e, _| {
+        e.water_servings(args.servings, &args.default_id)
     })
 }
 
 pub fn water_target(engine: &mut Engine, now: i64, args: WaterTargetArgs) -> CmdResult<Outcome> {
-    apply(engine, now, |e, _| {
-        e.water_target(args.drinks, args.ml)?;
-        Ok(Vec::new())
-    })
+    change(engine, now, |e, _| e.water_target(args.drinks, args.ml))
 }
 
 pub fn water_hours(engine: &mut Engine, now: i64, args: WaterHoursArgs) -> CmdResult<Outcome> {
-    apply(engine, now, |e, _| {
-        e.water_hours(args.window()?)?;
-        Ok(Vec::new())
-    })
+    change(engine, now, |e, _| e.water_hours(args.window()?))
 }
 
 pub fn water_settings(
@@ -395,10 +371,7 @@ pub fn water_settings(
     now: i64,
     args: WaterSettingsArgs,
 ) -> CmdResult<Outcome> {
-    apply(engine, now, |e, now| {
-        e.water_settings(now, args.into())?;
-        Ok(Vec::new())
-    })
+    change(engine, now, |e, now| e.water_settings(now, args.into()))
 }
 
 /// US-119: the week and day History draws for one local day.

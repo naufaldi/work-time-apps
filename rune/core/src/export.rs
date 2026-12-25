@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::engine::{local_day, Engine};
-use crate::history::{day_start, overlap, Session};
+use crate::history::{day_start, overlap, Break, Session};
 use crate::model::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -38,14 +38,6 @@ pub struct SavedExport {
 const ALL_FROM: i64 = i64::MIN / 4;
 const ALL_TO: i64 = i64::MAX / 4;
 const MIN: f64 = 60_000.0;
-
-struct Extra {
-    title: Option<String>,
-    credit_day: Option<String>,
-    /// The to-do the session's Pomodoro and extra focus belong to, as the export may name it:
-    /// none when the session ran untitled or its last to-do was deleted.
-    credit_task: Option<String>,
-}
 
 /// One to-do's part of a finished session: its counted segments, in the order they ran. A
 /// to-do that was deleted reads as no to-do (US-128), so its time sits with the session's
@@ -87,6 +79,13 @@ struct DayTotal {
     brk: i64,
     partial: i64,
     pomodoros: i64,
+}
+
+struct Ledger {
+    sessions: Vec<Session>,
+    breaks: Vec<Break>,
+    spans: HashMap<String, Vec<TaskSpan>>,
+    pomodoros: BTreeMap<String, i64>,
 }
 
 fn date(day: &str) -> Option<NaiveDate> {
@@ -180,94 +179,14 @@ fn cell(v: &str) -> String {
     }
 }
 
-impl Engine {
-    fn session_extras(&self) -> CmdResult<HashMap<String, Extra>> {
-        let mut stmt = self.conn().prepare(
-            "SELECT s.id, s.credit_day,
-                    (SELECT CASE WHEN t.deleted = 0 THEN t.title END
-                       FROM segments g LEFT JOIN tasks t ON t.id = g.task_id
-                       WHERE g.session_id = s.id ORDER BY g.end DESC, g.id DESC LIMIT 1),
-                    (SELECT CASE WHEN t.deleted = 0 THEN t.id END
-                       FROM segments g LEFT JOIN tasks t ON t.id = g.task_id
-                       WHERE g.session_id = s.id ORDER BY g.end DESC, g.id DESC LIMIT 1)
-             FROM sessions s WHERE s.outcome != 'running'",
-        )?;
-        let rows = stmt.query_map([], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                Extra {
-                    credit_day: r.get(1)?,
-                    title: r.get(2)?,
-                    credit_task: r.get(3)?,
-                },
-            ))
-        })?;
-        Ok(rows.collect::<Result<_, _>>()?)
-    }
-
-    /// Every finished session's segments grouped by the to-do they ran on, in the order the
-    /// to-dos first appear. A session that holds only extra focus gets one untitled span, so
-    /// that time has somewhere to sit.
-    fn session_spans(&self, sessions: &[Session]) -> CmdResult<HashMap<String, Vec<TaskSpan>>> {
-        let mut spans: HashMap<String, Vec<TaskSpan>> = HashMap::new();
-        let mut stmt = self.conn().prepare(
-            "SELECT g.session_id, g.start, g.end,
-                    CASE WHEN t.deleted = 0 THEN t.id END,
-                    CASE WHEN t.deleted = 0 THEN t.title END
-             FROM segments g
-             JOIN sessions s ON s.id = g.session_id
-             LEFT JOIN tasks t ON t.id = g.task_id
-             WHERE s.outcome != 'running'
-             ORDER BY g.session_id, g.start, g.id",
-        )?;
-        let rows = stmt.query_map([], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, i64>(1)?,
-                r.get::<_, i64>(2)?,
-                r.get::<_, Option<String>>(3)?,
-                r.get::<_, Option<String>>(4)?,
-            ))
-        })?;
-        for row in rows {
-            let (session_id, start, end, task_id, title) = row?;
-            let list = spans.entry(session_id).or_default();
-            match list.iter_mut().find(|span| span.task_id == task_id) {
-                Some(span) => span.segments.push((start, end)),
-                None => list.push(TaskSpan {
-                    task_id,
-                    title,
-                    segments: vec![(start, end)],
-                }),
-            }
-        }
-        for s in sessions {
-            spans
-                .entry(s.id.clone())
-                .or_insert_with(|| vec![TaskSpan::untitled()]);
-        }
-        Ok(spans)
-    }
-
-    fn pomodoros_by_day(&self) -> CmdResult<BTreeMap<String, i64>> {
-        let mut stmt = self.conn().prepare(
-            "SELECT credit_day, COUNT(*) FROM sessions
-             WHERE outcome = 'completed' AND credit_day IS NOT NULL GROUP BY credit_day",
-        )?;
-        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
-        Ok(rows.collect::<Result<_, _>>()?)
-    }
-
+impl Ledger {
     /// Day totals and History-style rows, using the same counting as History: one row per
     /// to-do of each session on each local day, so a focus that switched to-do mid-run gives
     /// each to-do its own minutes (NAU-154). The Pomodoro and any extra focus sit on the row
     /// of the to-do the focus finished on.
-    fn ledger(&self) -> CmdResult<(BTreeMap<String, DayTotal>, Vec<Row>)> {
-        let sessions = self.finished_sessions(ALL_FROM, ALL_TO)?;
-        let breaks = self.finished_breaks(ALL_FROM, ALL_TO)?;
-        let extras = self.session_extras()?;
-        let spans = self.session_spans(&sessions)?;
-        let pomodoros = self.pomodoros_by_day()?;
+    fn totals_and_rows(&self) -> (BTreeMap<String, DayTotal>, Vec<Row>) {
+        let sessions = &self.sessions;
+        let (breaks, spans, pomodoros) = (&self.breaks, &self.spans, &self.pomodoros);
 
         let mut dates = BTreeSet::new();
         // Each day only looks at the sessions and breaks that touch it, so the ledger stays
@@ -275,8 +194,8 @@ impl Engine {
         let mut session_days: BTreeMap<NaiveDate, Vec<usize>> = BTreeMap::new();
         for (i, s) in sessions.iter().enumerate() {
             let mut touched = BTreeSet::new();
-            for &(a, b) in &s.segments {
-                days_between(a, b, &mut touched);
+            for seg in &s.segments {
+                days_between(seg.start, seg.end, &mut touched);
             }
             if let Some(g) = s.gap_start {
                 days_between(g, g, &mut touched);
@@ -319,9 +238,8 @@ impl Engine {
                 if !s.completed {
                     t.partial += counted;
                 }
-                let extra = extras.get(&s.id);
-                let credit_day = extra.and_then(|x| x.credit_day.as_deref());
-                let credit_task = extra.and_then(|x| x.credit_task.as_deref());
+                let credit_day = s.credit_day.as_deref();
+                let credit_task = s.task_id.as_deref();
                 let pomodoro_day = s.completed && credit_day == Some(day.as_str());
                 let gap_on_day = matches!(s.gap_start, Some(g) if g >= from && g < to);
                 for span in spans.get(&s.id).map(Vec::as_slice).unwrap_or(&[]) {
@@ -394,8 +312,7 @@ impl Engine {
         // A Pomodoro credited on a day where its session counted no time still gets a row, so
         // the column adds up to History's count.
         for s in sessions.iter().filter(|s| s.completed) {
-            let Some(x) = extras.get(&s.id) else { continue };
-            let Some(day) = x.credit_day.clone() else {
+            let Some(day) = s.credit_day.clone() else {
                 continue;
             };
             if credited_rows.contains(&s.id) {
@@ -410,7 +327,7 @@ impl Engine {
                 ms: 0,
                 outcome: "completed",
                 pomodoro: true,
-                task: x.title.clone(),
+                task: s.task_title.clone(),
                 category: s.category.clone(),
                 extra_min: 0,
                 this_device: s.this_device,
@@ -430,11 +347,56 @@ impl Engine {
                     b.task.as_deref().unwrap_or_default(),
                 ))
         });
-        Ok((totals, rows))
+        (totals, rows)
+    }
+}
+
+impl Engine {
+    /// Every finished session's segments grouped by the to-do they ran on, in the order the
+    /// to-dos first appear. A session that holds only extra focus gets one untitled span, so
+    /// that time has somewhere to sit.
+    fn session_spans(sessions: &[Session]) -> HashMap<String, Vec<TaskSpan>> {
+        let mut spans: HashMap<String, Vec<TaskSpan>> = HashMap::new();
+        for s in sessions {
+            let list = spans.entry(s.id.clone()).or_default();
+            for seg in &s.segments {
+                match list.iter_mut().find(|span| span.task_id == seg.task_id) {
+                    Some(span) => span.segments.push((seg.start, seg.end)),
+                    None => list.push(TaskSpan {
+                        task_id: seg.task_id.clone(),
+                        title: seg.task_title.clone(),
+                        segments: vec![(seg.start, seg.end)],
+                    }),
+                }
+            }
+            if list.is_empty() {
+                list.push(TaskSpan::untitled());
+            }
+        }
+        spans
+    }
+
+    fn pomodoros_by_day(&self) -> CmdResult<BTreeMap<String, i64>> {
+        let mut stmt = self.conn().prepare(
+            "SELECT credit_day, COUNT(*) FROM sessions
+             WHERE outcome = 'completed' AND credit_day IS NOT NULL GROUP BY credit_day",
+        )?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    fn ledger_data(&self) -> CmdResult<Ledger> {
+        let sessions = self.finished_sessions(ALL_FROM, ALL_TO)?;
+        Ok(Ledger {
+            breaks: self.finished_breaks(ALL_FROM, ALL_TO)?,
+            spans: Self::session_spans(&sessions),
+            pomodoros: self.pomodoros_by_day()?,
+            sessions,
+        })
     }
 
     fn csv(&self) -> CmdResult<Vec<u8>> {
-        let (_, rows) = self.ledger()?;
+        let (_, rows) = self.ledger_data()?.totals_and_rows();
         let minutes = apportioned_minutes(&rows);
         let mut out = String::from(
             "\u{feff}date,type,start,end,minutes,outcome,pomodoro,task,category,extra_minutes,device\r\n",
@@ -469,7 +431,8 @@ impl Engine {
     }
 
     fn json(&self, now: i64) -> CmdResult<Vec<u8>> {
-        let (totals, _) = self.ledger()?;
+        let data = self.ledger_data()?;
+        let (totals, _) = data.totals_and_rows();
         let conn = self.conn();
         let offset_minutes = Local
             .timestamp_millis_opt(now)
@@ -506,27 +469,22 @@ impl Engine {
                 }))
             })?
             .collect::<Result<_, _>>()?;
-        let extras = self.session_extras()?;
-        let finished = self.finished_sessions(ALL_FROM, ALL_TO)?;
-        let spans = self.session_spans(&finished)?;
-        let mut seg_stmt = conn.prepare(
-            "SELECT g.start, g.end, CASE WHEN t.deleted = 0 THEN t.id END
-             FROM segments g LEFT JOIN tasks t ON t.id = g.task_id
-             WHERE g.session_id = ?1 ORDER BY g.start, g.id",
-        )?;
+        let finished = &data.sessions;
+        let spans = &data.spans;
         let mut sessions = Vec::new();
         for s in finished {
-            let segments: Vec<Value> = seg_stmt
-                .query_map([&s.id], |r| {
-                    Ok(json!({
-                        "start": iso(r.get(0)?),
-                        "end": iso(r.get(1)?),
-                        "taskId": r.get::<_, Option<String>>(2)?,
-                    }))
-                })?
-                .collect::<Result<_, _>>()?;
-            let x = extras.get(&s.id);
-            let credit_task = x.and_then(|x| x.credit_task.as_deref());
+            let segments: Vec<Value> = s
+                .segments
+                .iter()
+                .map(|seg| {
+                    json!({
+                        "start": iso(seg.start),
+                        "end": iso(seg.end),
+                        "taskId": seg.task_id.as_deref(),
+                    })
+                })
+                .collect();
+            let credit_task = s.task_id.as_deref();
             // The session's time per to-do (NAU-154), the same grouping as the CSV rows: the
             // extra focus sits on the to-do the focus finished on, and the entries add up to
             // the session's own focus.
@@ -554,8 +512,8 @@ impl Engine {
                 "start": iso(s.started_at),
                 "end": iso(s.ended_at),
                 "outcome": if s.completed { "completed" } else { "partial" },
-                "pomodoroDay": if s.completed { x.and_then(|x| x.credit_day.clone()) } else { None },
-                "task": x.and_then(|x| x.title.clone()),
+                "pomodoroDay": if s.completed { s.credit_day.clone() } else { None },
+                "task": s.task_title.clone(),
                 "category": s.category,
                 "focusMs": s.counted_in(ALL_FROM, ALL_TO),
                 "extraMinutes": s.extra_min,
@@ -564,9 +522,9 @@ impl Engine {
                 "taskTime": task_time,
             }));
         }
-        let breaks: Vec<Value> = self
-            .finished_breaks(ALL_FROM, ALL_TO)?
-            .into_iter()
+        let breaks: Vec<Value> = data
+            .breaks
+            .iter()
             .map(|b| {
                 json!({
                     "id": b.id,
