@@ -38,6 +38,54 @@ def section(name):
     return match.group(1) if match else ""
 
 
+PROSE_ONLY_PATHS = (
+    "packaging/rune/README.md",
+    "packaging/windows-setup/README.md",
+    "rune/CONTRACTS.md",
+    "rune/README.md",
+    "rune/core/README.md",
+    "rune/foreground/README.md",
+    "rune/src/shell/README.md",
+    "rune/ui/README.md",
+    "rune/ui/assets/fonts/README.md",
+)
+PACKAGING_INPUT_PATHS = (
+    "LICENSE",
+    "packaging/rune/Rune-LICENSE.txt",
+    "packaging/rune/Rune-THIRD_PARTY_NOTICES.md",
+    "packaging/rune/notices/macos-arm64/THIRD-PARTY-LICENSES/README.md",
+    "packaging/rune/notices/windows-x64/THIRD-PARTY-NOTICES.md",
+    "rune/ui/assets/fonts/OFL.txt",
+)
+
+
+def workflow_paths(section_name):
+    lines = PACKAGE.splitlines()
+    paths = []
+    for line in lines[lines.index(f"  {section_name}:") + 1 :]:
+        if line.startswith("  ") and not line.startswith("    "):
+            break
+        match = re.fullmatch(r'      - "([^"]+)"', line)
+        if match:
+            paths.append(match.group(1))
+    return paths
+
+
+def path_filter_triggers(patterns, changed_paths):
+    regexes = []
+    for pattern in patterns:
+        exclude = pattern.startswith("!")
+        body = pattern[1:] if exclude else pattern
+        regex = re.escape(body).replace(r"\*\*", ".*").replace(r"\*", "[^/]*")
+        regexes.append((exclude, re.compile(regex + r"\Z")))
+    included = [False] * len(changed_paths)
+    for exclude, regex in regexes:
+        for index, path in enumerate(changed_paths):
+            if regex.match(path):
+                included[index] = not exclude
+    return any(included)
+
+
 class SetupScript(unittest.TestCase):
     def test_installer_is_per_user_and_never_requests_admin(self):
         self.assertRegex(ISS, r"(?m)^PrivilegesRequired=lowest\s*$")
@@ -239,6 +287,62 @@ class SetupWorkflow(unittest.TestCase):
         triggers = PACKAGE.split("  pull_request:\n", 1)[1].split("  push:\n", 1)[0]
         for path in ("packaging/rune/**", "packaging/windows-setup/**", "rune/**", "LICENSE"):
             self.assertIn(f'- "{path}"', triggers)
+
+    def test_package_workflow_skips_only_verified_prose_on_pull_requests(self):
+        positives = [
+            ".github/workflows/rune-package.yml",
+            "packaging/rune/**",
+            "packaging/windows-setup/**",
+            "rune/**",
+            "LICENSE",
+        ]
+        patterns = workflow_paths("pull_request")
+        self.assertEqual(
+            patterns, positives + [f"!{path}" for path in PROSE_ONLY_PATHS]
+        )
+        self.assertEqual(
+            workflow_paths("push"),
+            [
+                ".github/workflows/rune-package.yml",
+                "rune/Cargo.lock",
+                "rune/**/Cargo.toml",
+                "rune/rust-toolchain.toml",
+            ],
+        )
+        for path in PROSE_ONLY_PATHS:
+            self.assertTrue((REPO / path).is_file(), path)
+            with self.subTest(prose=path):
+                self.assertTrue(path_filter_triggers(positives, [path]))
+                self.assertFalse(path_filter_triggers(patterns, [path]))
+        self.assertFalse(path_filter_triggers(patterns, list(PROSE_ONLY_PATHS)))
+        for path in PACKAGING_INPUT_PATHS:
+            with self.subTest(packaging_input=path):
+                self.assertTrue(path_filter_triggers(patterns, [path]))
+                self.assertTrue(
+                    path_filter_triggers(patterns, ["rune/README.md", path])
+                )
+        for path in (
+            ".github/workflows/rune-package.yml",
+            "packaging/rune/build.py",
+            "packaging/windows-setup/test_setup.py",
+            "rune/Cargo.toml",
+            "rune/src/app.rs",
+        ):
+            with self.subTest(mixed=path):
+                self.assertTrue(
+                    path_filter_triggers(
+                        patterns, ["packaging/rune/README.md", path]
+                    )
+                )
+        for changed_paths, expected in (
+            (["rune/README.md", "rune/GUIDE.md"], True),
+            (["rune/src/guide.rs", "rune/README.md"], True),
+            (["rune/README.md", "rune/core/README.md"], False),
+        ):
+            with self.subTest(rename=changed_paths):
+                self.assertEqual(
+                    path_filter_triggers(patterns, changed_paths), expected
+                )
 
     def test_package_workflow_reuses_the_portable_build_for_non_production_setup(self):
         setup_job = PACKAGE.split("\n  windows-x64-setup:\n", 1)[1].split(

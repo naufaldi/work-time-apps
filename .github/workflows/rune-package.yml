@@ -8,6 +8,15 @@ on:
       - "packaging/windows-setup/**"
       - "rune/**"
       - "LICENSE"
+      - "!packaging/rune/README.md"
+      - "!packaging/windows-setup/README.md"
+      - "!rune/CONTRACTS.md"
+      - "!rune/README.md"
+      - "!rune/core/README.md"
+      - "!rune/foreground/README.md"
+      - "!rune/src/shell/README.md"
+      - "!rune/ui/README.md"
+      - "!rune/ui/assets/fonts/README.md"
   push:
     branches: [main]
     paths:
