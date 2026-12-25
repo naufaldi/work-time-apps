@@ -1058,7 +1058,7 @@ impl Engine {
     }
 
     fn task_views(&self, archived: bool) -> CmdResult<Vec<TaskView>> {
-        let mut stmt = self.conn.prepare(&Self::task_views_sql(archived))?;
+        let mut stmt = self.conn.prepare_cached(&Self::task_views_sql(archived))?;
         let rows = stmt.query_map([self.session_task()?], |r| {
             Ok(TaskView {
                 id: r.get(0)?,
