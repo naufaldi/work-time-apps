@@ -1007,7 +1007,8 @@ impl Engine {
     }
 
     /// Effort is totalled once per to-do, not looked up again for each one: this runs every
-    /// second, over every finished session.
+    /// second, over every finished session. Only listed to-dos are totalled, so a damaged record
+    /// that belongs to none of them can't fail the list.
     fn task_views_sql(archived: bool) -> String {
         // The current session's to-do keeps its Today row, even when another computer archived
         // it meanwhile, so its controls never disappear mid-focus.
@@ -1023,7 +1024,10 @@ impl Engine {
             )
         };
         format!(
-            "WITH credit AS (
+            "WITH listed AS (
+               SELECT * FROM tasks t WHERE t.deleted = 0 AND {filter}
+             ),
+             credit AS (
                SELECT s.id AS session_id,
                       (SELECT task_id FROM segments g WHERE g.session_id = s.id ORDER BY g.end DESC, g.id DESC LIMIT 1) AS task_id,
                       COALESCE(gp.extra_min, 0) AS extra_min
@@ -1032,23 +1036,23 @@ impl Engine {
              ),
              credited AS (
                SELECT task_id, COUNT(*) AS pomodoros, SUM(extra_min) * 60000 AS extra_ms
-               FROM credit GROUP BY task_id
+               FROM credit WHERE task_id IN (SELECT id FROM listed) GROUP BY task_id
              ),
              spent AS (
                SELECT g.task_id, SUM(g.end - g.start) AS ms,
                       SUM(CASE WHEN s.outcome = 'partial' THEN g.end - g.start ELSE 0 END) AS partial_ms
                FROM segments g JOIN sessions s ON s.id = g.session_id
-               WHERE s.outcome != 'running' GROUP BY g.task_id
+               WHERE s.outcome != 'running' AND g.task_id IN (SELECT id FROM listed)
+               GROUP BY g.task_id
              )
              SELECT t.id, t.title, t.estimate, t.done_at, t.created_at,
                COALESCE(c.pomodoros, 0),
                COALESCE(p.ms, 0) + COALESCE(c.extra_ms, 0),
                COALESCE(p.partial_ms, 0),
                t.archived_at
-             FROM tasks t
+             FROM listed t
              LEFT JOIN credited c ON c.task_id = t.id
              LEFT JOIN spent p ON p.task_id = t.id
-             WHERE t.deleted = 0 AND {filter}
              ORDER BY {order}"
         )
     }
@@ -1444,5 +1448,22 @@ mod tests {
     fn listing_to_dos_does_not_rescan_every_session_for_each_to_do() {
         let (small, twice) = (steps_to_list(100), steps_to_list(200));
         assert!(twice < small * 3, "{small} steps grew to {twice}");
+    }
+
+    /// Sync accepts any `end >= start`, so two such segments overflow a sum.
+    #[test]
+    fn damaged_time_on_no_listed_to_do_leaves_the_list_readable() {
+        let e = Engine::open_in_memory(0).unwrap();
+        e.conn
+            .execute_batch(
+                "INSERT INTO tasks (id, title, created_at) VALUES ('t', 'To-do', 1);
+                 INSERT INTO sessions (id, device_id, started_at, outcome) VALUES ('s', 'd', 0, 'partial');
+                 INSERT INTO segments (session_id, task_id, start, end)
+                   VALUES ('s', NULL, 0, 5000000000000000000), ('s', NULL, 0, 5000000000000000000);",
+            )
+            .unwrap();
+        let tasks = e.tasks().unwrap();
+        assert_eq!(tasks.len(), 1);
+        assert_eq!((tasks[0].id.as_str(), tasks[0].focus_ms), ("t", 0));
     }
 }
