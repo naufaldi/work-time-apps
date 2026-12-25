@@ -2,6 +2,8 @@
 //! the shell's real timer service on a temp data folder, a test-driven clock, a recorded
 //! notification centre and no keychain, browser or network. Synthetic data only.
 
+use std::io::{Read, Write};
+use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -210,6 +212,27 @@ pub fn temp_dir() -> PathBuf {
 
 pub fn local(base: &Path) -> PathBuf {
     profile::local_profile(base)
+}
+
+/// A browser whose person has already agreed: the redirect back to the app's loopback listener
+/// is sent before this returns, so the app's first look finds it instead of a later poll.
+pub fn consent_at_once(url: &str) {
+    let page = ureq::AgentBuilder::new()
+        .redirects(0)
+        .build()
+        .get(url)
+        .call()
+        .expect("the consent page answers");
+    let back = url::Url::parse(page.header("location").expect("a redirect to the app")).unwrap();
+    let mut app = TcpStream::connect(("127.0.0.1", back.port().unwrap())).unwrap();
+    write!(
+        app,
+        "GET {}?{} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+        back.path(),
+        back.query().unwrap()
+    )
+    .unwrap();
+    std::thread::spawn(move || app.read_to_end(&mut Vec::new()));
 }
 
 /// The timer side of a split [`Rig`]: its clock and its ticks.

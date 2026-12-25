@@ -20,6 +20,7 @@ use super::google;
 use super::oauth::{MemoryStore, TokenStore, Tokens, pkce_challenge};
 use super::service::{CalendarService, FetchOutcome};
 use super::{CalendarError, store};
+use crate::harness::consent_at_once;
 
 const CLIENT: &str = "gcal_client_test";
 pub(super) const H: i64 = 3_600_000;
@@ -271,7 +272,8 @@ impl TokenStore for Shared {
     }
 }
 
-/// Plays the browser: opens the authorize URL and follows Google's redirect to the loopback.
+/// Plays the browser of a person who takes a moment: opens the authorize URL and follows
+/// Google's redirect to the loopback while the app is already waiting.
 fn browser(url: &Url) {
     let url = url.to_string();
     std::thread::spawn(move || {
@@ -282,7 +284,17 @@ fn browser(url: &Url) {
 
 const NEVER: &dyn Fn() -> bool = &|| false;
 
+/// Connects with consent already given, for tests about what happens afterwards.
 fn connect(svc: &CalendarService, cfg: &CalendarConfig, p: &Path) -> Result<(), CalendarError> {
+    connect_with(svc, cfg, p, |url| consent_at_once(url.as_str()))
+}
+
+fn connect_with(
+    svc: &CalendarService,
+    cfg: &CalendarConfig,
+    p: &Path,
+    browser: impl Fn(&Url),
+) -> Result<(), CalendarError> {
     let generation = svc.begin_connect(Some(p)).unwrap().unwrap();
     let pending = google::begin(cfg, None).unwrap();
     browser(&pending.browser_url);
@@ -423,7 +435,7 @@ fn p19_keeps_only_real_meetings() {
 fn connecting_stores_the_grant_and_shows_the_picked_google_email_without_tokens() {
     let (f, cfg, store, svc) = setup();
     let (_d, p) = profile("acct-user_ana-x");
-    connect(&svc, &cfg, &p).unwrap();
+    connect_with(&svc, &cfg, &p, browser).unwrap();
     let v = svc.view(Some(&p), now());
     assert_eq!(v.status, "connected");
     assert_eq!(v.email.as_deref(), Some("ana.work@example.com"));
@@ -448,7 +460,10 @@ fn declining_in_the_browser_stores_nothing() {
     let (f, cfg, store, svc) = setup();
     f.g.lock().unwrap().deny = true;
     let (_d, p) = profile("local");
-    assert_eq!(connect(&svc, &cfg, &p), Err(CalendarError::Denied));
+    assert_eq!(
+        connect_with(&svc, &cfg, &p, browser),
+        Err(CalendarError::Denied)
+    );
     let v = svc.view(Some(&p), now());
     assert_eq!(v.status, "notConnected");
     assert!(v.message.unwrap().contains("declined"));
@@ -460,7 +475,10 @@ fn a_consent_without_the_calendar_permission_is_refused_and_revoked() {
     let (f, cfg, store, svc) = setup();
     f.g.lock().unwrap().scope = Some("openid email".into());
     let (_d, p) = profile("local");
-    assert_eq!(connect(&svc, &cfg, &p), Err(CalendarError::NotGranted));
+    assert_eq!(
+        connect_with(&svc, &cfg, &p, browser),
+        Err(CalendarError::NotGranted)
+    );
     assert_eq!(svc.view(Some(&p), now()).status, "notConnected");
     assert!(store.load(&store::token_key(&p)).unwrap().is_none());
     assert_eq!(f.g.lock().unwrap().revoked.len(), 1);
