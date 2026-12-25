@@ -100,13 +100,13 @@ fn timer_control(target: &str, key: &str, control: El, full: bool) -> El {
 
 /// Titles in the order they appear, for the ledger's arrow keys.
 fn title_order<'a>(s: &'a Snapshot, p: &Phase<'a>) -> Vec<&'a str> {
-    let active = p.active.map(|a| a.id.as_str());
-    let mut ids: Vec<&str> = active.into_iter().collect();
+    let mut ids: Vec<&str> = p.active.iter().map(|t| t.id.as_str()).collect();
     let rest = |done: bool| {
         s.tasks
             .iter()
-            .map(move |t| (t.id.as_str(), t.done_at.is_some() == done))
-            .filter_map(move |(id, listed)| (listed && Some(id) != active).then_some(id))
+            .filter(move |t| Some(t.id.as_str()) != p.active.map(|a| a.id.as_str()))
+            .filter(move |t| t.done_at.is_some() == done)
+            .map(|t| t.id.as_str())
     };
     ids.extend(rest(false));
     ids.extend(rest(true));
