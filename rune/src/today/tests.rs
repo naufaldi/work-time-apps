@@ -102,10 +102,10 @@ fn window(app: App, size: (f32, f32)) -> Runtime<App> {
 }
 
 fn settle(rt: &mut Runtime<App>) {
-    rt.frame(1.0 / 60.0);
+    rt.step_headless(1.0 / 60.0);
     rt.settle_all();
-    rt.frame(1.0 / 60.0);
-    rt.frame(1.0 / 60.0);
+    rt.step_headless(1.0 / 60.0);
+    rt.step_headless(1.0 / 60.0);
 }
 
 /// Moves the clock the way the root's poll does: a tick every 10 seconds.
@@ -147,7 +147,7 @@ fn type_text(rt: &mut Runtime<App>, s: &str) {
             key: Key::Text(ch.to_string()),
             mods: Mods::default(),
         });
-        rt.frame(1.0 / 60.0);
+        rt.step_headless(1.0 / 60.0);
     }
     settle(rt);
 }

@@ -17,7 +17,7 @@ use crate::wiring::{AppState, Event, Surface, dispatch};
 
 fn settle(rt: &mut Runtime<AppState>) {
     for _ in 0..20 {
-        rt.frame(1.0 / 60.0);
+        rt.step_headless(1.0 / 60.0);
     }
 }
 
@@ -32,7 +32,7 @@ fn type_text(rig: &mut Rig, s: &str) {
             key: Key::Text(ch.to_string()),
             mods: Mods::default(),
         });
-        rig.rt.frame(1.0 / 60.0);
+        rig.rt.step_headless(1.0 / 60.0);
     }
     settle(&mut rig.rt);
 }
@@ -1349,7 +1349,7 @@ fn an_older_publication_never_replaces_an_answer_already_shown() {
         key: Key::Enter,
         mods: Mods::NONE,
     });
-    rig.rt.frame(1.0 / 60.0);
+    rig.rt.step_headless(1.0 / 60.0);
     assert_eq!(rig.rt.state.snapshot().unwrap().tasks.len(), 1);
     rig.rt
         .state
@@ -1517,7 +1517,7 @@ fn a_tick_landing_during_the_scenery_crossfade_does_not_snap_it() {
     rig.timer().reconcile();
     let _ = rig.timer().read_wait(|_, _| ());
     for _ in 0..6 {
-        rig.rt.frame(1.0 / 60.0);
+        rig.rt.step_headless(1.0 / 60.0);
     }
     let coast = rig
         .rt
@@ -1579,7 +1579,7 @@ fn a_to_do_added_on_today_just_before_a_profile_switch_lands_in_neither_profile(
             key: Key::Text(ch.to_string()),
             mods: Mods::NONE,
         });
-        rig.rt.frame(1.0 / 60.0);
+        rig.rt.step_headless(1.0 / 60.0);
     }
     rig.settle();
     switch_behind_a_hold(&rig, std::time::Duration::from_millis(150));
@@ -1587,7 +1587,7 @@ fn a_to_do_added_on_today_just_before_a_profile_switch_lands_in_neither_profile(
         key: Key::Enter,
         mods: Mods::NONE,
     });
-    rig.rt.frame(1.0 / 60.0);
+    rig.rt.step_headless(1.0 / 60.0);
     rig.sync();
     let now = fresh(&rig);
     assert_ne!(now.profile, "local");

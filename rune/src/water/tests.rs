@@ -161,7 +161,7 @@ fn window_with(app: App, size: (f32, f32)) -> Runtime<App> {
     let mut rt = spec
         .with_state(app)
         .headless_runtime(size, Env::new(false, 1.0));
-    rt.frame(0.0);
+    rt.step_headless(0.0);
     settle(&mut rt);
     rt
 }
@@ -172,7 +172,7 @@ fn window(app: App) -> Runtime<App> {
 
 fn settle(rt: &mut Runtime<App>) {
     for _ in 0..60 {
-        rt.frame(1.0 / 60.0);
+        rt.step_headless(1.0 / 60.0);
     }
 }
 
@@ -190,7 +190,7 @@ fn type_text(rt: &mut Runtime<App>, s: &str) {
             key: Key::Text(ch.to_string()),
             mods: Mods::default(),
         });
-        rt.frame(1.0 / 60.0);
+        rt.step_headless(1.0 / 60.0);
     }
     settle(rt);
 }
@@ -698,7 +698,7 @@ fn the_glass_amount_and_line_move_together_and_land_at_once_with_reduced_motion(
     rt.click_by_role("button", "Log 250 ml");
     let mut mid = None;
     for _ in 0..40 {
-        rt.frame(1.0 / 60.0);
+        rt.step_headless(1.0 / 60.0);
         let a = text_of(&rt, "water/summary/amount").unwrap_or_default();
         if a != "0 ml" && a != "250 ml" {
             mid = Some(a);
@@ -715,7 +715,7 @@ fn the_glass_amount_and_line_move_together_and_land_at_once_with_reduced_motion(
     rt.state.reduced = true;
     rt.click_by_role("button", "Log 250 ml");
     for _ in 0..4 {
-        rt.frame(1.0 / 60.0);
+        rt.step_headless(1.0 / 60.0);
     }
     assert_eq!(
         text_of(&rt, "water/summary/amount").as_deref(),
@@ -736,8 +736,8 @@ fn a_change_while_water_is_hidden_is_already_there_when_it_shows() {
         "Log Glass, 250 ml. No drinks logged today",
     );
     rt.click_by_role("button", "Open the Water tab");
-    rt.frame(1.0 / 60.0);
-    rt.frame(1.0 / 60.0);
+    rt.step_headless(1.0 / 60.0);
+    rt.step_headless(1.0 / 60.0);
     assert_eq!(
         text_of(&rt, "water/summary/amount").as_deref(),
         Some("250 ml")

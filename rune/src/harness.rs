@@ -114,7 +114,7 @@ impl Rig {
         .expect("the app assembles");
         let mut rt = app.headless_runtime(size, Env::new(false, 1.0));
         rt.verify_memos(MemoVerifyMode::STRICT);
-        rt.frame(0.0);
+        rt.step_headless(0.0);
         let mut rig = Rig {
             rt,
             clock,
@@ -145,7 +145,7 @@ impl Rig {
 
     pub fn settle(&mut self) {
         for _ in 0..12 {
-            self.rt.frame(1.0 / 60.0);
+            self.rt.step_headless(1.0 / 60.0);
         }
     }
 

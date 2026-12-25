@@ -34,7 +34,7 @@ fn mini(rig: &Rig) -> Runtime<App> {
 
 fn settle(rt: &mut Runtime<App>) {
     for _ in 0..12 {
-        rt.frame(1.0 / 60.0);
+        rt.step_headless(1.0 / 60.0);
     }
 }
 
@@ -119,7 +119,7 @@ fn a_double_click_is_one_action_so_pause_is_not_undone() {
     let mut rt = mini(&rig);
     update(&mut rt, &rig, |s| s.phase == "focus");
     rt.click_by_role("button", "Pause");
-    rt.frame(1.0 / 60.0);
+    rt.step_headless(1.0 / 60.0);
     // The pause lands and the button relabels to Resume before the second click of the double
     // click, 0.1 s after the first.
     let paused = rig.until(|s| s.paused);
@@ -127,10 +127,10 @@ fn a_double_click_is_one_action_so_pause_is_not_undone() {
         .shell
         .receive(Published::Snapshot(Box::new(paused)));
     rt.invalidate();
-    rt.frame(0.05);
+    rt.step_headless(0.05);
     assert!(rt.find_by_role("button", "Resume").is_ok());
     rt.click("mini/primary");
-    rt.frame(0.05);
+    rt.step_headless(0.05);
     rig.timer.reconcile();
     let s = rig.next();
     assert!(s.paused, "one gesture, one action");
@@ -155,7 +155,7 @@ fn a_click_on_pause_after_the_tray_paused_does_not_resume() {
     rt.pointer_move(x, y);
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
-    rt.frame(1.0 / 60.0);
+    rt.step_headless(1.0 / 60.0);
     rig.timer.reconcile();
     let s = rig.next();
     assert!(

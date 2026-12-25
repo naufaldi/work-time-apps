@@ -167,7 +167,7 @@ fn window_with(app: App, size: (f32, f32)) -> Runtime<App> {
     let mut rt = spec
         .with_state(app)
         .headless_runtime(size, Env::new(false, 1.0));
-    rt.frame(0.0);
+    rt.step_headless(0.0);
     settle(&mut rt);
     rt
 }
@@ -178,7 +178,7 @@ fn window(app: App) -> Runtime<App> {
 
 fn settle(rt: &mut Runtime<App>) {
     for _ in 0..20 {
-        rt.frame(1.0 / 60.0);
+        rt.step_headless(1.0 / 60.0);
     }
 }
 
@@ -186,7 +186,7 @@ fn settle(rt: &mut Runtime<App>) {
 fn wait(rt: &mut Runtime<App>, seconds: f64) {
     let frames = (seconds * 60.0).round() as usize;
     for _ in 0..frames {
-        rt.frame(1.0 / 60.0);
+        rt.step_headless(1.0 / 60.0);
     }
 }
 
@@ -204,7 +204,7 @@ fn type_text(rt: &mut Runtime<App>, s: &str) {
             key: Key::Text(ch.to_string()),
             mods: Mods::default(),
         });
-        rt.frame(1.0 / 60.0);
+        rt.step_headless(1.0 / 60.0);
     }
     settle(rt);
 }
@@ -1119,7 +1119,7 @@ fn edits_through_the_owner_land_in_the_profile_on_disk() {
     let until =
         |rt: &mut Runtime<Threaded>, what: &str, done: &dyn Fn(&Runtime<Threaded>) -> bool| {
             for _ in 0..600 {
-                rt.frame(1.0 / 60.0);
+                rt.step_headless(1.0 / 60.0);
                 std::thread::sleep(std::time::Duration::from_millis(2));
                 if done(rt) {
                     return;
@@ -1135,7 +1135,7 @@ fn edits_through_the_owner_land_in_the_profile_on_disk() {
         rt.find_by_role("textbox", "Extra focus minutes").is_ok()
     });
     rt.focus_by_role("textbox", "Extra focus minutes");
-    rt.frame(1.0 / 60.0);
+    rt.step_headless(1.0 / 60.0);
     rt.key(KeyEvent {
         key: Key::End,
         mods: Mods::default(),
@@ -1148,7 +1148,7 @@ fn edits_through_the_owner_land_in_the_profile_on_disk() {
         key: Key::Text("6".into()),
         mods: Mods::default(),
     });
-    rt.frame(1.0 / 60.0);
+    rt.step_headless(1.0 / 60.0);
     rt.click_by_role("button", "Save minutes");
     until(&mut rt, "the save to finish", &|rt| {
         rt.state
