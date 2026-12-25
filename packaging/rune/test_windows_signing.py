@@ -839,7 +839,7 @@ class SigningWorkflowWiring(unittest.TestCase):
                 self.assertIn("steps.signing.outputs.provider == 'local'", job)
                 upload = job.split("- name: Upload Windows package", 1)
                 if len(upload) == 2:
-                    signpath_part = job[: job.index("- name: Run core engine")]
+                    signpath_part = job[: job.index("- name: Build pinned rune CLI")]
                     self.assertIn("signpath-app-unsigned", signpath_part)
                 self.assertNotIn("SIGNING_REQUIRED", job)
         portable = self.job(self.PACKAGE, "windows-x64", "windows-x64-setup")
