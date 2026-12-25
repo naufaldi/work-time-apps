@@ -1,9 +1,8 @@
 //! The ledger page: the phase headline, quick add, Start fresh, the to-do rows and the Archive
 //! link. An 860pt ledger column on ruled paper.
 
-use rune::{El, Family, Key, KeyEvent, TextStyle, Tx, col, el, icon, row, text};
+use rune::{El, Family, Key, KeyEvent, TextStyle, Tx, col, el, icon, memo, row, text};
 use rune_headless::{self as hl, Acts};
-use std::rc::Rc;
 use work_time_core::model::{Snapshot, TaskView};
 use wt_ui::tokens::{radius, rgb, rgba, shadow};
 use wt_ui::typography as ty;
@@ -26,6 +25,10 @@ pub(super) const ARCHIVE_LINK: &str = "today/archive-link";
 
 pub(super) fn title_key(id: &str) -> String {
     format!("today/title/{id}")
+}
+
+fn row_key(id: &str) -> String {
+    format!("today/row/{id}")
 }
 
 /// What phase the ledger is in, read once from the snapshot.
@@ -96,14 +99,14 @@ fn timer_control(target: &str, key: &str, control: El, full: bool) -> El {
 }
 
 /// Titles in the order they appear, for the ledger's arrow keys.
-fn title_order(s: &Snapshot, p: &Phase<'_>) -> Vec<String> {
-    let mut ids: Vec<String> = p.active.iter().map(|t| t.id.clone()).collect();
+fn title_order<'a>(s: &'a Snapshot, p: &Phase<'a>) -> Vec<&'a str> {
+    let active = p.active.map(|a| a.id.as_str());
+    let mut ids: Vec<&str> = active.into_iter().collect();
     let rest = |done: bool| {
         s.tasks
             .iter()
-            .filter(move |t| Some(t.id.as_str()) != p.active.map(|a| a.id.as_str()))
-            .filter(move |t| t.done_at.is_some() == done)
-            .map(|t| t.id.clone())
+            .map(move |t| (t.id.as_str(), t.done_at.is_some() == done))
+            .filter_map(move |(id, listed)| (listed && Some(id) != active).then_some(id))
     };
     ids.extend(rest(false));
     ids.extend(rest(true));
@@ -133,20 +136,19 @@ pub(super) fn ledger<S: Host>(s: &S, ui: &Ui, layer: &mut Vec<El>) -> El {
         .iter()
         .filter(|t| t.done_at.is_some() && Some(t.id.as_str()) != p.active.map(|a| a.id.as_str()))
         .collect();
-    let order: Rc<[String]> = title_order(snap, &p).into();
+    let order = title_order(snap, &p);
     let stop = s
         .today()
         .roving
-        .clone()
+        .as_deref()
         .filter(|id| order.contains(id))
-        .or_else(|| order.first().cloned());
+        .or_else(|| order.first().copied());
     let rows = Rows {
         ui,
         snap,
         now,
         p: &p,
-        order: &order,
-        stop: stop.as_deref(),
+        stop,
         target: phase_target(snap, now),
     };
 
@@ -675,16 +677,46 @@ struct Rows<'a> {
     snap: &'a Snapshot,
     now: i64,
     p: &'a Phase<'a>,
-    order: &'a Rc<[String]>,
     stop: Option<&'a str>,
     target: &'static str,
 }
 
 impl Rows<'_> {
+    /// A row drawn again only when something it shows or does changed, so typing and the running
+    /// clock don't rebuild the whole list. Whatever [`Rows::build`] reads belongs in the version;
+    /// the current focus's row counts down, so it is always built.
     fn row<S: Host>(&self, t: &TaskView) -> El {
+        if self.active(t) {
+            return self.build::<S>(t);
+        }
+        let TaskView {
+            id,
+            title,
+            estimate,
+            done_at,
+            created_at: _,
+            pomodoros,
+            focus_ms,
+            partial_ms,
+            archived_at: _,
+        } = t;
+        let version = (
+            (title, estimate, done_at.is_some()),
+            (pomodoros, focus_ms, partial_ms),
+            (self.p.can_start, self.stop == Some(id.as_str())),
+            (self.ui.breakpoint, self.ui.hover_none),
+        );
+        memo(row_key(id), version, || self.build::<S>(t))
+    }
+
+    fn active(&self, t: &TaskView) -> bool {
+        self.p.running && self.snap.task_id.as_deref() == Some(t.id.as_str())
+    }
+
+    fn build<S: Host>(&self, t: &TaskView) -> El {
         let ui = self.ui;
         let c = &ui.c;
-        let active = self.p.running && self.snap.task_id.as_deref() == Some(t.id.as_str());
+        let active = self.active(t);
         let is_done = t.done_at.is_some();
         let id = t.id.clone();
         let check = DoneCheckbox::new(
@@ -754,7 +786,7 @@ impl Rows<'_> {
             })
             .build(ui)
         };
-        self.frame(format!("today/row/{}", t.id), active, check, middle, right)
+        self.frame(row_key(&t.id), active, check, middle, right)
     }
 
     fn frame(&self, key: String, active: bool, check: El, middle: El, right: El) -> El {
@@ -960,7 +992,6 @@ impl Rows<'_> {
         acts.press_tx(move |s: &mut S, tx: &mut Tx| {
             super::edit::open(s, &id, tx);
         });
-        let order = Rc::clone(self.order);
         let me = t.id.clone();
         hl::Button::new(face)
             .label(format!("Edit {}", t.title))
@@ -971,15 +1002,17 @@ impl Rows<'_> {
             } else {
                 -1
             })
-            .on_key(move |s: &mut S, k: &KeyEvent, tx: &mut Tx| rove(s, &order, &me, k, tx))
+            .on_key(move |s: &mut S, k: &KeyEvent, tx: &mut Tx| rove(s, &me, k, tx))
     }
 }
 
-fn rove<S: Host>(s: &mut S, order: &[String], me: &str, k: &KeyEvent, tx: &mut Tx) -> bool {
+fn rove<S: Host>(s: &mut S, me: &str, k: &KeyEvent, tx: &mut Tx) -> bool {
     if k.mods.cmd || k.mods.ctrl || k.mods.alt || k.mods.shift {
         return false;
     }
-    let Some(at) = order.iter().position(|id| id == me) else {
+    let snap = s.snapshot();
+    let order = title_order(snap, &phase(snap, s.now_ms()));
+    let Some(at) = order.iter().position(|id| *id == me) else {
         return false;
     };
     let next = match k.key {
@@ -989,7 +1022,7 @@ fn rove<S: Host>(s: &mut S, order: &[String], me: &str, k: &KeyEvent, tx: &mut T
         Key::End => order.len() - 1,
         _ => return false,
     };
-    let id = order[next].clone();
+    let id = order[next].to_owned();
     tx.focus(title_key(&id), true);
     s.today_mut().roving = Some(id);
     true
