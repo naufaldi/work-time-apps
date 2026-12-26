@@ -19,7 +19,8 @@ public static class FinishUI {
             if (!IsWindowVisible(control) || !IsWindowEnabled(control)) return true;
             var text = new StringBuilder(256);
             SendMessage(control, 0x000D, text.Capacity, text);
-            if (text.ToString().Replace("&", "") != label) return true;
+            if (label == "" && text.Length > 0 && text.Length < 60) Console.WriteLine("Visible: " + text);
+            if (text.ToString().Replace("&", "").Trim() != label) return true;
             found = control;
             return false;
         }, IntPtr.Zero);
@@ -40,18 +41,33 @@ function Confirm-Launch([bool]$Expected) {
 
 function Invoke-Wizard($Path, $Open, $Startup, $Capture) {
     $previous = Test-Path -LiteralPath $link
-    $setup = Start-Process $Path -ArgumentList '/SP- /NORESTART' -PassThru
+    $log = Join-Path $env:RUNNER_TEMP "wizard.log"
+    $setup = Start-Process $Path -ArgumentList "/SP- /NORESTART /LOG=`"$log`"" -PassThru
     $deadline = (Get-Date).AddSeconds(60)
+    $finish = $wizard = [IntPtr]::Zero
     do {
         Start-Sleep -Milliseconds 300
-        if ($setup.HasExited -or (Get-Date) -gt $deadline) { throw "Wizard did not reach Finish: $Path" }
+        if ($setup.HasExited -or (Get-Date) -gt $deadline) {
+            Get-Content $log -Tail 10
+            if ($wizard -ne [IntPtr]::Zero) { [FinishUI]::Find($wizard, "") | Out-Null }
+            Get-Process | Where-Object MainWindowTitle -like '*Work Time*' | Select-Object ProcessName, MainWindowTitle | Out-Host
+            throw "Wizard did not reach Finish: $Path"
+        }
         $wizard = [SetupWin32]::FindWindowByClassAndTitle("TWizardForm", "Work Time")
+        if ($wizard -eq [IntPtr]::Zero) {
+            $window = Get-Process | Where-Object MainWindowTitle -like 'Setup - Work Time*' | Select-Object -First 1
+            if ($window) { $wizard = $window.MainWindowHandle }
+        }
         if ($wizard -eq [IntPtr]::Zero) { continue }
+        [SetupWin32]::SetForegroundWindow($wizard) | Out-Null
         foreach ($label in @("I accept the agreement", "Next >", "Install")) {
             $button = [FinishUI]::Find($wizard, $label)
             if ($button -ne [IntPtr]::Zero) {
-                [SetupWin32]::PostMessageW($button, 0x00F5, 0, 0) | Out-Null
-                Start-Sleep -Milliseconds 150
+                Write-Host "Wizard: $label"
+                if ($label -eq "I accept the agreement" -and [FinishUI]::Checked($button)) { continue }
+                [SetupWin32]::PostMessageW($button, 0x0201, 1, 65537) | Out-Null
+                [SetupWin32]::PostMessageW($button, 0x0202, 0, 65537) | Out-Null
+                break
             }
         }
         $finish = [FinishUI]::Find($wizard, "Finish")
