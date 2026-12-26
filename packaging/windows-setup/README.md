@@ -6,7 +6,8 @@ An optional, opt-in setup for Windows x64 that installs Work Time for the curren
 - Start menu: `Work Time` shortcut under the current user's Start Menu Programs folder, targeting the installed `work-time.exe`; an `Uninstall Work Time` shortcut sits beside it.
 - Removal: Windows Settings → Apps → Work Time → Uninstall, or the Start menu uninstall shortcut. Removal deletes the installed files, shortcuts and per-user uninstall entry, and leaves Work Time app data in `%APPDATA%\dev.naufaldi.worktime` untouched.
 - Notices: the installer copies `LICENSES/` beside the executable. The executable and setup are Authenticode-signed when a reviewed publisher is configured in `packaging/rune/windows-trust.json`; while that list is empty they are unsigned like the portable standalone exe, so SmartScreen may warn. Do not bypass security controls.
-- The setup never runs on portable launch, never installs machine-wide, and never starts Work Time automatically.
+- On Finish, **Open Work Time now** starts the app once. **Start Work Time when I sign in to Windows** is separate and off by default. Neither starts a timer. Silent updates do neither and preserve your choice.
+- To stop opening at sign-in, press Windows+R, enter `shell:startup` and delete the Work Time shortcut. Uninstall also removes the startup shortcut created by setup. Portable launch never runs setup.
 
 ## Updates from inside the app
 

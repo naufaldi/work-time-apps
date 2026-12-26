@@ -241,46 +241,50 @@ function Save-FolderScreenshot {
         [SetupWin32]::ShowWindow($hwnd, 9) | Out-Null
         [SetupWin32]::SetForegroundWindow($hwnd) | Out-Null
         Start-Sleep -Milliseconds 3500
-        $rect = New-Object "SetupWin32+RECT"
-        [SetupWin32]::GetWindowRect($hwnd, [ref]$rect) | Out-Null
-        $width = [Math]::Max(1, $rect.Right - $rect.Left)
-        $height = [Math]::Max(1, $rect.Bottom - $rect.Top)
-        $saved = $false
-        foreach ($flag in @(2, 0)) {
-            $bitmap = New-Object System.Drawing.Bitmap($width, $height)
-            $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-            $dc = $graphics.GetHdc()
-            try {
-                $ok = [SetupWin32]::PrintWindow($hwnd, $dc, [uint32]$flag)
-            }
-            finally {
-                $graphics.ReleaseHdc($dc)
-                $graphics.Dispose()
-            }
-            if ($ok) {
-                $colors = @{}
-                for ($x = 0; $x -lt $width; $x += 40) {
-                    for ($y = 0; $y -lt $height; $y += 40) {
-                        $colors[$bitmap.GetPixel($x, $y).ToArgb()] = $true
-                    }
-                }
-                if ($colors.Count -gt 1) {
-                    $bitmap.Save($OutputPath, [System.Drawing.Imaging.ImageFormat]::Png)
-                    $saved = $true
-                    $bitmap.Dispose()
-                    break
-                }
-            }
-            $bitmap.Dispose()
-            Start-Sleep -Milliseconds 500
-        }
-        if (-not $saved) {
-            throw "Could not capture Explorer window for $Folder"
-        }
+        Save-WindowScreenshot $hwnd $OutputPath
     }
     finally {
         [SetupWin32]::PostMessageW($hwnd, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
         Start-Sleep -Milliseconds 750
+    }
+}
+
+function Save-WindowScreenshot($hwnd, $OutputPath) {
+    $rect = New-Object "SetupWin32+RECT"
+    [SetupWin32]::GetWindowRect($hwnd, [ref]$rect) | Out-Null
+    $width = [Math]::Max(1, $rect.Right - $rect.Left)
+    $height = [Math]::Max(1, $rect.Bottom - $rect.Top)
+    $saved = $false
+    foreach ($flag in @(2, 0)) {
+        $bitmap = New-Object System.Drawing.Bitmap($width, $height)
+        $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+        $dc = $graphics.GetHdc()
+        try {
+            $ok = [SetupWin32]::PrintWindow($hwnd, $dc, [uint32]$flag)
+        }
+        finally {
+            $graphics.ReleaseHdc($dc)
+            $graphics.Dispose()
+        }
+        if ($ok) {
+            $colors = @{}
+            for ($x = 0; $x -lt $width; $x += 40) {
+                for ($y = 0; $y -lt $height; $y += 40) {
+                    $colors[$bitmap.GetPixel($x, $y).ToArgb()] = $true
+                }
+            }
+            if ($colors.Count -gt 1) {
+                $bitmap.Save($OutputPath, [System.Drawing.Imaging.ImageFormat]::Png)
+                $saved = $true
+                $bitmap.Dispose()
+                break
+            }
+        }
+        $bitmap.Dispose()
+        Start-Sleep -Milliseconds 500
+    }
+    if (-not $saved) {
+        throw "Could not capture window for $OutputPath"
     }
 }
 
@@ -433,6 +437,10 @@ try {
     Assert-True (Test-Path -LiteralPath $sentinelPath -PathType Leaf) "uninstall preserves the app data sentinel"
     Assert-Equal ((Get-Content -LiteralPath $sentinelPath -Raw).Trim()) $sentinelContent "app data sentinel content is unchanged"
     Assert-True (Test-Path -LiteralPath $installedProfile -PathType Leaf) "uninstall preserves external Work Time data"
+
+    if ($env:GITHUB_ACTIONS -eq "true" -and (Test-Path "setup-baseline/packaging/windows-setup/build.ps1")) {
+        & "$PSScriptRoot/test-finish.ps1"
+    }
 
     $evidence = [ordered]@{
         checked_at             = (Get-Date).ToUniversalTime().ToString("o")
