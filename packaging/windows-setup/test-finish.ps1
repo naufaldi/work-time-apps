@@ -33,7 +33,7 @@ public static class FinishUI {
     public static bool Checked(IntPtr control) => SendMessage(control, 0x00F0, 0, null) == (IntPtr)1;
     public static void Click(IntPtr control) {
         if (!PostMessageW(control, 0x0100, (IntPtr)32, (IntPtr)0x390001) ||
-            !PostMessageW(control, 0x0101, (IntPtr)32, (IntPtr)0xc0390001L))
+            !PostMessageW(control, 0x0101, (IntPtr)32, new IntPtr(0xc0390001L)))
             throw new InvalidOperationException("Cannot press Space on wizard control");
     }
 }
