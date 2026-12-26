@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://work-time-site.naufaldi-rafif.workers.dev/sitemap.xml

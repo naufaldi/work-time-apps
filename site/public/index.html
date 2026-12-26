@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <title>Work Time — Pomodoro timer and to-do list for desktop</title>
+  <meta name="description" content="Pick a task and focus for 25 minutes. Work Time pairs an illustrated Pomodoro timer with a daily to-do list. Works offline on Windows, macOS and Linux.">
+  <meta name="theme-color" content="#ff956e">
+  <meta name="color-scheme" content="light">
+  <link rel="canonical" href="https://work-time-site.naufaldi-rafif.workers.dev/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Work Time">
+  <meta property="og:title" content="Work Time — Make time for one thing.">
+  <meta property="og:description" content="An illustrated Pomodoro timer and daily to-do list for Windows, macOS and Linux.">
+  <meta property="og:url" content="https://work-time-site.naufaldi-rafif.workers.dev/">
+  <meta property="og:image" content="https://work-time-site.naufaldi-rafif.workers.dev/share.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Work Time’s 25-minute focus timer above a sunset by the sea.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Work Time — Make time for one thing.">
+  <meta name="twitter:description" content="An illustrated Pomodoro timer and daily to-do list for Windows, macOS and Linux.">
+  <meta name="twitter:image" content="https://work-time-site.naufaldi-rafif.workers.dev/share.png">
+  <meta name="twitter:image:alt" content="Work Time’s 25-minute focus timer above a sunset by the sea.">
+  <link rel="icon" href="/icon-48.png">
+  <link rel="apple-touch-icon" href="/icon-180.png">
+  <link rel="preload" href="/bricolage-grotesque.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fredoka.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/timer.js" defer></script>
+</head>
+<body>
+  <main>
+    <div class="sky">
+      <header class="wrap">
+        <strong><img width="38" height="38" src="/icon-48.png" alt="">Work Time</strong>
+        <nav aria-label="Main">
+          <a href="#today">How it works</a>
+          <a href="https://github.com/naufaldi/work-time-apps">GitHub <span aria-hidden="true">↗</span></a>
+        </nav>
+      </header>
+      <div class="wrap hero">
+        <div>
+          <h1>Make time<br>for <span>one thing.</span></h1>
+          <p>A Pomodoro timer and a daily to-do list that work together, right on your desktop.</p>
+          <a href="#download" class="pill"><i aria-hidden="true">↓</i> Download Work Time</a>
+          <small>Windows · macOS · Linux</small>
+        </div>
+        <section class="demo" aria-label="Try the focus timer">
+          <div class="tag"><b>Focus</b><span id="task">Sketch a cover</span></div>
+          <div role="timer" tabindex="-1" id="clock">25:00</div>
+          <div class="controls" hidden>
+            <button id="toggle" type="button" class="pill"><i aria-hidden="true">▶</i><span>Start focus</span></button>
+            <button id="reset" type="button" aria-label="Reset timer" hidden>↺</button>
+          </div>
+          <span role="status" id="notice"></span>
+        </section>
+      </div>
+      <img class="coast" src="/coast.svg" alt="">
+    </div>
+    <section id="today" class="wrap spread">
+      <div class="paper">
+        <h2>Today</h2>
+        <div class="line"><s>Gather references</s> 18 min</div>
+        <div class="line current">Sketch a cover <a href="#clock" aria-label="25:00 — return to the focus timer">25:00</a></div>
+        <div class="line">Send the first draft</div>
+      </div>
+      <div>
+        <h2>From list to focus.</h2>
+        <p>Pick a to-do in Today and start a 25-minute session. Switch back to your list to jot down the next idea. The same clock keeps ticking.</p>
+        <p>Finish early? Your task keeps those minutes, even if you didn’t finish a full Pomodoro.</p>
+      </div>
+    </section>
+    <section id="download" class="wrap">
+      <h2>Get Work Time</h2>
+      <p>Free and open source. Work offline without an account.</p>
+      <p><b>v0.1.0-alpha.5 is a test build.</b> Back up your data. Check the <a href="https://github.com/naufaldi/work-time-apps/releases/tag/v0.1.0-alpha.5">install notes and SHA-256 checksums</a> before running. If your system blocks the app, stop and leave its security settings on.</p>
+      <dl>
+        <dt>Windows <small>10 / 11 · x64 · Unsigned</small></dt>
+        <dd><a href="https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.5/WorkTime-0.1.0-alpha.5-windows-x64-setup.exe">Setup .exe</a>
+        <a href="https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.5/WorkTime-0.1.0-alpha.5-windows-x64.exe">Portable .exe</a></dd>
+        <dt>macOS <small>13+ · Apple silicon · Ad hoc signed, not notarized</small></dt>
+        <dd><a href="https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.5/WorkTime-0.1.0-alpha.5-macos-arm64.dmg">Download .dmg</a></dd>
+        <dt>Linux <small>Ubuntu 24.04 · x64</small></dt>
+        <dd><a href="https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.5/WorkTime-0.1.0-alpha.5-linux-x64.AppImage">Download AppImage</a></dd>
+      </dl>
+    </section>
+  </main>
+  <footer class="wrap"><b>Work Time</b><a href="https://github.com/naufaldi/work-time-apps/blob/main/PRIVACY.md">Privacy</a><a href="https://github.com/naufaldi/work-time-apps/issues">Report a bug</a></footer>
+</body>
+</html>
