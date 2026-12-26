@@ -154,13 +154,20 @@ struct FieldError {
     message: String,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum EditMode {
+    Rename,
+    DeleteFromEdit,
+    DeleteFromRow,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct EditState {
     task_id: String,
     /// The saved title the draft started from; a draft still equal to it is untouched.
     base: String,
     error: Option<FieldError>,
-    confirming: bool,
+    mode: EditMode,
     deleting: bool,
 }
 

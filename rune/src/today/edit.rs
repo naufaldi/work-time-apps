@@ -9,14 +9,14 @@ use wt_ui::typography as ty;
 use wt_ui::{Button, TextField, Ui};
 
 use super::copy::{effort, in_play, kept_effort, title_problem};
-use super::ledger::{ADD_INPUT, PHASE_FOCUS, phase_target, title_key};
-use super::{EditState, FieldError, Host, TodayCommand, act};
+use super::ledger::{ADD_INPUT, PHASE_FOCUS, delete_key, phase_target, title_key};
+use super::{EditMode, EditState, FieldError, Host, TodayCommand, act};
 
 const KEEP: &str = "today/edit-keep";
 const DELETE: &str = "today/edit-delete";
 const INPUT: &str = "today/edit-title-input";
 
-pub(super) fn open<S: Host>(s: &mut S, task_id: &str, tx: &mut Tx) {
+pub(super) fn open<S: Host>(s: &mut S, task_id: &str, mode: EditMode, tx: &mut Tx) {
     let Some(task) = s.snapshot().tasks.iter().find(|t| t.id == task_id) else {
         return;
     };
@@ -27,21 +27,29 @@ pub(super) fn open<S: Host>(s: &mut S, task_id: &str, tx: &mut Tx) {
         task_id: task_id.to_owned(),
         base: title,
         error: None,
-        confirming: false,
+        mode,
         deleting: false,
     });
     t.roving = Some(task_id.to_owned());
-    tx.focus(INPUT, tx.focus_visible());
+    if mode == EditMode::DeleteFromRow {
+        tx.focus(KEEP, true);
+    } else {
+        tx.focus(INPUT, tx.focus_visible());
+    }
 }
 
-/// Closes the dialog and puts focus back on the title that opened it, or on the phase's
+/// Closes the dialog and puts focus back on the control that opened it, or on the phase's
 /// control when that to-do is gone.
 fn close<S: Host>(s: &mut S, tx: &mut Tx) {
     let Some(edit) = s.today_mut().edit.take() else {
         return;
     };
-    let target = if s.snapshot().tasks.iter().any(|t| t.id == edit.task_id) {
-        title_key(&edit.task_id)
+    let target = if let Some(task) = s.snapshot().tasks.iter().find(|t| t.id == edit.task_id) {
+        if edit.mode == EditMode::DeleteFromRow && task.done_at.is_none() {
+            delete_key(&edit.task_id)
+        } else {
+            title_key(&edit.task_id)
+        }
     } else {
         phase_target(s.snapshot(), s.now_ms()).to_owned()
     };
@@ -113,6 +121,10 @@ pub(super) fn dialog<S: Host>(s: &S, ui: &Ui, layer: &mut Vec<El>) {
         return;
     };
     let c = &ui.c;
+    let confirming = edit.mode != EditMode::Rename;
+    let locked = in_play(snap, &task.id);
+    let lock_message =
+        "This to-do is in the current focus. Finish it or switch to-dos to delete it.";
     let mut card = col()
         .w((ui.width - 40.0).clamp(0.0, 440.0))
         .pt(26.0)
@@ -132,10 +144,14 @@ pub(super) fn dialog<S: Host>(s: &S, ui: &Ui, layer: &mut Vec<El>) {
         })
         .transition(Transition::scale(motion::ENTER_SCALE).combined(Transition::opacity()))
         .child(
-            text("Edit to-do")
-                .key("today/edit-heading")
-                .font(ty::DIALOG_TITLE)
-                .color(c.ink),
+            text(if confirming {
+                "Delete to-do"
+            } else {
+                "Edit to-do"
+            })
+            .key("today/edit-heading")
+            .font(ty::DIALOG_TITLE)
+            .color(c.ink),
         )
         .child(
             text(effort(task))
@@ -144,13 +160,14 @@ pub(super) fn dialog<S: Host>(s: &S, ui: &Ui, layer: &mut Vec<El>) {
                 .color(c.soft)
                 .pb(12.0),
         );
-    if edit.confirming {
+    if confirming {
+        let question = if locked {
+            lock_message.to_owned()
+        } else {
+            format!("Delete {}? {}", task.title, kept_effort(task))
+        };
         card = card
-            .child(
-                body(ui, format!("Delete {}? {}", task.title, kept_effort(task)))
-                    .key("today/edit-question")
-                    .pb(12.0),
-            )
+            .child(body(ui, question).key("today/edit-question").pb(12.0))
             .child(
                 row()
                     .w_full()
@@ -161,22 +178,27 @@ pub(super) fn dialog<S: Host>(s: &S, ui: &Ui, layer: &mut Vec<El>) {
                         Button::new(KEEP, "Keep it")
                             .quiet()
                             .on_press_tx(|s: &mut S, tx: &mut Tx| {
-                                if let Some(e) = s.today_mut().edit.as_mut() {
-                                    e.confirming = false;
+                                if let Some(e) = s.today_mut().edit.as_mut()
+                                    && e.mode == EditMode::DeleteFromEdit
+                                {
+                                    e.mode = EditMode::Rename;
+                                    tx.focus(DELETE, true);
+                                } else {
+                                    close(s, tx);
                                 }
-                                tx.focus(DELETE, true);
                             })
                             .build(ui),
                     )
-                    .child(
+                    .child(if locked {
+                        el()
+                    } else {
                         Button::new("today/edit-confirm-delete", "Delete to-do")
                             .danger()
                             .on_press_tx(delete::<S>)
-                            .build(ui),
-                    ),
+                            .build(ui)
+                    }),
             );
     } else {
-        let locked = in_play(snap, &task.id);
         let error = edit
             .error
             .as_ref()
@@ -193,14 +215,12 @@ pub(super) fn dialog<S: Host>(s: &S, ui: &Ui, layer: &mut Vec<El>) {
         );
         if locked {
             card = card.child(
-                text(
-                    "This to-do is in the current focus. Finish it or switch to-dos to delete it.",
-                )
-                .key("today/edit-locked")
-                .font(TextStyle::new(13.5, 500.0).family(Family::Named(ty::UI_FAMILY)))
-                .color(c.soft)
-                .wrap()
-                .live_region(LiveRegion::Polite),
+                text(lock_message)
+                    .key("today/edit-locked")
+                    .font(TextStyle::new(13.5, 500.0).family(Family::Named(ty::UI_FAMILY)))
+                    .color(c.soft)
+                    .wrap()
+                    .live_region(LiveRegion::Polite),
             );
         }
         card = card.child(
@@ -215,7 +235,7 @@ pub(super) fn dialog<S: Host>(s: &S, ui: &Ui, layer: &mut Vec<El>) {
                         .disabled(locked)
                         .on_press_tx(|s: &mut S, tx: &mut Tx| {
                             if let Some(e) = s.today_mut().edit.as_mut() {
-                                e.confirming = true;
+                                e.mode = EditMode::DeleteFromEdit;
                             }
                             tx.focus(KEEP, true);
                         })
@@ -243,7 +263,11 @@ pub(super) fn dialog<S: Host>(s: &S, ui: &Ui, layer: &mut Vec<El>) {
         .open(true)
         .focus_return(back)
         .labelled_by("today/edit-heading")
-        .described_by("today/edit-effort")
+        .described_by(if confirming {
+            "today/edit-question"
+        } else {
+            "today/edit-effort"
+        })
         .content(card)
         .scrim(
             el().fill(rgba(0x281C0C, 0.32))
