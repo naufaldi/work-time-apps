@@ -63,3 +63,83 @@ Source: "..\..\packaging\rune\notices\windows-x64\THIRD-PARTY-LICENSES\*"; DestD
 [Icons]
 Name: "{group}\Work Time"; Filename: "{app}\work-time.exe"; WorkingDir: "{app}"; IconFilename: "{app}\work-time.exe"; Comment: "Work Time"
 Name: "{group}\Uninstall Work Time"; Filename: "{uninstallexe}"
+
+[Code]
+var
+  OpenNow, StartAtSignIn: TNewCheckBox;
+
+function StartupPath: String;
+begin
+  Result := ExpandConstant('{userstartup}\Work Time.lnk');
+end;
+
+function OwnsShortcut: Boolean;
+var
+  Shell, Link: Variant;
+begin
+  Result := False;
+  if not FileExists(StartupPath) then Exit;
+  try
+    Shell := CreateOleObject('WScript.Shell');
+    Link := Shell.CreateShortcut(StartupPath);
+    Result := (CompareText(Link.TargetPath, ExpandConstant('{app}\work-time.exe')) = 0)
+      and (Link.Arguments = '') and (Link.Description = 'Work Time at Windows sign-in');
+  except
+    Log('Cannot identify the startup shortcut; leaving it untouched.');
+  end;
+end;
+
+function FinishChoice(const Text: String; Y: Integer): TNewCheckBox;
+begin
+  Result := TNewCheckBox.Create(WizardForm);
+  Result.Parent := WizardForm.FinishedPage;
+  Result.SetBounds(WizardForm.FinishedLabel.Left, Y, WizardForm.FinishedLabel.Width, ScaleY(22));
+  Result.Caption := Text;
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if (CurPageID <> wpFinished) or WizardSilent then Exit;
+  if WizardForm.YesRadio.Visible then Exit;
+  OpenNow := FinishChoice('Open Work Time now', WizardForm.RunList.Top);
+  OpenNow.Checked := True;
+  StartAtSignIn := FinishChoice('Start Work Time when I sign in to Windows',
+    OpenNow.Top + OpenNow.Height + ScaleY(4));
+  StartAtSignIn.Checked := OwnsShortcut;
+  StartAtSignIn.Enabled := StartAtSignIn.Checked or not FileExists(StartupPath);
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+var
+  ExitCode: Integer;
+begin
+  Result := True;
+  if (CurPageID <> wpFinished) or WizardSilent then Exit;
+  if OpenNow = nil then Exit;
+  if StartAtSignIn.Enabled and (StartAtSignIn.Checked <> OwnsShortcut) then begin
+    try
+      if StartAtSignIn.Checked then begin
+        if FileExists(StartupPath) then RaiseException('A shortcut already exists.');
+        CreateShellLink(StartupPath, 'Work Time at Windows sign-in',
+          ExpandConstant('{app}\work-time.exe'), '', ExpandConstant('{app}'), '', 0, SW_SHOWNORMAL);
+      end else if not DeleteFile(StartupPath) then
+        RaiseException('Could not remove the shortcut.');
+    except
+      MsgBox('Could not change Windows startup. ' + GetExceptionMessage, mbError, MB_OK);
+      StartAtSignIn.Checked := OwnsShortcut;
+      Result := False;
+      Exit;
+    end;
+  end;
+  if OpenNow.Checked then
+    if not Exec(ExpandConstant('{app}\work-time.exe'), '', ExpandConstant('{app}'),
+      SW_SHOWNORMAL, ewNoWait, ExitCode) then
+      MsgBox('Could not open Work Time. ' + SysErrorMessage(ExitCode), mbError, MB_OK);
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usUninstall then
+    if OwnsShortcut and not DeleteFile(StartupPath) then
+      Log('Could not remove the Work Time startup shortcut.');
+end;

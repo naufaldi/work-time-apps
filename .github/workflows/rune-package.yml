@@ -406,6 +406,18 @@ jobs:
             rune-bundle-out/work-time-windows-x86_64/LICENSES
           if-no-files-found: error
 
+      - name: Check out the installer baseline for comparison
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: setup-baseline
+          sparse-checkout: |
+            packaging/windows-setup
+            packaging/rune
+            rune/ui/assets/fonts
+
       - name: Build per-user setup
         if: ${{ !inputs.production }}
         shell: pwsh
@@ -503,6 +515,7 @@ jobs:
             windows-setup-evidence/evidence.json
             windows-setup-evidence/before-start-menu.png
             windows-setup-evidence/after-start-menu.png
+            windows-setup-evidence/*-finish.png
             windows-setup-evidence/setup-install.log
             windows-setup-evidence/setup-uninstall.log
           if-no-files-found: error
@@ -757,6 +770,7 @@ jobs:
             windows-setup-evidence/evidence.json
             windows-setup-evidence/before-start-menu.png
             windows-setup-evidence/after-start-menu.png
+            windows-setup-evidence/*-finish.png
             windows-setup-evidence/setup-install.log
             windows-setup-evidence/setup-uninstall.log
           if-no-files-found: error
