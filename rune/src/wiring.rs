@@ -570,13 +570,6 @@ impl account::Host for AppState {
     fn phase(&self) -> Option<&str> {
         self.shell.snapshot.as_ref().map(|s| s.phase)
     }
-    fn chip_width(&self, ui: &Ui) -> f32 {
-        if updates::shown(&self.updates) && ui.width > crate::app::NARROW {
-            (ui.width - 640.0).clamp(82.0, 260.0)
-        } else {
-            260.0
-        }
-    }
     fn about(&self, ui: &Ui) -> Option<El> {
         updates::about(self, ui)
     }

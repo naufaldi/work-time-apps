@@ -1683,6 +1683,39 @@ fn signed_in(rig: &mut Rig, state: crate::account::sync::SyncStatus, last: Optio
 }
 
 #[test]
+fn account_stays_reachable_beside_the_running_clock_on_water() {
+    let mut rig = launch();
+    click(&mut rig, "radio", "Scene");
+    click(&mut rig, "button", "Start focus");
+    click(&mut rig, "radio", "Water");
+    signed_in(&mut rig, crate::account::sync::SyncStatus::Synced, None);
+    let email = "alexandra.montgomery+work@example.com";
+    let auth = &mut rig.rt.state.account.view.as_mut().unwrap().auth;
+    auth.account.as_mut().unwrap().email = Some(email.into());
+    rig.rt.invalidate();
+    let name = format!("Account: {email}");
+    for width in [
+        1440.0, 1241.0, 1101.0, 1030.0, 1001.0, 721.0, 720.0, 1030.0, 1440.0,
+    ] {
+        rig.rt.set_viewport((width, crate::app::MIN_SIZE.1), 1.0);
+        rig.settle();
+        bar_controls_are_clear(&rig, width);
+        click(&mut rig, "button", &name);
+        assert!(text_of(&rig.rt, "account/note").unwrap().contains(email));
+        press(&mut rig, Key::Escape, Mods::default());
+    }
+    click(
+        &mut rig,
+        "button",
+        "Log Glass, 250 ml. No drinks logged today",
+    );
+    assert_eq!(fresh(&rig).water.ml_today, 250);
+    rig.advance(MIN);
+    assert!(bar_clock_visible(&rig, "24:00"));
+    rig.quit();
+}
+
+#[test]
 fn account_says_how_long_ago_the_last_sync_was_and_keeps_counting_while_idle() {
     use crate::account::sync::SyncStatus;
     let mut rig = Rig::launch_at(&temp_dir(), T0, crate::app::MIN_SIZE);

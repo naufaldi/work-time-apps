@@ -31,10 +31,6 @@ pub trait Host: 'static {
     fn account_mut(&mut self) -> &mut AccountUi;
     /// The open snapshot's phase name (`Snapshot::phase`), once the engine is ready.
     fn phase(&self) -> Option<&str>;
-    /// The widest the chip in the bar may be; a longer address is cut short.
-    fn chip_width(&self, _: &Ui) -> f32 {
-        260.0
-    }
     /// The panel's last lines: this copy's version and its updates, when it has any.
     fn about(&self, _: &Ui) -> Option<El> {
         None
@@ -313,7 +309,9 @@ pub fn view<S: Host>(s: &S, cx: &mut Cx<S>, layer: &mut Vec<El>) -> Option<El> {
         .pr(14.0)
         .gap(8.0)
         .center_y()
-        .max_w(s.chip_width(&ui))
+        .max_w(260.0)
+        .shrink()
+        .min_w(0.0)
         .radius(radius::ROUND)
         .fill(ui.c.surface)
         .border(1.5, ui.c.line2)
@@ -324,6 +322,7 @@ pub fn view<S: Host>(s: &S, cx: &mut Cx<S>, layer: &mut Vec<El>) -> Option<El> {
                 .font(ty::CHIP)
                 .color(ui.c.ink)
                 .truncate()
+                .shrink()
                 .min_w(0.0)
                 .a11y_hidden(),
         );
@@ -355,7 +354,7 @@ pub fn view<S: Host>(s: &S, cx: &mut Cx<S>, layer: &mut Vec<El>) -> Option<El> {
         .on_close(|s: &mut S| close(s))
         .content_with(|| panel(s, &ui, v, title))
         .build(layer);
-    Some(anchor)
+    Some(anchor.shrink().min_w(0.0))
 }
 
 fn panel<S: Host>(s: &S, ui: &Ui, v: &AccountView, title: &str) -> El {
