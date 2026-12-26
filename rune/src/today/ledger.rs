@@ -1,6 +1,8 @@
 //! The ledger page: the phase headline, quick add, Start fresh, the to-do rows and the Archive
 //! link. An 860pt ledger column on ruled paper.
 
+use std::collections::BTreeSet;
+
 use rune::{El, Family, Key, KeyEvent, TextStyle, Tx, col, el, icon, memo, row, text};
 use rune_headless::{self as hl, Acts};
 use work_time_core::model::{Snapshot, TaskView};
@@ -12,10 +14,10 @@ use wt_ui::{
 };
 
 use super::copy::{
-    completion_line, effort, fresh_note, fresh_offer, hhmm, live, past_focus_receipt,
+    completion_line, effort, fresh_note, fresh_offer, hhmm, in_play, live, past_focus_receipt,
     title_problem, todo_count,
 };
-use super::{Beside, EditMode, FieldError, Host, TodayCommand, act};
+use super::{Beside, FieldError, Host, TodayCommand, act, tidy};
 
 /// The focus red of the active row's clock (`--focus-a`).
 const FOCUS_A: u32 = 0xE2502F;
@@ -25,10 +27,6 @@ pub(super) const ARCHIVE_LINK: &str = "today/archive-link";
 
 pub(super) fn title_key(id: &str) -> String {
     format!("today/title/{id}")
-}
-
-pub(super) fn delete_key(id: &str) -> String {
-    format!("today/delete/{id}")
 }
 
 fn row_key(id: &str) -> String {
@@ -102,8 +100,8 @@ fn timer_control(target: &str, key: &str, control: El, full: bool) -> El {
     if full { slot.w_full() } else { slot }.child(control)
 }
 
-/// Titles in the order they appear, for the ledger's arrow keys.
-fn title_order<'a>(s: &'a Snapshot, p: &Phase<'a>) -> Vec<&'a str> {
+/// To-dos in the order they appear, for the ledger's arrow keys.
+fn row_order<'a>(s: &'a Snapshot, p: &Phase<'a>) -> Vec<&'a str> {
     let mut ids: Vec<&str> = p.active.iter().map(|t| t.id.as_str()).collect();
     let rest = |done: bool| {
         s.tasks
@@ -125,6 +123,13 @@ fn sentence(ui: &Ui) -> TextStyle {
         .tracking(-0.028 * size)
 }
 
+/// To-dos Tidy up can delete, in the order they appear.
+pub(super) fn tidy_order(s: &Snapshot, now: i64) -> Vec<&str> {
+    let mut ids = row_order(s, &phase(s, now));
+    ids.retain(|id| !in_play(s, id));
+    ids
+}
+
 pub(super) fn ledger<S: Host>(s: &S, ui: &Ui, layer: &mut Vec<El>) -> El {
     let snap = s.snapshot();
     let now = s.now_ms();
@@ -140,7 +145,12 @@ pub(super) fn ledger<S: Host>(s: &S, ui: &Ui, layer: &mut Vec<El>) -> El {
         .iter()
         .filter(|t| t.done_at.is_some() && Some(t.id.as_str()) != p.active.map(|a| a.id.as_str()))
         .collect();
-    let order = title_order(snap, &p);
+    let marks = s.today().tidy.as_ref();
+    let order = if marks.is_some() {
+        tidy_order(snap, now)
+    } else {
+        row_order(snap, &p)
+    };
     let stop = s
         .today()
         .roving
@@ -153,6 +163,7 @@ pub(super) fn ledger<S: Host>(s: &S, ui: &Ui, layer: &mut Vec<El>) -> El {
         now,
         p: &p,
         stop,
+        marks,
         target: phase_target(snap, now),
     };
 
@@ -180,12 +191,29 @@ pub(super) fn ledger<S: Host>(s: &S, ui: &Ui, layer: &mut Vec<El>) -> El {
             None => {}
         }
     }
-    let triggers = (!triggers.is_empty()).then(|| row().gap(4.0).children(triggers));
-    if p.ready {
+    let offered = !tidy_order(snap, now).is_empty();
+    if offered {
+        if !triggers.is_empty() {
+            triggers.push(tidy::rule(ui));
+        }
+        triggers.push(tidy::trigger::<S>(ui));
+    }
+    let triggers = (!triggers.is_empty()).then(|| {
+        row()
+            .gap(4.0)
+            .center_y()
+            .flex_wrap()
+            .justify_end()
+            .children(triggers)
+    });
+    if let Some(marks) = marks {
+        page = page.child(tidy::bar::<S>(ui, snap, marks));
+    } else if p.ready {
         let mut tools = row()
             .key("today/tools")
             .w_full()
             .items_center()
+            .flex_wrap()
             .pt(8.0)
             .pb(if strips.is_empty() { 12.0 } else { 4.0 })
             .child(timer_control(
@@ -682,6 +710,8 @@ struct Rows<'a> {
     now: i64,
     p: &'a Phase<'a>,
     stop: Option<&'a str>,
+    /// The marked to-dos while Tidy up is on.
+    marks: Option<&'a BTreeSet<String>>,
     target: &'static str,
 }
 
@@ -709,8 +739,14 @@ impl Rows<'_> {
             (pomodoros, focus_ms, partial_ms),
             (self.p.can_start, self.stop == Some(id.as_str())),
             (self.ui.breakpoint, self.ui.hover_none),
+            (self.marked(t), in_play(self.snap, id)),
         );
         memo(row_key(id), version, || self.build::<S>(t))
+    }
+
+    /// Whether the to-do is marked, or None when Tidy up is off.
+    fn marked(&self, t: &TaskView) -> Option<bool> {
+        self.marks.map(|m| m.contains(&t.id))
     }
 
     fn active(&self, t: &TaskView) -> bool {
@@ -722,12 +758,15 @@ impl Rows<'_> {
         let c = &ui.c;
         let active = self.active(t);
         let is_done = t.done_at.is_some();
+        let marked = self.marked(t);
+        let locked = marked.is_some() && in_play(self.snap, &t.id);
         let id = t.id.clone();
         let check = DoneCheckbox::new(
             format!("today/done/{}", t.id),
             format!("Done: {}", t.title),
             is_done,
         )
+        .disabled(marked.is_some())
         .on_toggle(move |s: &mut S| {
             act(
                 s,
@@ -757,6 +796,9 @@ impl Rows<'_> {
                     .color(c.soft),
             );
         }
+        if locked {
+            meta = row().pt(5.0).child(tidy::stays(ui));
+        }
         let mut middle = col()
             .grow(1.0)
             .shrink()
@@ -768,8 +810,12 @@ impl Rows<'_> {
         }
         let right = if active {
             self.controls::<S>()
+        } else if locked {
+            row().key("end")
+        } else if let Some(marked) = marked {
+            tidy::mark::<S>(ui, t, marked, self.stop == Some(t.id.as_str()))
         } else if is_done {
-            row()
+            row().key("end")
         } else {
             let id = t.id.clone();
             TactileButton::new(
@@ -790,19 +836,12 @@ impl Rows<'_> {
             })
             .build(ui)
         };
-        let right = if is_done {
-            right
-        } else {
-            let id = t.id.clone();
-            row().center_y().gap(10.0).child(right).child(ghost(
-                ui,
-                &delete_key(&id),
-                "Delete",
-                &format!("Delete {}", t.title),
-                move |s: &mut S, tx| super::edit::open(s, &id, EditMode::DeleteFromRow, tx),
-            ))
-        };
-        self.frame(row_key(&t.id), active, check, middle, right)
+        let r = self.frame(row_key(&t.id), active, check, middle, right);
+        if marked.is_none() || locked {
+            return r;
+        }
+        let id = t.id.clone();
+        r.on_press(move |s: &mut S| tidy::toggle(s, &id))
     }
 
     fn frame(&self, key: String, active: bool, check: El, middle: El, right: El) -> El {
@@ -966,7 +1005,12 @@ impl Rows<'_> {
     fn title<S: Host>(&self, t: &TaskView, is_done: bool) -> El {
         let ui = self.ui;
         let c = &ui.c;
-        let color = if is_done { c.faint } else { c.ink };
+        let marked = self.marked(t);
+        let color = match marked {
+            _ if is_done => c.faint,
+            Some(true) => c.soft,
+            _ => c.ink,
+        };
         let mut words = text(t.title.clone())
             .font(ty::ROW_TITLE)
             .color(color)
@@ -979,8 +1023,22 @@ impl Rows<'_> {
         } else {
             words.truncate()
         };
-        if is_done {
+        if marked == Some(true) {
+            words = words.strike(0, t.title.len(), Some(c.danger));
+        } else if is_done {
             words = words.strike(0, t.title.len(), Some(c.faint));
+        }
+        if marked.is_some() {
+            return row()
+                .key(title_key(&t.id))
+                .max_w_full()
+                .min_w(0.0)
+                .px(6.0)
+                .py(2.0)
+                .ml(-6.0)
+                .role("label")
+                .label(t.title.clone())
+                .child(words);
         }
         let face = row()
             .key(title_key(&t.id))
@@ -1006,7 +1064,7 @@ impl Rows<'_> {
         let id = t.id.clone();
         let mut acts = Acts::default();
         acts.press_tx(move |s: &mut S, tx: &mut Tx| {
-            super::edit::open(s, &id, EditMode::Rename, tx);
+            super::edit::open(s, &id, tx);
         });
         let me = t.id.clone();
         hl::Button::new(face)
@@ -1022,12 +1080,18 @@ impl Rows<'_> {
     }
 }
 
-fn rove<S: Host>(s: &mut S, me: &str, k: &KeyEvent, tx: &mut Tx) -> bool {
+/// Up, Down, Home and End from one title, or one mark while tidying, to another.
+pub(super) fn rove<S: Host>(s: &mut S, me: &str, k: &KeyEvent, tx: &mut Tx) -> bool {
     if k.mods.cmd || k.mods.ctrl || k.mods.alt || k.mods.shift {
         return false;
     }
     let snap = s.snapshot();
-    let order = title_order(snap, &phase(snap, s.now_ms()));
+    let tidying = s.today().tidy.is_some();
+    let order = if tidying {
+        tidy_order(snap, s.now_ms())
+    } else {
+        row_order(snap, &phase(snap, s.now_ms()))
+    };
     let Some(at) = order.iter().position(|id| *id == me) else {
         return false;
     };
@@ -1039,7 +1103,14 @@ fn rove<S: Host>(s: &mut S, me: &str, k: &KeyEvent, tx: &mut Tx) -> bool {
         _ => return false,
     };
     let id = order[next].to_owned();
-    tx.focus(title_key(&id), true);
+    tx.focus(
+        if tidying {
+            tidy::mark_key(&id)
+        } else {
+            title_key(&id)
+        },
+        true,
+    );
     s.today_mut().roving = Some(id);
     true
 }

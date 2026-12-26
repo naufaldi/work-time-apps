@@ -9,14 +9,14 @@ use wt_ui::typography as ty;
 use wt_ui::{Button, TextField, Ui};
 
 use super::copy::{effort, in_play, kept_effort, title_problem};
-use super::ledger::{ADD_INPUT, PHASE_FOCUS, delete_key, phase_target, title_key};
+use super::ledger::{ADD_INPUT, PHASE_FOCUS, phase_target, title_key};
 use super::{EditMode, EditState, FieldError, Host, TodayCommand, act};
 
 const KEEP: &str = "today/edit-keep";
 const DELETE: &str = "today/edit-delete";
 const INPUT: &str = "today/edit-title-input";
 
-pub(super) fn open<S: Host>(s: &mut S, task_id: &str, mode: EditMode, tx: &mut Tx) {
+pub(super) fn open<S: Host>(s: &mut S, task_id: &str, tx: &mut Tx) {
     let Some(task) = s.snapshot().tasks.iter().find(|t| t.id == task_id) else {
         return;
     };
@@ -27,29 +27,21 @@ pub(super) fn open<S: Host>(s: &mut S, task_id: &str, mode: EditMode, tx: &mut T
         task_id: task_id.to_owned(),
         base: title,
         error: None,
-        mode,
+        mode: EditMode::Rename,
         deleting: false,
     });
     t.roving = Some(task_id.to_owned());
-    if mode == EditMode::DeleteFromRow {
-        tx.focus(KEEP, true);
-    } else {
-        tx.focus(INPUT, tx.focus_visible());
-    }
+    tx.focus(INPUT, tx.focus_visible());
 }
 
-/// Closes the dialog and puts focus back on the control that opened it, or on the phase's
+/// Closes the dialog and puts focus back on the title that opened it, or on the phase's
 /// control when that to-do is gone.
 fn close<S: Host>(s: &mut S, tx: &mut Tx) {
     let Some(edit) = s.today_mut().edit.take() else {
         return;
     };
-    let target = if let Some(task) = s.snapshot().tasks.iter().find(|t| t.id == edit.task_id) {
-        if edit.mode == EditMode::DeleteFromRow && task.done_at.is_none() {
-            delete_key(&edit.task_id)
-        } else {
-            title_key(&edit.task_id)
-        }
+    let target = if s.snapshot().tasks.iter().any(|t| t.id == edit.task_id) {
+        title_key(&edit.task_id)
     } else {
         phase_target(s.snapshot(), s.now_ms()).to_owned()
     };
@@ -178,14 +170,10 @@ pub(super) fn dialog<S: Host>(s: &S, ui: &Ui, layer: &mut Vec<El>) {
                         Button::new(KEEP, "Keep it")
                             .quiet()
                             .on_press_tx(|s: &mut S, tx: &mut Tx| {
-                                if let Some(e) = s.today_mut().edit.as_mut()
-                                    && e.mode == EditMode::DeleteFromEdit
-                                {
+                                if let Some(e) = s.today_mut().edit.as_mut() {
                                     e.mode = EditMode::Rename;
-                                    tx.focus(DELETE, true);
-                                } else {
-                                    close(s, tx);
                                 }
+                                tx.focus(DELETE, true);
                             })
                             .build(ui),
                     )
@@ -235,7 +223,7 @@ pub(super) fn dialog<S: Host>(s: &S, ui: &Ui, layer: &mut Vec<El>) {
                         .disabled(locked)
                         .on_press_tx(|s: &mut S, tx: &mut Tx| {
                             if let Some(e) = s.today_mut().edit.as_mut() {
-                                e.mode = EditMode::DeleteFromEdit;
+                                e.mode = EditMode::Delete;
                             }
                             tx.focus(KEEP, true);
                         })

@@ -76,7 +76,8 @@ pub struct TaskDeleteArgs {
     pub task_id: String,
 }
 
-/// The to-dos Start fresh offered, or the archived ones to restore (NAU-353).
+/// The to-dos Start fresh offered, the archived ones to restore (NAU-353), or the ones Tidy up
+/// marked (NAU-1345).
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TaskIdsArgs {
@@ -316,6 +317,10 @@ pub fn task_rename(engine: &mut Engine, now: i64, args: TaskRenameArgs) -> CmdRe
 
 pub fn task_delete(engine: &mut Engine, now: i64, args: TaskDeleteArgs) -> CmdResult<Outcome> {
     change(engine, now, |e, _| e.task_delete(&args.task_id))
+}
+
+pub fn tasks_delete(engine: &mut Engine, now: i64, args: TaskIdsArgs) -> CmdResult<Outcome> {
+    change(engine, now, |e, _| e.tasks_delete(&args.task_ids))
 }
 
 pub fn tasks_archive(engine: &mut Engine, now: i64, args: TaskIdsArgs) -> CmdResult<Outcome> {

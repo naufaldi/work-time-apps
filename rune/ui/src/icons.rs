@@ -50,6 +50,16 @@ pub static CROSS: Icon = Icon::svg(
     "wt-cross",
     r#"<svg viewBox="0 0 12 12" xmlns="http://www.w3.org/2000/svg"><path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>"#,
 );
+/// A line of a list struck out in red pencil; its other lines take the text colour.
+pub static STRIKE: Icon = Icon::svg(
+    "wt-strike",
+    r##"<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M6 7.5h12M6 17.5h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" opacity=".5"/><path d="M2.5 13C6 11.3 9 13.7 12 12.5s6-1.3 9.5-.4" fill="none" stroke="#B3341B" stroke-width="2.4" stroke-linecap="round"/></svg>"##,
+);
+/// A hand-drawn cross that marks a to-do for deletion.
+pub static PENCIL_CROSS: Icon = Icon::svg(
+    "wt-pencil-cross",
+    r#"<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M5.5 5.2c3.8 3.6 8 8.6 13 13.8M18.8 4.8C14 9 9.3 13.7 5 19.5" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>"#,
+);
 
 /// Every icon, for the gallery and tests.
 pub static ALL: &[&Icon] = &[
@@ -65,4 +75,6 @@ pub static ALL: &[&Icon] = &[
     &MINI,
     &PENCIL,
     &CROSS,
+    &STRIKE,
+    &PENCIL_CROSS,
 ];
