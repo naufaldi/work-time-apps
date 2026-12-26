@@ -848,6 +848,59 @@ fn escape_cancels_an_edit_without_saving() {
 }
 
 #[test]
+fn row_delete_keeps_the_timer_and_recorded_time_across_reopen() {
+    let db = crate::harness::temp_dir().join("work-time.db");
+    let mut app = App::new(at(10, 9, 0));
+    app.engine = Engine::open(&db, app.now).unwrap();
+    let logged = app.add("Outline", 2);
+    app.now += 1;
+    app.add("Sketch", 1);
+    app.now += 1;
+    app.add("Review", 1);
+    let mut rt = window(app, (720.0, 620.0));
+    rt.focus_by_role("button", "Start focus on Sketch");
+    settle(&mut rt);
+    key(&mut rt, Key::Tab);
+    assert_eq!(focused_name(&rt).as_deref(), Some("Delete Sketch"));
+    key(&mut rt, Key::Enter);
+    assert_eq!(focused_name(&rt).as_deref(), Some("Keep it"));
+    key(&mut rt, Key::Enter);
+    assert_eq!(focused_name(&rt).as_deref(), Some("Delete Sketch"));
+    assert_eq!(titles(&rt.state.fresh()), ["Outline", "Sketch", "Review"]);
+    click(&mut rt, "button", "Delete Sketch");
+    click(&mut rt, "button", "Delete to-do");
+    assert_eq!(
+        text_of(&rt, "today/headline").as_deref(),
+        Some("2 open today")
+    );
+    click(&mut rt, "button", "Start focus on Outline");
+    let running = rt.state.fresh();
+    click(&mut rt, "button", "Delete Outline");
+    assert!(says(
+        &rt,
+        "This to-do is in the current focus. Finish it or switch to-dos to delete it."
+    ));
+    assert!(!shown(&rt, "button", "Delete to-do"));
+    assert_eq!(rt.state.fresh().task_id, Some(logged));
+    assert_eq!(rt.state.fresh().deadline_ms, running.deadline_ms);
+    key(&mut rt, Key::Escape);
+    advance(&mut rt, 25 * MIN + 10_000);
+    click(&mut rt, "button", "Delete Outline");
+    assert!(says(
+        &rt,
+        "Delete Outline? Its 1 Pomodoro and 25m stay in History as untitled."
+    ));
+    click(&mut rt, "button", "Delete to-do");
+    let now = rt.state.now;
+    drop(rt);
+    let engine = Engine::open(&db, now).unwrap();
+    let reopened = engine.snapshot(now).unwrap();
+    assert_eq!(titles(&reopened), ["Review"]);
+    assert_eq!(reopened.today.pomodoros, 1);
+    assert_eq!(reopened.today.focus_ms, 25 * MIN);
+}
+
+#[test]
 fn deleting_asks_first_keeps_on_keep_it_and_removes_on_delete() {
     let mut app = four();
     let id = app.snapshot.tasks[1].id.clone();
@@ -1027,6 +1080,11 @@ fn the_titles_are_one_tab_stop_that_arrows_move_through_and_return_opens() {
     key(&mut rt, Key::Tab);
     assert_eq!(
         focused_name(&rt).as_deref(),
+        Some("Delete Draft the Q1 handover notes")
+    );
+    key(&mut rt, Key::Tab);
+    assert_eq!(
+        focused_name(&rt).as_deref(),
         Some("Done: Review PR #214 feedback")
     );
     key(&mut rt, Key::Tab);
@@ -1119,6 +1177,11 @@ fn a_120_character_title_stays_inside_its_row_at_desktop_and_phone_widths() {
         for t in [&id, &other] {
             let row = rect_of(&rt, &format!("today/row/{t}"));
             let title = rect_of(&rt, &format!("today/title/{t}"));
+            let delete = rect_of(&rt, &format!("today/delete/{t}"));
+            assert!(
+                delete[0] >= row[0] && delete[0] + delete[2] <= row[0] + row[2] + 0.5,
+                "Delete {delete:?} inside row {row:?} at {w}"
+            );
             assert!(
                 row[0] >= 0.0 && row[0] + row[2] <= w + 0.5,
                 "row fits the window at {w}"

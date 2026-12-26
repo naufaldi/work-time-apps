@@ -15,7 +15,7 @@ use super::copy::{
     completion_line, effort, fresh_note, fresh_offer, hhmm, live, past_focus_receipt,
     title_problem, todo_count,
 };
-use super::{Beside, FieldError, Host, TodayCommand, act};
+use super::{Beside, EditMode, FieldError, Host, TodayCommand, act};
 
 /// The focus red of the active row's clock (`--focus-a`).
 const FOCUS_A: u32 = 0xE2502F;
@@ -25,6 +25,10 @@ pub(super) const ARCHIVE_LINK: &str = "today/archive-link";
 
 pub(super) fn title_key(id: &str) -> String {
     format!("today/title/{id}")
+}
+
+pub(super) fn delete_key(id: &str) -> String {
+    format!("today/delete/{id}")
 }
 
 fn row_key(id: &str) -> String {
@@ -786,6 +790,18 @@ impl Rows<'_> {
             })
             .build(ui)
         };
+        let right = if is_done {
+            right
+        } else {
+            let id = t.id.clone();
+            row().center_y().gap(10.0).child(right).child(ghost(
+                ui,
+                &delete_key(&id),
+                "Delete",
+                &format!("Delete {}", t.title),
+                move |s: &mut S, tx| super::edit::open(s, &id, EditMode::DeleteFromRow, tx),
+            ))
+        };
         self.frame(row_key(&t.id), active, check, middle, right)
     }
 
@@ -990,7 +1006,7 @@ impl Rows<'_> {
         let id = t.id.clone();
         let mut acts = Acts::default();
         acts.press_tx(move |s: &mut S, tx: &mut Tx| {
-            super::edit::open(s, &id, tx);
+            super::edit::open(s, &id, EditMode::Rename, tx);
         });
         let me = t.id.clone();
         hl::Button::new(face)
