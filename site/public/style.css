@@ -225,9 +225,16 @@ small {
 #clock span {
   width: 0.585em;
 }
-#notice {
+#notice:not(:empty) {
   position: absolute;
   inset: calc(100% + 12px) 0 auto;
+  margin-inline: auto;
+  width: fit-content;
+  padding: 6px 12px;
+  border-radius: 12px;
+  background: var(--paper);
+  font-size: 16px;
+  font-weight: 650;
 }
 .coast {
   display: block;
