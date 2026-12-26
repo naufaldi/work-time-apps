@@ -10,24 +10,29 @@ public static class FinishUI {
     delegate bool Visit(IntPtr control, IntPtr param);
     [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, Visit callback, IntPtr param);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr control);
-    [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr control);
+    [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr control);
+    [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr control);
+    [DllImport("user32.dll")] static extern int GetDlgCtrlID(IntPtr control);
+    [DllImport("user32.dll")] static extern bool PostMessageW(IntPtr control, int msg, IntPtr param, IntPtr source);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)]
     static extern IntPtr SendMessage(IntPtr control, int msg, int param, StringBuilder text);
     public static IntPtr Find(IntPtr wizard, string label) {
         IntPtr found = IntPtr.Zero;
         EnumChildWindows(wizard, (control, unused) => {
-            if (!IsWindowVisible(control) || !IsWindowEnabled(control)) return true;
+            if (!IsWindowVisible(control)) return true;
             var text = new StringBuilder(256);
             SendMessage(control, 0x000D, text.Capacity, text);
-            if (label == "" && text.Length > 0 && text.Length < 60) Console.WriteLine("Visible: " + text);
-            if (text.ToString().Replace("&", "").Trim() != label) return true;
+            if (text.ToString().Replace("&", "").Trim() != label || !IsWindowEnabled(control)) return true;
             found = control;
             return false;
         }, IntPtr.Zero);
         return found;
     }
     public static bool Checked(IntPtr control) => SendMessage(control, 0x00F0, 0, null) == (IntPtr)1;
-    public static void Click(IntPtr control) => SendMessage(control, 0x00F5, 0, null);
+    public static void Click(IntPtr control) {
+        if (!PostMessageW(GetParent(control), 0x0111, (IntPtr)(GetDlgCtrlID(control) & 0xffff), control))
+            throw new InvalidOperationException("Cannot notify wizard of button click");
+    }
 }
 '@
 
@@ -49,7 +54,6 @@ function Invoke-Wizard($Path, $Open, $Startup, $Capture) {
         Start-Sleep -Milliseconds 300
         if ($setup.HasExited -or (Get-Date) -gt $deadline) {
             Get-Content $log -Tail 10
-            if ($wizard -ne [IntPtr]::Zero) { [FinishUI]::Find($wizard, "") | Out-Null }
             Get-Process | Where-Object MainWindowTitle -like '*Work Time*' | Select-Object ProcessName, MainWindowTitle | Out-Host
             throw "Wizard did not reach Finish: $Path"
         }
@@ -60,13 +64,11 @@ function Invoke-Wizard($Path, $Open, $Startup, $Capture) {
         }
         if ($wizard -eq [IntPtr]::Zero) { continue }
         [SetupWin32]::SetForegroundWindow($wizard) | Out-Null
-        foreach ($label in @("I accept the agreement", "Next >", "Install")) {
+        foreach ($label in @("Next >", "Install", "I accept the agreement")) {
             $button = [FinishUI]::Find($wizard, $label)
             if ($button -ne [IntPtr]::Zero) {
                 Write-Host "Wizard: $label"
-                if ($label -eq "I accept the agreement" -and [FinishUI]::Checked($button)) { continue }
-                [SetupWin32]::PostMessageW($button, 0x0201, 1, 65537) | Out-Null
-                [SetupWin32]::PostMessageW($button, 0x0202, 0, 65537) | Out-Null
+                [FinishUI]::Click($button)
                 break
             }
         }
@@ -83,10 +85,11 @@ function Invoke-Wizard($Path, $Open, $Startup, $Capture) {
         Assert-Equal ([FinishUI]::Checked($later)) $previous "startup reflects existing shortcut"
         if (!$Open) { [FinishUI]::Click($now) }
         if ($Startup -ne $previous) { [FinishUI]::Click($later) }
+        Start-Sleep -Milliseconds 250
         Assert-Equal ([FinishUI]::Checked($now)) $Open "independent launch selection"
         Assert-Equal ([FinishUI]::Checked($later)) $Startup "independent startup selection"
     }
-    [SetupWin32]::PostMessageW($finish, 0x00F5, 0, 0) | Out-Null
+    [FinishUI]::Click($finish)
     Assert-True ($setup.WaitForExit(30000) -and $setup.ExitCode -eq 0) "Finish succeeds"
     Confirm-Launch $Open
     Assert-Equal (Test-Path -LiteralPath $link) $Startup "startup shortcut selection"
