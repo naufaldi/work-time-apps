@@ -1393,6 +1393,18 @@ fn tidying_a_long_list_keeps_marks_and_the_bar_inside_and_in_reach() {
         click(&mut rt, "button", TIDY);
         rt.focus_by_role("button", "Strike out Draft the Q1 handover notes");
         settle(&mut rt);
+        for (step, k) in [Key::Down, Key::Up].into_iter().enumerate() {
+            for _ in 0..15 {
+                let name = focused_name(&rt).unwrap();
+                let held = rt.elements().into_iter().find(|e| e.focused).unwrap().rect;
+                let bar = rect_of(&rt, "today/tidy");
+                assert!(
+                    held[1] >= bar[1] + bar[3] && held[1] + held[3] <= h,
+                    "{name} is hidden at {w}, pass {step}: {held:?} under {bar:?}"
+                );
+                key(&mut rt, k.clone());
+            }
+        }
         for _ in 0..14 {
             key(&mut rt, Key::Down);
         }
@@ -1414,4 +1426,30 @@ fn tidying_a_long_list_keeps_marks_and_the_bar_inside_and_in_reach() {
             "the bar doesn't cover the mark in hand at {w}"
         );
     }
+}
+
+#[test]
+fn opening_tidy_up_by_key_shows_the_first_mark_in_a_short_window() {
+    let mut app = four();
+    app.now = at(18, 9, 0);
+    let id = app.snapshot.tasks[0].id.clone();
+    app.cmd(TodayCommand::StartFocus { task_id: Some(id) });
+    let mut rt = window(app, (720.0, 520.0));
+    assert!(shown(
+        &rt,
+        "button",
+        "Start fresh: archive 3 to-dos from before today"
+    ));
+    rt.focus_by_role("button", TIDY);
+    settle(&mut rt);
+    key(&mut rt, Key::Enter);
+    assert_eq!(
+        focused_name(&rt).as_deref(),
+        Some("Strike out Review PR #214 feedback")
+    );
+    let held = rt.elements().into_iter().find(|e| e.focused).unwrap().rect;
+    assert!(
+        held[1] + held[3] <= 520.0,
+        "the first mark is hidden: {held:?}"
+    );
 }

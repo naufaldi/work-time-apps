@@ -12,7 +12,7 @@ use wt_ui::typography as ty;
 use wt_ui::{Breakpoint, Button, Ui, icons};
 
 use super::copy::{deleted_marked, in_play, kept_marked};
-use super::ledger::{phase_target, rove, tidy_order};
+use super::ledger::{phase_target, rove, row_key, tidy_order};
 use super::{Host, TodayCommand, TodayState, act};
 
 const TRIGGER: &str = "today/tidy-up";
@@ -59,6 +59,7 @@ fn open<S: Host>(s: &mut S, tx: &mut Tx) {
     };
     if tx.by_keys() {
         tx.focus(mark_key(&first), true);
+        tx.scroll_into_view(row_key(&first));
     } else {
         tx.focus(KEEP, false);
     }

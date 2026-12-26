@@ -29,7 +29,7 @@ pub(super) fn title_key(id: &str) -> String {
     format!("today/title/{id}")
 }
 
-fn row_key(id: &str) -> String {
+pub(super) fn row_key(id: &str) -> String {
     format!("today/row/{id}")
 }
 
@@ -1111,6 +1111,7 @@ pub(super) fn rove<S: Host>(s: &mut S, me: &str, k: &KeyEvent, tx: &mut Tx) -> b
         },
         true,
     );
+    tx.scroll_into_view(row_key(&id));
     s.today_mut().roving = Some(id);
     true
 }
