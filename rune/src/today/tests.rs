@@ -1429,6 +1429,34 @@ fn tidying_a_long_list_keeps_marks_and_the_bar_inside_and_in_reach() {
 }
 
 #[test]
+fn leaving_tidy_up_by_keyboard_brings_the_trigger_back_into_view() {
+    for delete in [false, true] {
+        let mut app = four();
+        for _ in 0..12 {
+            app.now += 1;
+            app.add(LONG, 2);
+        }
+        let mut rt = window(app, (720.0, 520.0));
+        rt.focus_by_role("button", TIDY);
+        settle(&mut rt);
+        key(&mut rt, Key::Enter);
+        key(&mut rt, Key::End);
+        if delete {
+            key(&mut rt, Key::Enter);
+        }
+        shift_tab(&mut rt);
+        assert_eq!(
+            focused_name(&rt).as_deref(),
+            Some(if delete { "Delete 1" } else { "Done" })
+        );
+        key(&mut rt, Key::Enter);
+        assert_eq!(focused_name(&rt).as_deref(), Some(TIDY));
+        let [_, y, _, height] = rect_of(&rt, "today/tidy-up");
+        assert!(y >= 0.0 && y + height <= 520.0, "delete={delete}, y={y}");
+    }
+}
+
+#[test]
 fn opening_tidy_up_by_key_shows_the_first_mark_in_a_short_window() {
     let mut app = four();
     app.now = at(18, 9, 0);

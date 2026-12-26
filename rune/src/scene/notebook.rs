@@ -275,8 +275,6 @@ fn quick_entry<S: Host>(ui: &Ui, book: &Notebook) -> El {
         .disabled(book.submitting.is_some())
         .on_press_tx(add::<S>)
         .build(ui);
-    let mut field_ui = *ui;
-    field_ui.c.faint = ui.c.soft;
     let jot = TextField::new("scene/jot", "Quick add", |h: &mut S| {
         &mut h.scene_mut().notebook.jot
     })
@@ -286,7 +284,7 @@ fn quick_entry<S: Host>(ui: &Ui, book: &Notebook) -> El {
         "Jot a to-do…"
     })
     .on_submit(add::<S>)
-    .build(&field_ui, &book.jot);
+    .build(ui, &book.jot);
     row()
         .key("scene/entry")
         .center_y()
