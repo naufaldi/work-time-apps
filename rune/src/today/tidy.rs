@@ -57,7 +57,7 @@ fn open<S: Host>(s: &mut S, tx: &mut Tx) {
     let Some(first) = first else {
         return;
     };
-    if tx.focus_visible() {
+    if tx.by_keys() {
         tx.focus(mark_key(&first), true);
     } else {
         tx.focus(KEEP, false);
@@ -69,7 +69,7 @@ fn open<S: Host>(s: &mut S, tx: &mut Tx) {
 
 fn close<S: Host>(s: &mut S, tx: &mut Tx) {
     s.today_mut().tidy = None;
-    tx.focus(TRIGGER, tx.focus_visible());
+    tx.focus(TRIGGER, tx.by_keys());
 }
 
 pub(super) fn toggle<S: Host>(s: &mut S, id: &str) {
@@ -101,7 +101,7 @@ fn delete<S: Host>(s: &mut S, tx: &mut Tx) {
         return;
     }
     let now = s.now_ms();
-    let ring = tx.focus_visible();
+    let ring = tx.by_keys();
     if tidy_order(s.snapshot(), now).is_empty() {
         tx.focus(phase_target(s.snapshot(), now), ring);
     } else {

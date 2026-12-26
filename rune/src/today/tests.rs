@@ -981,6 +981,23 @@ fn tidying_works_from_the_keyboard_alone() {
     assert_eq!(focused_name(&rt).as_deref(), Some(TIDY));
 }
 
+/// Found on Windows: a mouse delete leaves focus on Tidy up without a ring.
+#[test]
+fn the_keyboard_picks_up_tidying_after_the_mouse() {
+    let mut rt = window(four(), (1100.0, 720.0));
+    click_text(&mut rt, "Tidy up");
+    click(&mut rt, "button", "Strike out Review PR #214 feedback");
+    click_text(&mut rt, "Delete 1");
+    assert_eq!(focused_name(&rt).as_deref(), Some(TIDY));
+    key(&mut rt, Key::Enter);
+    assert_eq!(
+        focused_name(&rt).as_deref(),
+        Some("Strike out Draft the Q1 handover notes")
+    );
+    key(&mut rt, Key::Text(" ".into()));
+    assert!(says(&rt, "1 struck out"));
+}
+
 #[test]
 fn tidying_protects_the_current_focus_and_keeps_recorded_time_across_reopen() {
     let db = crate::harness::temp_dir().join("work-time.db");
