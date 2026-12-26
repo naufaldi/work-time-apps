@@ -164,6 +164,16 @@ class SetupScript(unittest.TestCase):
         self.assertIn("CloseApplications=no", ISS)
         self.assertIn("RestartApplications=no", ISS)
 
+    def test_finish_actions_are_interactive_and_current_user_only(self):
+        code = section("Code")
+        self.assertIn("Open Work Time now", code)
+        self.assertIn("Start Work Time when I sign in to Windows", code)
+        self.assertIn("{userstartup}", code)
+        self.assertNotIn("{commonstartup}", code)
+        self.assertNotIn("HKLM", code)
+        self.assertRegex(code, r"(?i)if \(CurPageID <> wpFinished\) or WizardSilent then")
+        self.assertEqual(code.count("Exec("), 1)
+
     def test_isolated_override_pages_are_enabled_for_windows_test(self):
         self.assertIn("DisableDirPage=no", ISS)
         self.assertIn("DisableProgramGroupPage=no", ISS)
