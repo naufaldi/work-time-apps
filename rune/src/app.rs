@@ -25,12 +25,11 @@ pub const NARROW: f32 = 720.0;
 
 /// Below this width the bar drops the name and the long day count while it holds the update chip.
 const WIDE_WITH_UPDATE: f32 = 1420.0;
-/// Up to this width one row can't hold the day count beside the update chip.
-const TIGHT_WITH_UPDATE: f32 = 780.0;
+const TIGHT_WITH_UPDATE: f32 = 820.0;
 
 /// The bar's height at this window width.
-pub fn bar_height(ui: &Ui) -> f32 {
-    if ui.width <= NARROW {
+fn bar_height(s: &AppState, ui: &Ui) -> f32 {
+    if ui.width <= NARROW || (ui.width <= TIGHT_WITH_UPDATE && updates::shown(&s.updates)) {
         2.0 * BAR_HEIGHT
     } else {
         BAR_HEIGHT
@@ -65,7 +64,7 @@ fn activity_body(s: &AppState, cx: &mut Cx<AppState>) -> El {
 /// Scene lays out for the height it gets: the window less the narrow bar's second row.
 fn scene_body(s: &AppState, cx: &mut Cx<AppState>) -> El {
     let mut ui = Ui::install(cx);
-    ui.height = (ui.height - (bar_height(&ui) - BAR_HEIGHT)).max(0.0);
+    ui.height = (ui.height - (bar_height(s, &ui) - BAR_HEIGHT)).max(0.0);
     scene::view(s, &ui)
 }
 
@@ -95,7 +94,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     let body = body(s, cx);
     let mut app = col().key("app").w_full().h_full().fill(ui.c.paper);
     if full {
-        let below = bar_height(&ui) - BAR_HEIGHT;
+        let below = bar_height(s, &ui) - BAR_HEIGHT;
         app = app
             .child(
                 body.absolute(0.0, below)
@@ -114,7 +113,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         layer.push(
             col()
                 .key("notice-layer")
-                .absolute(0.0, bar_height(&ui))
+                .absolute(0.0, bar_height(s, &ui))
                 .w_full()
                 .child(notice_bar(notice, &ui)),
         );
@@ -191,8 +190,8 @@ fn header(s: &AppState, cx: &mut Cx<AppState>, ui: &Ui, on_scene: bool, layer: &
     let sky = Sky::of(mood(s.snapshot()));
     let ink = if on_scene { sky.ink } else { c.ink };
     let update = updates::shown(&s.updates);
-    let wide = ui.width > if update { WIDE_WITH_UPDATE } else { 1000.0 };
-    let narrow = ui.width <= NARROW;
+    let wide = ui.width > if update { WIDE_WITH_UPDATE } else { 1240.0 };
+    let narrow = bar_height(s, ui) > BAR_HEIGHT;
     let mut bar = row()
         .key("bar/row")
         .w_full()
@@ -278,7 +277,7 @@ fn header(s: &AppState, cx: &mut Cx<AppState>, ui: &Ui, on_scene: bool, layer: &
         .gap(4.0)
         .child(el().size(9.0, 9.0).radius(4.5).fill(c.pip).a11y_hidden())
         .child(
-            text(if wide {
+            text(if wide || (!update && ui.width > 1000.0) {
                 format!("{n} {noun} today")
             } else {
                 n.to_string()
@@ -287,9 +286,7 @@ fn header(s: &AppState, cx: &mut Cx<AppState>, ui: &Ui, on_scene: bool, layer: &
             .color(if on_scene { ink } else { c.soft })
             .a11y_hidden(),
         );
-    if narrow || !update || ui.width > TIGHT_WITH_UPDATE {
-        bar = bar.child(daycount);
-    }
+    bar = bar.child(daycount);
     if narrow {
         bar = bar.child(el().grow(1.0));
     }
