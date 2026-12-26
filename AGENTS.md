@@ -7,18 +7,17 @@
 
 ## Checks
 
-Rune:
+Contributor standards, fix commands and the review checklist live in [CONTRIBUTING.md](CONTRIBUTING.md). From the repository root, run the one non-mutating check:
 
 ```sh
-cd rune
-cargo fmt --all --check
-cargo clippy --locked --workspace --all-targets -- -D warnings
-cargo test --locked --workspace
+bun run check:all
 ```
+
+It verifies the frozen Bun lockfile, Biome lint/format (including Markdown), `tsc --noEmit`, Bun sync-service tests, rustfmt, workspace Clippy `-D warnings`, and `cargo test --locked --workspace`. CI runs the same scripts on pull requests: `bun run check:typescript` for TypeScript, config or Markdown changes, `bun run check:rust` for Rune changes, `check:all` for mixed changes, and no-op success when no code check applies. Fix locally with the commands in CONTRIBUTING.md; CI never auto-fixes.
 
 On Capy cloud machines, Setup already prepares the toolchain, Bun packages and Cargo dependencies, and small and medium machines normally start with the workspace tests and Clippy compiled in `rune/target`. Keep that cache warm:
 
-- Run the commands above as written, from the prepared checkout's `rune/`. They are the same with or without the cache. If it is missing or older than your branch, Cargo rebuilds what changed; don't skip or shorten a check.
+- Run `bun run check:all` as written from the prepared checkout's repository root (`check:rust` runs the Cargo commands from `rune/`). They are the same with or without the cache. If it is missing or older than your branch, Cargo rebuilds what changed; don't skip or shorten a check.
 - Don't run `cargo clean`, delete `rune/target`, or change `CARGO_TARGET_DIR`, `CARGO_HOME` or `RUSTFLAGS` as routine steps. A new clone or worktree starts with an empty `target`. If one crate looks stale, use `cargo clean --locked -p <crate>`.
 - Don't add `--release` or `--profile real-flow` to these checks. Neither is prebuilt, and neither replaces the default test and Clippy runs.
 - A `Cargo.lock`, dependency or toolchain change can recompile most crates and take several minutes.
@@ -27,14 +26,9 @@ While CI runs, use your host's pull request notifications where it has them (on 
 
 To run the Rune real flow on Linux, build with the test-only clock: `cargo build --locked --profile real-flow --features e2e-clock` (from `rune/`), then `bash e2e/linux-real-flow.sh target/real-flow/work-time <work dir> <screens dir>`. The `real-flow` profile is only for local real-flow and screenshot iterations; use `--release` for benchmarks, packaging and release-equivalence checks, and never ship or benchmark a `real-flow` build. Its test clock reads `<data dir>/clock-offset-ms`. The `e2e-clock` feature is test-only; never ship an `e2e-clock` build. The same goes for `e2e-update`, used only by `rune/e2e/windows-update.ps1` on a hosted Windows runner.
 
-Sync service and retained TypeScript checks:
+The scoped scripts behind `check:all` are `bun run check:typescript` (frozen install, Biome, `tsc --noEmit`, Bun tests) and `bun run check:rust` (frozen install, rustfmt, Clippy, workspace Cargo tests). `bun run check` remains the TypeScript-only command used by the deployment guide.
 
-```sh
-bun install --frozen-lockfile
-bun run check   # biome check, tsc --noEmit, bun test sync-service
-```
-
-Rune's account tests run two devices against the sync service through `e2e/sync-fixture.ts`, so `cargo test --locked --workspace` needs `bun` on the PATH.
+Rune's account tests run two devices against the sync service through `e2e/sync-fixture.ts`, so `cargo test --locked --workspace` needs `bun` on the PATH. Run `bun run check:all` locally before changing `sync-service/` or `e2e/` because TypeScript-only PR checks intentionally skip the expensive Rust workspace tests.
 
 ## Environment variables
 

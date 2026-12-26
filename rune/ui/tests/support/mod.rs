@@ -1,4 +1,7 @@
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    reason = "shared helpers are used by only some UI test binaries"
+)]
 
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 

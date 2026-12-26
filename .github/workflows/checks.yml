@@ -1,0 +1,92 @@
+name: Contributor checks
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: contributor-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  standards:
+    name: Contributor checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Select applicable checks
+        id: scope
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          ts=false
+          rust=false
+          while IFS= read -r path; do
+            [ -n "$path" ] || continue
+            if [[ "$path" == *.md ]]; then
+              ts=true
+              continue
+            fi
+            case "$path" in
+              .github/workflows/checks.yml)
+                ts=true
+                rust=true
+                ;;
+              rune/*)
+                rust=true
+                ;;
+              package.json|bun.lock|biome.json|tsconfig.json|sync-service/*|e2e/*)
+                ts=true
+                ;;
+            esac
+          done < <(git diff --name-only "$BASE_SHA...$HEAD_SHA")
+          {
+            echo "ts=$ts"
+            echo "rust=$rust"
+          } >> "$GITHUB_OUTPUT"
+          echo "Selected checks: typescript=$ts rust=$rust"
+
+      - name: Install pinned Bun
+        if: steps.scope.outputs.ts == 'true' || steps.scope.outputs.rust == 'true'
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+
+      - name: Install pinned Rust toolchain
+        if: steps.scope.outputs.rust == 'true'
+        working-directory: rune
+        run: rustup show active-toolchain
+
+      - name: Reuse compiled dependencies
+        if: steps.scope.outputs.rust == 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rune
+          env-vars: ImageOS
+
+      - name: Run applicable standards checks
+        if: steps.scope.outputs.ts == 'true' || steps.scope.outputs.rust == 'true'
+        shell: bash
+        env:
+          TS: ${{ steps.scope.outputs.ts }}
+          RUST: ${{ steps.scope.outputs.rust }}
+        run: |
+          if [ "$TS" = "true" ] && [ "$RUST" = "true" ]; then
+            bun run check:all
+          elif [ "$TS" = "true" ]; then
+            bun run check:typescript
+          else
+            bun run check:rust
+          fi

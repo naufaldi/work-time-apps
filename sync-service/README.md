@@ -4,6 +4,8 @@ Rune keeps SQLite per local profile. The Worker stores only the signed-in accoun
 
 ## Local checks
 
+Contributor standards, fix commands and the review checklist: [`CONTRIBUTING.md`](../CONTRIBUTING.md).
+
 From the repository root, with Bun and Node installed:
 
 ```sh

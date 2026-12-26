@@ -25,7 +25,10 @@ fn null_device(write: bool) -> Option<File> {
     options.open("NUL").ok()
 }
 
-#[allow(unsafe_code)]
+#[expect(
+    unsafe_code,
+    reason = "Windows GUI subsystem has no safe std handle API"
+)]
 pub fn bind_missing_handles_to_nul() {
     for (slot, write) in [
         (STD_INPUT_HANDLE, false),
