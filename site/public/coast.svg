@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 330" preserveAspectRatio="none">
+  <title>Sunset over the water with a sailboat and a striped lighthouse</title>
+  <defs>
+    <radialGradient id="glow">
+      <stop stop-color="#fffad9"/>
+      <stop offset="1" stop-color="#ffebad" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="sea" x2="0" y2="1">
+      <stop stop-color="#ffae77"/>
+      <stop offset="1" stop-color="#f26345"/>
+    </linearGradient>
+  </defs>
+  <circle cx="635" cy="151" r="150" fill="url(#glow)"/>
+  <circle cx="635" cy="151" r="65" fill="#fff8cf"/>
+  <path d="M0 51Q104 52 217 117T480 161L549 176H0M772 177Q832 141 912 143T1050 115Q1220 35 1440 65V185H772" fill="#f4885d"/>
+  <path d="M0 91Q130 82 244 150Q366 149 397 180H0M868 180Q968 142 1090 150L1440 97V185H868" fill="#dd5b40"/>
+  <path fill="url(#sea)" d="M0 174H1440V330H0Z"/>
+  <path d="M570 181h130m-113 9h78m-54 11h65m-86 13h59m-36 17h42m-25 16h12M410 194h86m-66 20h77m246-30h73m-98 38h52m223-16h55M497 257h24m336 19h56" fill="none" stroke="#ffe5a8" stroke-width="4" stroke-linecap="round"/>
+  <path d="M0 135C169 130 236 244 485 279L590 330H0M899 330C1050 266 1104 143 1222 144Q1350 144 1440 66V330" fill="#c84630"/>
+  <path d="M1199 150L1208 49H1230L1240 150Z" fill="#fff1ce"/>
+  <path d="M1205 79H1233L1235 94H1204ZM1202 114H1237L1239 130H1201Z" fill="#df4528"/>
+  <path d="M1205 48V29H1233V48Z" fill="#ffed9d" stroke="#4b241d" stroke-width="4"/>
+  <path d="M1197 30L1219 11L1241 30ZM1198 49H1240V55H1198ZM1215 150V138Q1219 130 1223 138V150Z" fill="#4b241d"/>
+  <path d="M824 243V160" stroke="#4b241d" stroke-width="4"/>
+  <path d="M830 167V235H877ZM817 180V235H787Z" fill="#fff5d9"/>
+  <path d="M775 240H886L867 255H790Z" fill="#702e25"/>
+  <path d="M0 183C181 209 191 280 485 304L650 330H0M990 330Q1120 310 1250 226Q1322 175 1440 160V330" fill="#962e21"/>
+  <path d="M436 66q13-2 20 8q4-10 16-14m-64 38q10-1 14 6q3-7 12-9m565-43q15-5 23 6q4-13 19-17" fill="none" stroke="#702e25" stroke-linecap="round" stroke-width="4"/>
+</svg>
