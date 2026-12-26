@@ -1,7 +1,10 @@
 //! `ToastNotificationManagerForUser.NotificationMode`: whether Windows holds back banners and
 //! sounds. `ToastNotifier.Setting` still answers "enabled" and `Show` still succeeds then.
 
-#![allow(non_snake_case)]
+#![allow(
+    non_snake_case,
+    reason = "WinRT COM vtable fields keep their PascalCase names"
+)]
 
 use std::ffi::c_void;
 use std::ptr;

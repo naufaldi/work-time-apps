@@ -98,6 +98,8 @@ fn signer(file: &File, name: &[u16]) -> Result<(String, Vec<String>), Problem> {
 /// # Safety
 /// `state` is the state of a WinVerifyTrust call that hasn't been closed.
 unsafe fn verified_signer(state: *mut c_void) -> Option<(String, Vec<String>)> {
+    // SAFETY: `state` is a live WinVerifyTrust state per the function contract; the provider and
+    // signer pointers returned by WTHelper belong to it until that state is closed.
     unsafe {
         let provider = WTHelperProvDataFromStateData(state);
         if provider.is_null() {
@@ -131,8 +133,8 @@ unsafe fn timestamped(signer: &CRYPT_PROVIDER_SGNR, stamp: &CRYPT_PROVIDER_SGNR)
             .map(|i| CStr::from_ptr((*info.UnauthAttrs.rgAttr.add(i)).pszObjId.cast()))
             .collect()
     };
-    // SAFETY: both names are constants that end in a zero.
     let count = |kind: *const u8| {
+        // SAFETY: `kind` is one of the two zero-terminated names passed below.
         let kind = unsafe { CStr::from_ptr(kind.cast()) };
         kinds.iter().filter(|k| **k == kind).count()
     };

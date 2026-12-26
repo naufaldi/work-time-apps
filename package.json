@@ -3,6 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "packageManager": "bun@1.4.4",
   "scripts": {
     "format:check": "biome format .",
     "typecheck": "tsc --noEmit",
@@ -10,7 +11,10 @@
     "format": "biome format --write .",
     "test": "bun test sync-service",
     "sync-service": "bun sync-service/server.ts",
-    "check": "bun run lint && bun run typecheck && bun run test"
+    "check": "bun run lint && bun run typecheck && bun run test",
+    "check:typescript": "bun install --frozen-lockfile && bun run check",
+    "check:rust": "bun install --frozen-lockfile && cd rune && cargo fmt --all --check && cargo clippy --locked --workspace --all-targets -- -D warnings && cargo test --locked --workspace",
+    "check:all": "bun run check:typescript && bun run check:rust"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",

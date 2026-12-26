@@ -32,6 +32,8 @@ pub fn sample() -> Sample {
     }
     let mut name = [0u8; 512];
     let mut idle = 0;
+    // SAFETY: `foreground` is the platform's read-only query: `name` is a live writable buffer
+    // of 512 bytes and `idle` is a live writable u32, both valid for the call's duration.
     match unsafe { foreground(name.as_mut_ptr(), name.len() as u32, &mut idle) } {
         1 => Sample::Locked,
         2 => Sample::Unknown,

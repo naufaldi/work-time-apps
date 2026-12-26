@@ -1,6 +1,9 @@
 //! Shared pieces for the shell's tests: a host state, a real engine on a throwaway folder, a
 //! settable clock, and recorders standing in for the OS windows, tray and notifications.
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    reason = "shared helpers are used by only some shell test binaries"
+)]
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};

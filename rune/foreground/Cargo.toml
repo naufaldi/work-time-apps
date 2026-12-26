@@ -16,3 +16,6 @@ x11rb = { version = "0.13", features = ["screensaver"] }
 
 [target.'cfg(windows)'.dependencies]
 rune-core = { git = "https://github.com/anomalyco/rune", rev = "ee8292efbc2fae95cba793cdda7db67c8221f25f", default-features = false }
+
+[lints]
+workspace = true

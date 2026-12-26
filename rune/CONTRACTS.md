@@ -22,7 +22,7 @@ The root owns `rune/Cargo.toml`, `rune/Cargo.lock`, `rune/rust-toolchain.toml`, 
 - Rune line, identical everywhere (same URL and rev, so the lock holds one Rune):
   `rune = { git = "https://github.com/anomalyco/rune", rev = "ee8292efbc2fae95cba793cdda7db67c8221f25f", features = ["woff2"] }`
   `wt_ui` also takes `rune-headless` from the same URL and rev. Without `woff2`, Rune silently drops the app's fonts.
-- Toolchain 1.99.1, edition 2024, `cargo clippy -D warnings`, `cargo fmt`. Build and test with `--locked`.
+- Toolchain 1.99.1, edition 2024 for every crate except `work-time-core`, which stays on edition 2021 (`rust-version = "1.80"`) as a documented exception. rustfmt therefore applies 2024 style across the workspace and 2021 style in `core`; migrating `work-time-core` is a separate change. Workspace clippy lints live in `rune/Cargo.toml` (`[workspace.lints]`), including `allow_attributes_without_reason` and `undocumented_unsafe_blocks`; `work-time-ui` keeps `unsafe_code = "forbid"` and the same clippy lints in its manifest. Build and test with `--locked`.
 
 ## State and events
 

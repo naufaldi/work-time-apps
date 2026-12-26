@@ -53,6 +53,14 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "ee8292efbc2fae95cba79
 [workspace]
 members = ["ui", "core", "foreground", "quota", "update", "src/shell"]
 
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+allow_attributes_without_reason = "warn"
+undocumented_unsafe_blocks = "warn"
+
+[lints]
+workspace = true
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

@@ -111,21 +111,17 @@ The desktop app is the native Rust build in [`rune/`](rune/README.md), built on 
 ```sh
 cd rune
 cargo run --locked                          # run the native desktop app
-cargo test --locked --workspace             # root, core and ui tests
-cargo clippy --locked --workspace --all-targets -- -D warnings
-cargo fmt --all --check
 ```
 
-`rune/Cargo.lock` is committed, so pass `--locked`. Release builds use `cargo build --locked --release`. Never ship a build with the test-only `e2e-clock` feature. See [`rune/README.md`](rune/README.md) for headless PNG renders, the Linux real-flow script and platform notes. `cargo test --locked --workspace` needs `bun` on `PATH` because the account tests run two devices against the local sync fixture.
+`rune/Cargo.lock` is committed, so pass `--locked`. Release builds use `cargo build --locked --release`. Never ship a build with the test-only `e2e-clock` feature. See [`rune/README.md`](rune/README.md) for headless PNG renders, the Linux real-flow script and platform notes.
 
-The shared sync service and its test fixture run on Bun in [`sync-service/`](sync-service/README.md) and [`e2e/`](e2e/). From the repository root:
+The shared sync service and its test fixture run on Bun in [`sync-service/`](sync-service/README.md) and [`e2e/`](e2e/). Contributor standards, fix commands and the review checklist are in [`CONTRIBUTING.md`](CONTRIBUTING.md). From the repository root, run the one non-mutating check:
 
 ```sh
-bun install --frozen-lockfile
-bun run check   # Biome, tsc --noEmit and Bun tests
+bun run check:all   # frozen Bun install, Biome, tsc, Bun tests, rustfmt, Clippy and Cargo tests
 ```
 
-See [`AGENTS.md`](AGENTS.md#checks) for the full check list and environment variables, including the test-only `WORK_TIME_TEST_D1=1` run against local workerd/D1. Never add npm, pnpm or yarn lockfiles.
+Bun 1.4.4 (pinned by `packageManager` in `package.json`) and Rust 1.99.1 (pinned in `rune/rust-toolchain.toml`) are the reproducible tool versions. `bun run check:all` includes `cargo test --locked --workspace`, which needs `bun` on `PATH` because the account tests run two devices against the local sync fixture. See [`AGENTS.md`](AGENTS.md#checks) for environment variables, including the test-only `WORK_TIME_TEST_D1=1` run against local workerd/D1. Never add npm, pnpm or yarn lockfiles.
 
 ## Local sign-in and sync settings
 

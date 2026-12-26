@@ -4,6 +4,10 @@ The native Rust build of Work Time, built on [Rune](https://github.com/anomalyco
 
 ## Build and run
 
+Contributor standards, fix commands and the review checklist live in
+[`CONTRIBUTING.md`](../CONTRIBUTING.md). From the repository root, `bun run check:all` runs every
+non-mutating contributor check (including the three Cargo checks below). Direct Cargo commands:
+
 ```sh
 cd rune
 cargo run --locked                    # opens the native window
