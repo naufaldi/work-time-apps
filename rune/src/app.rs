@@ -561,8 +561,11 @@ pub fn activity_scroll_key(s: &mut AppState, key: &KeyEvent, tx: &mut Tx) -> boo
     true
 }
 
-fn on_key(s: &mut AppState, key: &KeyEvent, _: &mut Tx) -> bool {
+fn on_key(s: &mut AppState, key: &KeyEvent, tx: &mut Tx) -> bool {
     if wt_shell::quit::on_key(s, key) {
+        return true;
+    }
+    if s.surface == Surface::Today && key.key == Key::Escape && today::escape(s, tx) {
         return true;
     }
     let Some(event) = key_event(s, key) else {

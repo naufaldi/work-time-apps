@@ -655,6 +655,29 @@ fn escape_returns_to_today_and_t_only_from_scene() {
 }
 
 #[test]
+fn escape_or_leaving_today_ends_tidying_and_deletes_nothing() {
+    const TIDY: &str = "Tidy up: choose to-dos to delete";
+    let mut rig = launch();
+    click(&mut rig, "textbox", "New to-do");
+    type_text(&mut rig, "Draft the notes");
+    press(&mut rig, Key::Enter, Mods::NONE);
+    click(&mut rig, "button", TIDY);
+    click(&mut rig, "button", "Strike out Draft the notes");
+    assert!(shown(&rig.rt, "button", "Delete 1"));
+    press(&mut rig, Key::Escape, Mods::NONE);
+    assert!(!shown(&rig.rt, "button", "Delete 1"));
+    assert_eq!(focused_control(&rig.rt).as_deref(), Some(TIDY));
+
+    click(&mut rig, "button", TIDY);
+    click(&mut rig, "button", "Strike out Draft the notes");
+    click(&mut rig, "radio", "Scene");
+    click(&mut rig, "radio", "Today");
+    assert!(shown(&rig.rt, "button", TIDY));
+    assert!(!shown(&rig.rt, "button", "Delete 1"));
+    assert_eq!(fresh(&rig).tasks.len(), 1);
+}
+
+#[test]
 fn arrow_keys_move_between_surfaces_while_the_switch_has_focus() {
     let mut rig = launch();
     rig.rt.focus_by_role("radio", "Today");

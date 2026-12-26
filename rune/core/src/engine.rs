@@ -980,19 +980,31 @@ impl Engine {
     /// Pomodoros and read as untitled. The subject of a running, paused or pending focus can't
     /// be deleted, so a delete never interrupts the timer.
     pub fn task_delete(&mut self, task_id: &str) -> CmdResult<()> {
-        if !self.task_exists(task_id)? {
-            return Err(task_gone());
-        }
-        if self.task_in_play()?.as_deref() == Some(task_id) {
+        self.tasks_delete(&[task_id.to_owned()])
+    }
+
+    /// Deletes several to-dos as [`Engine::task_delete`] does, all or none: one in the current
+    /// focus refuses them all. Any that are already gone are left out (NAU-1345).
+    pub fn tasks_delete(&mut self, task_ids: &[String]) -> CmdResult<()> {
+        let in_play = self.task_in_play()?.filter(|id| task_ids.contains(id));
+        if in_play.map_or(Ok(false), |id| self.task_exists(&id))? {
             return Err(CommandError::NotAllowed(
                 "This to-do is in the current focus. Finish it or switch to-dos before deleting."
                     .into(),
             ));
         }
-        self.conn.execute(
-            "UPDATE tasks SET deleted = 1 WHERE id = ?1 AND deleted = 0",
-            [task_id],
-        )?;
+        let tx = self.conn.transaction()?;
+        let mut deleted = 0;
+        for id in task_ids {
+            deleted += tx.execute(
+                "UPDATE tasks SET deleted = 1 WHERE id = ?1 AND deleted = 0",
+                [id],
+            )?;
+        }
+        tx.commit()?;
+        if deleted == 0 {
+            return Err(task_gone());
+        }
         Ok(())
     }
 

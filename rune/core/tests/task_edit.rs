@@ -216,3 +216,42 @@ fn another_profiles_task_cannot_be_renamed_or_deleted() {
     assert_eq!(tasks[0].title, "Ana's plan");
     assert!(b.tasks().unwrap().is_empty());
 }
+
+#[test]
+fn deleting_several_to_dos_is_all_or_nothing_and_queues_only_theirs() {
+    let db = temp_db("delete-several");
+    let mut e = Engine::open(&db, T0).unwrap();
+    let ids: Vec<String> = ["Draft", "Review", "Sketch", "Plan"]
+        .iter()
+        .enumerate()
+        .map(|(i, t)| e.task_create(T0 + i as i64, t, None).unwrap())
+        .collect();
+    let left =
+        |e: &Engine| -> Vec<String> { e.tasks().unwrap().into_iter().map(|t| t.title).collect() };
+    e.start_focus(T0 + MIN, Some(ids[1].clone())).unwrap();
+    clear_dirty(&db);
+
+    assert!(matches!(
+        e.tasks_delete(&[ids[0].clone(), ids[1].clone()]),
+        Err(CommandError::NotAllowed(_))
+    ));
+    assert_eq!(left(&e), ["Draft", "Review", "Sketch", "Plan"]);
+    assert!(dirty(&db, &ids[0]).is_empty());
+
+    e.task_delete(&ids[3]).unwrap();
+    clear_dirty(&db);
+    e.tasks_delete(&[ids[0].clone(), ids[2].clone(), ids[3].clone()])
+        .unwrap();
+    assert_eq!(left(&e), ["Review"]);
+    assert_eq!(dirty(&db, &ids[0]), ["deleted"]);
+    assert_eq!(dirty(&db, &ids[2]), ["deleted"]);
+    assert!(dirty(&db, &ids[1]).is_empty() && dirty(&db, &ids[3]).is_empty());
+    assert!(matches!(
+        e.tasks_delete(&[ids[0].clone()]),
+        Err(CommandError::NotFound(_))
+    ));
+
+    drop(e);
+    let e = Engine::open(&db, T0 + 2 * MIN).unwrap();
+    assert_eq!(left(&e), ["Review"], "still gone after reopening");
+}

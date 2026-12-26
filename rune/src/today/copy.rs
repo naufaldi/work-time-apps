@@ -185,6 +185,36 @@ pub fn kept_effort(t: &TaskView) -> String {
     )
 }
 
+/// What deleting the marked to-dos keeps, in the Tidy up bar's words.
+pub fn kept_marked(marked: &[&TaskView]) -> String {
+    let pomodoros: i64 = marked.iter().map(|t| t.pomodoros).sum();
+    let focus_ms: i64 = marked.iter().map(|t| t.focus_ms).sum();
+    match (marked.len(), pomodoros) {
+        (0, _) => "Strike out what you no longer need.".into(),
+        (1, 0) if focus_ms <= 0 => "No recorded focus on it.".into(),
+        (_, 0) if focus_ms <= 0 => "No recorded focus on them.".into(),
+        (_, 0) => format!(
+            "{} of focus stays in History as untitled.",
+            focus_duration(focus_ms)
+        ),
+        (_, n) => format!(
+            "{n} {} and {} stay in History as untitled.",
+            if n == 1 { "Pomodoro" } else { "Pomodoros" },
+            focus_duration(focus_ms)
+        ),
+    }
+}
+
+/// The toast after Tidy up deletes: "Deleted 2 to-dos · 1h 25m kept in History".
+pub fn deleted_marked(marked: &[&TaskView]) -> String {
+    let focus_ms: i64 = marked.iter().map(|t| t.focus_ms).sum();
+    let mut words = format!("Deleted {}", todo_count(marked.len()));
+    if focus_ms > 0 {
+        words.push_str(&format!(" · {} kept in History", focus_duration(focus_ms)));
+    }
+    words
+}
+
 /// Start fresh's offer (NAU-353): the listed to-dos from before today, split into open and done.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FreshOffer {

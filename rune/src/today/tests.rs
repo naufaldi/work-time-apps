@@ -847,8 +847,159 @@ fn escape_cancels_an_edit_without_saving() {
     );
 }
 
+const TIDY: &str = "Tidy up: choose to-dos to delete";
+
+fn headline(rt: &Runtime<App>) -> Option<String> {
+    text_of(rt, "today/headline")
+}
+
+fn click_text(rt: &mut Runtime<App>, words: &str) {
+    let [x, y, w, h] = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.text.as_deref() == Some(words) && !e.exiting)
+        .unwrap_or_else(|| panic!("no text {words:?}"))
+        .rect;
+    rt.pointer_down(x + w / 2.0, y + h / 2.0);
+    rt.pointer_up(x + w / 2.0, y + h / 2.0);
+    settle(rt);
+}
+
+/// NAU-1345: rows keep only the to-do and Play, and one to-do goes in three clicks.
 #[test]
-fn row_delete_keeps_the_timer_and_recorded_time_across_reopen() {
+fn rows_have_no_delete_and_tidy_up_deletes_one_to_do_in_three_clicks() {
+    let mut rt = window(four(), (1100.0, 720.0));
+    let deletes: Vec<_> = rt
+        .elements()
+        .into_iter()
+        .filter_map(|e| e.accessible_name)
+        .filter(|n| n.starts_with("Delete"))
+        .collect();
+    assert!(deletes.is_empty(), "rows repeat Delete: {deletes:?}");
+    assert!(shown(
+        &rt,
+        "button",
+        "Start focus on Review PR #214 feedback"
+    ));
+
+    click(&mut rt, "button", TIDY);
+    assert!(says(&rt, "Strike out what you no longer need."));
+    assert!(!shown(
+        &rt,
+        "button",
+        "Start focus on Review PR #214 feedback"
+    ));
+    click(&mut rt, "button", "Strike out Review PR #214 feedback");
+    assert!(says(&rt, "1 struck out"));
+    click(&mut rt, "button", "Delete 1");
+
+    assert_eq!(
+        titles(&rt.state.fresh()),
+        [
+            "Draft the Q1 handover notes",
+            "Write the weekly update",
+            "Book the dentist"
+        ]
+    );
+    assert_eq!(headline(&rt).as_deref(), Some("2 open today"));
+    assert!(says(&rt, "Deleted 1 to-do"));
+    assert_eq!(focused_name(&rt).as_deref(), Some(TIDY));
+    assert!(shown(
+        &rt,
+        "button",
+        "Start focus on Draft the Q1 handover notes"
+    ));
+}
+
+#[test]
+fn several_marked_to_dos_open_and_done_go_together_and_unmarked_ones_stay() {
+    let mut rt = window(four(), (1100.0, 720.0));
+    click(&mut rt, "button", TIDY);
+    click(&mut rt, "button", "Strike out Draft the Q1 handover notes");
+    click(&mut rt, "button", "Strike out Write the weekly update");
+    click_text(&mut rt, "Book the dentist");
+    assert!(says(&rt, "3 struck out"));
+    click_text(&mut rt, "Write the weekly update");
+    assert!(says(&rt, "2 struck out"), "a second press unmarks");
+    let asked = rt.state.runs.len();
+    click(&mut rt, "button", "Delete 2");
+    assert_eq!(
+        titles(&rt.state.fresh()),
+        ["Review PR #214 feedback", "Write the weekly update"]
+    );
+    assert_eq!(rt.state.runs.len(), asked + 1, "one change, not one each");
+    assert_eq!(headline(&rt).as_deref(), Some("2 open today"));
+}
+
+#[test]
+fn done_and_keep_all_leave_tidying_with_every_to_do_kept() {
+    let mut rt = window(four(), (1100.0, 720.0));
+    let before = rt.state.fresh().tasks;
+    click(&mut rt, "button", TIDY);
+    click(&mut rt, "button", "Done");
+    assert_eq!(focused_name(&rt).as_deref(), Some(TIDY));
+    click(&mut rt, "button", TIDY);
+    click(&mut rt, "button", "Strike out Write the weekly update");
+    click(&mut rt, "button", "Keep all");
+    assert_eq!(focused_name(&rt).as_deref(), Some(TIDY));
+    assert_eq!(rt.state.fresh().tasks, before);
+    click(&mut rt, "button", TIDY);
+    assert!(
+        !shown(&rt, "button", "Delete 1"),
+        "marks don't come back after Keep all"
+    );
+}
+
+#[test]
+fn tidying_works_from_the_keyboard_alone() {
+    let mut rt = window(four(), (1100.0, 720.0));
+    rt.focus_by_role("button", "Start focus without a task");
+    settle(&mut rt);
+    key(&mut rt, Key::Tab);
+    assert_eq!(focused_name(&rt).as_deref(), Some(TIDY));
+    key(&mut rt, Key::Enter);
+    assert_eq!(
+        focused_name(&rt).as_deref(),
+        Some("Strike out Draft the Q1 handover notes")
+    );
+    key(&mut rt, Key::Down);
+    key(&mut rt, Key::Text(" ".into()));
+    key(&mut rt, Key::End);
+    assert_eq!(
+        focused_name(&rt).as_deref(),
+        Some("Strike out Book the dentist")
+    );
+    key(&mut rt, Key::Enter);
+    assert!(says(&rt, "2 struck out"));
+    shift_tab(&mut rt);
+    assert_eq!(focused_name(&rt).as_deref(), Some("Delete 2"));
+    key(&mut rt, Key::Enter);
+    assert_eq!(
+        titles(&rt.state.fresh()),
+        ["Draft the Q1 handover notes", "Write the weekly update"]
+    );
+    assert_eq!(focused_name(&rt).as_deref(), Some(TIDY));
+}
+
+/// Found on Windows: a mouse delete leaves focus on Tidy up without a ring.
+#[test]
+fn the_keyboard_picks_up_tidying_after_the_mouse() {
+    let mut rt = window(four(), (1100.0, 720.0));
+    click_text(&mut rt, "Tidy up");
+    click(&mut rt, "button", "Strike out Review PR #214 feedback");
+    click_text(&mut rt, "Delete 1");
+    assert_eq!(focused_name(&rt).as_deref(), Some(TIDY));
+    key(&mut rt, Key::Enter);
+    assert_eq!(
+        focused_name(&rt).as_deref(),
+        Some("Strike out Draft the Q1 handover notes")
+    );
+    key(&mut rt, Key::Text(" ".into()));
+    assert!(says(&rt, "1 struck out"));
+}
+
+#[test]
+fn tidying_protects_the_current_focus_and_keeps_recorded_time_across_reopen() {
     let db = crate::harness::temp_dir().join("work-time.db");
     let mut app = App::new(at(10, 9, 0));
     app.engine = Engine::open(&db, app.now).unwrap();
@@ -858,39 +1009,27 @@ fn row_delete_keeps_the_timer_and_recorded_time_across_reopen() {
     app.now += 1;
     app.add("Review", 1);
     let mut rt = window(app, (720.0, 620.0));
-    rt.focus_by_role("button", "Start focus on Sketch");
-    settle(&mut rt);
-    key(&mut rt, Key::Tab);
-    assert_eq!(focused_name(&rt).as_deref(), Some("Delete Sketch"));
-    key(&mut rt, Key::Enter);
-    assert_eq!(focused_name(&rt).as_deref(), Some("Keep it"));
-    key(&mut rt, Key::Enter);
-    assert_eq!(focused_name(&rt).as_deref(), Some("Delete Sketch"));
-    assert_eq!(titles(&rt.state.fresh()), ["Outline", "Sketch", "Review"]);
-    click(&mut rt, "button", "Delete Sketch");
-    click(&mut rt, "button", "Delete to-do");
-    assert_eq!(
-        text_of(&rt, "today/headline").as_deref(),
-        Some("2 open today")
-    );
     click(&mut rt, "button", "Start focus on Outline");
     let running = rt.state.fresh();
-    click(&mut rt, "button", "Delete Outline");
-    assert!(says(
-        &rt,
-        "This to-do is in the current focus. Finish it or switch to-dos to delete it."
-    ));
-    assert!(!shown(&rt, "button", "Delete to-do"));
+    click(&mut rt, "button", TIDY);
+    assert!(says(&rt, "In the current focus, so it stays."));
+    assert!(!shown(&rt, "button", "Strike out Outline"));
+    assert!(shown(&rt, "button", "Pause focus"));
+    click_text(&mut rt, "Outline");
+    assert!(!shown(&rt, "button", "Delete 1"));
+    click(&mut rt, "button", "Strike out Sketch");
+    assert!(says(&rt, "No recorded focus on it."));
+    click(&mut rt, "button", "Delete 1");
+    assert_eq!(titles(&rt.state.fresh()), ["Outline", "Review"]);
     assert_eq!(rt.state.fresh().task_id, Some(logged));
     assert_eq!(rt.state.fresh().deadline_ms, running.deadline_ms);
-    key(&mut rt, Key::Escape);
+
     advance(&mut rt, 25 * MIN + 10_000);
-    click(&mut rt, "button", "Delete Outline");
-    assert!(says(
-        &rt,
-        "Delete Outline? Its 1 Pomodoro and 25m stay in History as untitled."
-    ));
-    click(&mut rt, "button", "Delete to-do");
+    click(&mut rt, "button", TIDY);
+    click(&mut rt, "button", "Strike out Outline");
+    assert!(says(&rt, "1 Pomodoro and 25m stay in History as untitled."));
+    click(&mut rt, "button", "Delete 1");
+    assert!(says(&rt, "Deleted 1 to-do · 25m kept in History"));
     let now = rt.state.now;
     drop(rt);
     let engine = Engine::open(&db, now).unwrap();
@@ -898,6 +1037,52 @@ fn row_delete_keeps_the_timer_and_recorded_time_across_reopen() {
     assert_eq!(titles(&reopened), ["Review"]);
     assert_eq!(reopened.today.pomodoros, 1);
     assert_eq!(reopened.today.focus_ms, 25 * MIN);
+}
+
+#[test]
+fn a_mark_drops_when_its_to_do_enters_focus_or_is_deleted_elsewhere() {
+    let mut rt = window(four(), (1100.0, 720.0));
+    let ids: Vec<String> = rt.state.fresh().tasks.into_iter().map(|t| t.id).collect();
+    click(&mut rt, "button", TIDY);
+    click(&mut rt, "button", "Strike out Draft the Q1 handover notes");
+    click(&mut rt, "button", "Strike out Review PR #214 feedback");
+    click(&mut rt, "button", "Strike out Write the weekly update");
+    let now = rt.state.now;
+    rt.state
+        .engine
+        .start_focus(now, Some(ids[0].clone()))
+        .unwrap();
+    rt.state.engine.task_delete(&ids[1]).unwrap();
+    advance(&mut rt, 10_000);
+    assert!(says(&rt, "1 struck out"));
+    click(&mut rt, "button", "Delete 1");
+    assert_eq!(
+        titles(&rt.state.fresh()),
+        ["Draft the Q1 handover notes", "Book the dentist"]
+    );
+    assert_eq!(rt.state.fresh().task_id.as_deref(), Some(ids[0].as_str()));
+}
+
+#[test]
+fn tidy_up_is_offered_only_when_a_to_do_can_be_deleted() {
+    let mut rt = window(App::new(at(17, 9, 0)), (1100.0, 720.0));
+    assert!(
+        !shown(&rt, "button", TIDY),
+        "an empty day has nothing to tidy"
+    );
+    rt.focus_by_role("textbox", "New to-do");
+    settle(&mut rt);
+    type_text(&mut rt, "Call the bank");
+    key(&mut rt, Key::Enter);
+    click(&mut rt, "button", TIDY);
+    click(&mut rt, "button", "Strike out Call the bank");
+    click(&mut rt, "button", "Delete 1");
+    assert_eq!(headline(&rt).as_deref(), Some("What’s first today?"));
+    assert!(!shown(&rt, "button", TIDY));
+    assert_eq!(
+        focused_name(&rt).as_deref(),
+        Some("Start focus without a task")
+    );
 }
 
 #[test]
@@ -1063,6 +1248,8 @@ fn the_titles_are_one_tab_stop_that_arrows_move_through_and_return_opens() {
     rt.focus_by_role("button", "Start focus without a task");
     settle(&mut rt);
     key(&mut rt, Key::Tab);
+    assert_eq!(focused_name(&rt).as_deref(), Some(TIDY));
+    key(&mut rt, Key::Tab);
     assert_eq!(
         focused_name(&rt).as_deref(),
         Some("Done: Draft the Q1 handover notes")
@@ -1076,11 +1263,6 @@ fn the_titles_are_one_tab_stop_that_arrows_move_through_and_return_opens() {
     assert_eq!(
         focused_name(&rt).as_deref(),
         Some("Start focus on Draft the Q1 handover notes")
-    );
-    key(&mut rt, Key::Tab);
-    assert_eq!(
-        focused_name(&rt).as_deref(),
-        Some("Delete Draft the Q1 handover notes")
     );
     key(&mut rt, Key::Tab);
     assert_eq!(
@@ -1177,11 +1359,6 @@ fn a_120_character_title_stays_inside_its_row_at_desktop_and_phone_widths() {
         for t in [&id, &other] {
             let row = rect_of(&rt, &format!("today/row/{t}"));
             let title = rect_of(&rt, &format!("today/title/{t}"));
-            let delete = rect_of(&rt, &format!("today/delete/{t}"));
-            assert!(
-                delete[0] >= row[0] && delete[0] + delete[2] <= row[0] + row[2] + 0.5,
-                "Delete {delete:?} inside row {row:?} at {w}"
-            );
             assert!(
                 row[0] >= 0.0 && row[0] + row[2] <= w + 0.5,
                 "row fits the window at {w}"
@@ -1199,4 +1376,80 @@ fn a_120_character_title_stays_inside_its_row_at_desktop_and_phone_widths() {
             "the active row's controls stay on screen at {w}"
         );
     }
+}
+
+#[test]
+fn tidying_a_long_list_keeps_marks_and_the_bar_inside_and_in_reach() {
+    for (w, h) in [(1100.0, 720.0), (720.0, 520.0), (390.0, 700.0)] {
+        let mut app = four();
+        for _ in 0..12 {
+            app.now += 1;
+            app.add(LONG, 2);
+        }
+        let last = app.snapshot.tasks[14].id.clone();
+        let mut rt = window(app, (w, h));
+        let trigger = rect_of(&rt, "today/tidy-up");
+        assert!(trigger[0] >= 0.0 && trigger[0] + trigger[2] <= w, "at {w}");
+        click(&mut rt, "button", TIDY);
+        rt.focus_by_role("button", "Strike out Draft the Q1 handover notes");
+        settle(&mut rt);
+        for (step, k) in [Key::Down, Key::Up].into_iter().enumerate() {
+            for _ in 0..15 {
+                let name = focused_name(&rt).unwrap();
+                let held = rt.elements().into_iter().find(|e| e.focused).unwrap().rect;
+                let bar = rect_of(&rt, "today/tidy");
+                assert!(
+                    held[1] >= bar[1] + bar[3] && held[1] + held[3] <= h,
+                    "{name} is hidden at {w}, pass {step}: {held:?} under {bar:?}"
+                );
+                key(&mut rt, k.clone());
+            }
+        }
+        for _ in 0..14 {
+            key(&mut rt, Key::Down);
+        }
+        key(&mut rt, Key::Enter);
+        let row = rect_of(&rt, &format!("today/row/{last}"));
+        let mark = rect_of(&rt, &format!("today/mark/{last}"));
+        assert!(mark[0] >= row[0] && mark[0] + mark[2] <= row[0] + row[2] + 0.5);
+        assert!(mark[2] >= 44.0 && mark[3] >= 44.0);
+        for k in ["today/tidy-keep", "today/tidy-delete"] {
+            let [x, y, bw, bh] = rect_of(&rt, k);
+            assert!(
+                x >= 0.0 && x + bw <= w && y >= 0.0 && y + bh <= h,
+                "{k} stays in reach at {w}: {:?}",
+                [x, y, bw, bh]
+            );
+        }
+        assert!(
+            mark[1] >= rect_of(&rt, "today/tidy")[1] + rect_of(&rt, "today/tidy")[3],
+            "the bar doesn't cover the mark in hand at {w}"
+        );
+    }
+}
+
+#[test]
+fn opening_tidy_up_by_key_shows_the_first_mark_in_a_short_window() {
+    let mut app = four();
+    app.now = at(18, 9, 0);
+    let id = app.snapshot.tasks[0].id.clone();
+    app.cmd(TodayCommand::StartFocus { task_id: Some(id) });
+    let mut rt = window(app, (720.0, 520.0));
+    assert!(shown(
+        &rt,
+        "button",
+        "Start fresh: archive 3 to-dos from before today"
+    ));
+    rt.focus_by_role("button", TIDY);
+    settle(&mut rt);
+    key(&mut rt, Key::Enter);
+    assert_eq!(
+        focused_name(&rt).as_deref(),
+        Some("Strike out Review PR #214 feedback")
+    );
+    let held = rt.elements().into_iter().find(|e| e.focused).unwrap().rect;
+    assert!(
+        held[1] + held[3] <= 520.0,
+        "the first mark is hidden: {held:?}"
+    );
 }

@@ -11,6 +11,9 @@ mod edit;
 mod ledger;
 #[cfg(test)]
 mod tests;
+mod tidy;
+
+use std::collections::BTreeSet;
 
 use rune::{Cx, El, ScrollSpec, TextEdit, col};
 use work_time_core::commands::{
@@ -22,6 +25,7 @@ use work_time_core::model::{CmdResult, CommandError, Snapshot};
 use wt_ui::{SelectState, Toast, Ui, toasts, with_layer};
 
 pub use copy::{Live, live};
+pub use tidy::{escape, leave};
 
 /// Every change Today asks for. Each maps to one `work_time_core::commands` call in
 /// [`execute`].
@@ -41,6 +45,10 @@ pub enum TodayCommand {
     },
     Delete {
         task_id: String,
+    },
+    /// Tidy up: delete every marked to-do together.
+    DeleteMarked {
+        task_ids: Vec<String>,
     },
     /// Start a focus, on a to-do or untitled (Play, "Start focus without a task", "Start next
     /// focus").
@@ -82,6 +90,9 @@ pub fn execute(engine: &mut Engine, now: i64, command: &TodayCommand) -> CmdResu
         }
         TodayCommand::Delete { task_id } => {
             commands::task_delete(engine, now, TaskDeleteArgs { task_id })
+        }
+        TodayCommand::DeleteMarked { task_ids } => {
+            commands::tasks_delete(engine, now, TaskIdsArgs { task_ids })
         }
         TodayCommand::StartFocus { task_id } => commands::start_focus(
             engine,
@@ -157,8 +168,7 @@ struct FieldError {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum EditMode {
     Rename,
-    DeleteFromEdit,
-    DeleteFromRow,
+    Delete,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -180,7 +190,9 @@ pub struct TodayState {
     edit: Option<EditState>,
     edit_draft: TextEdit,
     archive_open: bool,
-    /// The to-do title that holds the ledger's one Tab stop.
+    /// The to-dos marked for deletion while Tidy up is on.
+    tidy: Option<BTreeSet<String>>,
+    /// The to-do title, or mark while tidying, that holds the ledger's one Tab stop.
     roving: Option<String>,
     toast: Option<ToastItem>,
     next_toast: u64,
@@ -196,6 +208,7 @@ impl Default for TodayState {
             edit: None,
             edit_draft: TextEdit::new(""),
             archive_open: false,
+            tidy: None,
             roving: None,
             toast: None,
             next_toast: 0,
@@ -210,6 +223,7 @@ impl std::fmt::Debug for TodayState {
             .field("estimate", &self.estimate)
             .field("edit", &self.edit)
             .field("archive_open", &self.archive_open)
+            .field("tidy", &self.tidy)
             .field("toast", &self.toast)
             .finish_non_exhaustive()
     }
@@ -242,7 +256,8 @@ impl TodayState {
 /// publishes one (ticks, sync, other surfaces); Today's own commands call it too.
 ///
 /// A to-do deleted elsewhere closes its edit dialog with a toast; a rename synced from another
-/// computer replaces an untouched draft so Save can't undo it.
+/// computer replaces an untouched draft so Save can't undo it. A marked to-do that is gone or now
+/// in focus loses its mark.
 pub fn sync(state: &mut TodayState, snapshot: &Snapshot, now: i64) {
     if let Some(edit) = state.edit.as_mut() {
         match snapshot.tasks.iter().find(|t| t.id == edit.task_id) {
@@ -262,6 +277,7 @@ pub fn sync(state: &mut TodayState, snapshot: &Snapshot, now: i64) {
             Some(_) => {}
         }
     }
+    tidy::sync(&mut state.tidy, snapshot);
     if let Some(id) = &state.roving
         && !snapshot.tasks.iter().any(|t| &t.id == id)
     {

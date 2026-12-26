@@ -291,6 +291,7 @@ impl AppState {
 
     fn leave(&mut self, from: Surface) {
         match from {
+            Surface::Today => today::leave(&mut self.today),
             Surface::Scene => self.scene.leave(),
             Surface::History => history::hide(&mut self.history),
             Surface::Activity => self.activity = None,
