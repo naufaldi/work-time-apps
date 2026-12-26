@@ -10,9 +10,7 @@ public static class FinishUI {
     delegate bool Visit(IntPtr control, IntPtr param);
     [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, Visit callback, IntPtr param);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr control);
-    [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr control);
-    [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr control);
-    [DllImport("user32.dll")] static extern int GetDlgCtrlID(IntPtr control);
+    [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr control);
     [DllImport("user32.dll")] static extern bool PostMessageW(IntPtr control, int msg, IntPtr param, IntPtr source);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)]
     static extern IntPtr SendMessage(IntPtr control, int msg, int param, StringBuilder text);
@@ -22,7 +20,11 @@ public static class FinishUI {
             if (!IsWindowVisible(control)) return true;
             var text = new StringBuilder(256);
             SendMessage(control, 0x000D, text.Capacity, text);
-            if (text.ToString().Replace("&", "").Trim() != label || !IsWindowEnabled(control)) return true;
+            var caption = text.ToString().Replace("&", "").Trim();
+            if (label == "" && caption.Length > 0 && caption.Length < 55)
+                Console.WriteLine($"'{caption}' enabled={IsWindowEnabled(control)} checked={Checked(control)}");
+            if (label == "Next" && caption.StartsWith("Next")) caption = "Next";
+            if (caption != label || !IsWindowEnabled(control)) return true;
             found = control;
             return false;
         }, IntPtr.Zero);
@@ -30,8 +32,9 @@ public static class FinishUI {
     }
     public static bool Checked(IntPtr control) => SendMessage(control, 0x00F0, 0, null) == (IntPtr)1;
     public static void Click(IntPtr control) {
-        if (!PostMessageW(GetParent(control), 0x0111, (IntPtr)(GetDlgCtrlID(control) & 0xffff), control))
-            throw new InvalidOperationException("Cannot notify wizard of button click");
+        if (!PostMessageW(control, 0x0100, (IntPtr)32, (IntPtr)0x390001) ||
+            !PostMessageW(control, 0x0101, (IntPtr)32, (IntPtr)0xc0390001L))
+            throw new InvalidOperationException("Cannot press Space on wizard control");
     }
 }
 '@
@@ -50,6 +53,7 @@ function Invoke-Wizard($Path, $Open, $Startup, $Capture) {
     $setup = Start-Process $Path -ArgumentList "/SP- /NORESTART /LOG=`"$log`"" -PassThru
     $deadline = (Get-Date).AddSeconds(60)
     $finish = $wizard = [IntPtr]::Zero
+    $step = 0
     do {
         Start-Sleep -Milliseconds 300
         if ($setup.HasExited -or (Get-Date) -gt $deadline) {
@@ -64,7 +68,8 @@ function Invoke-Wizard($Path, $Open, $Startup, $Capture) {
         }
         if ($wizard -eq [IntPtr]::Zero) { continue }
         [SetupWin32]::SetForegroundWindow($wizard) | Out-Null
-        foreach ($label in @("Next >", "Install", "I accept the agreement")) {
+        if (++$step -le 4) { [FinishUI]::Find($wizard, "") | Out-Null }
+        foreach ($label in @("Next", "Install", "I accept the agreement")) {
             $button = [FinishUI]::Find($wizard, $label)
             if ($button -ne [IntPtr]::Zero) {
                 Write-Host "Wizard: $label"
