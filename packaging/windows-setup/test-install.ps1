@@ -438,6 +438,10 @@ try {
     Assert-Equal ((Get-Content -LiteralPath $sentinelPath -Raw).Trim()) $sentinelContent "app data sentinel content is unchanged"
     Assert-True (Test-Path -LiteralPath $installedProfile -PathType Leaf) "uninstall preserves external Work Time data"
 
+    if ($env:GITHUB_ACTIONS -eq "true") {
+        & "$PSScriptRoot/test-running.ps1"
+    }
+
     if ($env:GITHUB_ACTIONS -eq "true" -and (Test-Path "setup-baseline/packaging/windows-setup/build.ps1")) {
         & "$PSScriptRoot/test-finish.ps1"
     }

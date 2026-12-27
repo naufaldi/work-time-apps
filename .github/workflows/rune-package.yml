@@ -516,6 +516,8 @@ jobs:
             windows-setup-evidence/before-start-menu.png
             windows-setup-evidence/after-start-menu.png
             windows-setup-evidence/*-finish.png
+            windows-setup-evidence/running-*.png
+            windows-setup-evidence/running-wizard.log
             windows-setup-evidence/setup-install.log
             windows-setup-evidence/setup-uninstall.log
           if-no-files-found: error
@@ -771,6 +773,8 @@ jobs:
             windows-setup-evidence/before-start-menu.png
             windows-setup-evidence/after-start-menu.png
             windows-setup-evidence/*-finish.png
+            windows-setup-evidence/running-*.png
+            windows-setup-evidence/running-wizard.log
             windows-setup-evidence/setup-install.log
             windows-setup-evidence/setup-uninstall.log
           if-no-files-found: error
