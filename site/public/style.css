@@ -545,3 +545,8 @@ button:focus-visible {
     padding-inline: 4%;
   }
 }
+@media (scripting: none) {
+  .live {
+    display: none;
+  }
+}
