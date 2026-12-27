@@ -70,7 +70,17 @@ fn open<S: Host>(s: &mut S, tx: &mut Tx) {
 
 fn close<S: Host>(s: &mut S, tx: &mut Tx) {
     s.today_mut().tidy = None;
-    tx.focus(TRIGGER, tx.by_keys());
+    let now = s.now_ms();
+    let (target, reveal) = if tidy_order(s.snapshot(), now).is_empty() {
+        let control = phase_target(s.snapshot(), now);
+        (control, control)
+    } else {
+        (TRIGGER, "today/tools")
+    };
+    tx.focus(target, tx.by_keys());
+    if tx.by_keys() {
+        tx.scroll_into_view(reveal);
+    }
 }
 
 pub(super) fn toggle<S: Host>(s: &mut S, id: &str) {
@@ -101,16 +111,9 @@ fn delete<S: Host>(s: &mut S, tx: &mut Tx) {
     if !act(s, TodayCommand::DeleteMarked { task_ids }) {
         return;
     }
+    close(s, tx);
     let now = s.now_ms();
-    let ring = tx.by_keys();
-    if tidy_order(s.snapshot(), now).is_empty() {
-        tx.focus(phase_target(s.snapshot(), now), ring);
-    } else {
-        tx.focus(TRIGGER, ring);
-    }
-    let t = s.today_mut();
-    t.tidy = None;
-    t.show_toast(message, None, now);
+    s.today_mut().show_toast(message, None, now);
 }
 
 /// The hairline between Today's other quiet controls and Tidy up.

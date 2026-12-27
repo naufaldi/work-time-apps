@@ -74,7 +74,7 @@ impl<S: 'static> TextField<S> {
         let mut input = text_input(edit, ty::INPUT)
             .key(input_key)
             .label(self.label.clone())
-            .placeholder(self.placeholder, c.faint)
+            .placeholder(self.placeholder, c.soft)
             .single_line()
             .grow(1.0)
             .shrink()
