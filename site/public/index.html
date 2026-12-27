@@ -3,27 +3,44 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-  <title>Work Time — Pomodoro timer and to-do list for desktop</title>
-  <meta name="description" content="Pick a task and focus for 25 minutes. Work Time pairs an illustrated Pomodoro timer with a daily to-do list. Works offline on Windows, macOS and Linux.">
-  <meta name="theme-color" content="#ff956e">
+  <title>Work Time: a to-do list with a Pomodoro timer</title>
+  <meta name="description" content="Pick a to-do, focus for 25 minutes and see how long each task really took. A free, open-source desktop app that works offline.">
+  <meta name="theme-color" content="#ff8963">
   <meta name="color-scheme" content="light">
   <link rel="canonical" href="https://work-time-site.naufaldi-rafif.workers.dev/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Work Time">
-  <meta property="og:title" content="Work Time — Make time for one thing.">
-  <meta property="og:description" content="An illustrated Pomodoro timer and daily to-do list for Windows, macOS and Linux.">
+  <meta property="og:title" content="Work Time: your to-do list, timed">
+  <meta property="og:description" content="Pick a to-do, focus for 25 minutes and see how long each task really took. A free, open-source desktop app that works offline.">
   <meta property="og:url" content="https://work-time-site.naufaldi-rafif.workers.dev/">
-  <meta property="og:image" content="https://work-time-site.naufaldi-rafif.workers.dev/share.png">
+  <meta property="og:image" content="https://work-time-site.naufaldi-rafif.workers.dev/og.png">
+  <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Work Time’s 25-minute focus timer above a sunset by the sea.">
+  <meta property="og:image:alt" content="A ruled to-do list on a sunset coast. Sketch a cover shows 43 minutes and Gather references shows 25. Headline: Your to-do list, timed.">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Work Time — Make time for one thing.">
-  <meta name="twitter:description" content="An illustrated Pomodoro timer and daily to-do list for Windows, macOS and Linux.">
-  <meta name="twitter:image" content="https://work-time-site.naufaldi-rafif.workers.dev/share.png">
-  <meta name="twitter:image:alt" content="Work Time’s 25-minute focus timer above a sunset by the sea.">
-  <link rel="icon" href="/icon-48.png">
-  <link rel="apple-touch-icon" href="/icon-180.png">
+  <meta name="twitter:title" content="Work Time: your to-do list, timed">
+  <meta name="twitter:description" content="Pick a to-do, focus for 25 minutes and see how long each task really took. A free, open-source desktop app that works offline.">
+  <meta name="twitter:image" content="https://work-time-site.naufaldi-rafif.workers.dev/og.png">
+  <meta name="twitter:image:alt" content="A ruled to-do list on a sunset coast. Sketch a cover shows 43 minutes and Gather references shows 25. Headline: Your to-do list, timed.">
+  <link rel="icon" href="/favicon.ico" sizes="32x32">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "SoftwareApplication",
+      "name": "Work Time",
+      "url": "https://work-time-site.naufaldi-rafif.workers.dev/",
+      "image": "https://work-time-site.naufaldi-rafif.workers.dev/icon-512.png",
+      "description": "Pick a to-do, focus for 25 minutes and see how long each task really took. A free, open-source desktop app that works offline.",
+      "applicationCategory": "ProductivityApplication",
+      "operatingSystem": "Windows 10, Windows 11, macOS 13, Ubuntu 24.04",
+      "softwareVersion": "0.1.0-alpha.5",
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+    }
+  </script>
   <link rel="preload" href="/bricolage-grotesque.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/fredoka.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/style.css">
@@ -33,7 +50,7 @@
   <main>
     <div class="sky">
       <header class="wrap">
-        <strong><img width="38" height="38" src="/icon-48.png" alt="">Work Time</strong>
+        <strong><img width="38" height="38" src="/icon.svg" alt="">Work Time</strong>
         <nav aria-label="Main">
           <a href="#today">How it works</a>
           <a href="https://github.com/naufaldi/work-time-apps">GitHub <span aria-hidden="true">↗</span></a>
@@ -41,10 +58,10 @@
       </header>
       <div class="wrap hero">
         <div>
-          <h1>Make time<br>for <span>one thing.</span></h1>
-          <p>A Pomodoro timer and a daily to-do list that work together, right on your desktop.</p>
-          <a href="#download" class="pill"><i aria-hidden="true">↓</i> Download Work Time</a>
-          <small>Windows · macOS · Linux</small>
+          <h1>Your to-do list, <span>timed.</span></h1>
+          <p>Work Time is a desktop focus timer for people who plan by list. Pick a to-do, work for 25 minutes, and see how long each task really took.</p>
+          <a href="#download" class="pill"><i aria-hidden="true">↓</i> Download the free alpha</a>
+          <small>Windows, macOS and Linux. No account needed.</small>
         </div>
         <section class="demo" aria-label="Try the focus timer">
           <div class="tag"><b>Focus</b><span id="task">Sketch a cover</span></div>
@@ -61,28 +78,44 @@
     <section id="today" class="wrap spread">
       <div class="paper">
         <h2>Today</h2>
-        <div class="line"><s>Gather references</s> 18 min</div>
-        <div class="line current">Sketch a cover <a href="#clock" aria-label="25:00 — return to the focus timer">25:00</a></div>
-        <div class="line">Send the first draft</div>
+        <div class="line done"><span><s>Gather references</s><small>1 Pomodoro</small></span> 25 min</div>
+        <div class="line current"><span>Sketch a cover<small>1 Pomodoro + 18 min</small></span> <a href="#clock" aria-label="25:00 — return to the focus timer">25:00</a></div>
+        <div class="line"><span>Send the first draft<small>Not started</small></span></div>
       </div>
       <div>
-        <h2>From list to focus.</h2>
-        <p>Pick a to-do in Today and start a 25-minute session. Switch back to your list to jot down the next idea. The same clock keeps ticking.</p>
-        <p>Finish early? Your task keeps those minutes, even if you didn’t finish a full Pomodoro.</p>
+        <h2>Stop at 18 minutes. Keep all 18.</h2>
+        <p>A full 25 minutes earns one Pomodoro. If you get pulled away at 18, the task keeps its 18 minutes and you don’t get the Pomodoro. By Friday you know what that cover really cost you.</p>
+        <p>Start the timer at the top of this page and watch the yellow row. The app does the same thing, so you can go back to your list without losing the clock.</p>
       </div>
     </section>
+    <section id="app" class="wrap">
+      <h2>The list, mid-focus.</h2>
+      <figure>
+        <picture>
+          <source media="(max-width: 800px)" srcset="/today-narrow.webp" width="1180" height="1180">
+          <img src="/today.webp" width="2200" height="1330" loading="lazy" alt="Work Time’s Today view. Sketch a cover is running with 24:47 left and reads: took 1 Pomodoro, 43m, 18m partial. Three more to-dos wait below it.">
+        </picture>
+        <figcaption>Today in v0.1.0-alpha.5, with sample tasks.</figcaption>
+      </figure>
+      <ul class="facts">
+        <li><h3>Jot it down and keep going</h3><p>Add a to-do under the running timer. The clock keeps going, on the same task.</p></li>
+        <li><h3>Breaks wait for you</h3><p>Nothing starts by itself at 00:00. Press Start break when you want your five minutes. If you forget, you get one quiet reminder.</p></li>
+        <li><h3>It works offline</h3><p>To-dos and history are saved on your computer. Signing in is optional, and the timer, list and history don’t need it.</p></li>
+        <li><h3>App tracking is off by default</h3><p>Turn on Activity if you want a log of which apps you used. It records app names and idle time. It doesn’t record window titles, keystrokes or screenshots. On Linux it needs X11.</p></li>
+      </ul>
+    </section>
     <section id="download" class="wrap">
-      <h2>Get Work Time</h2>
-      <p>Free and open source. Work offline without an account.</p>
-      <p><b>v0.1.0-alpha.5 is a test build.</b> Back up your data. Check the <a href="https://github.com/naufaldi/work-time-apps/releases/tag/v0.1.0-alpha.5">install notes and SHA-256 checksums</a> before running. If your system blocks the app, stop and leave its security settings on.</p>
+      <h2>Try the alpha.</h2>
+      <p>Work Time is free and open source. <b>v0.1.0-alpha.5 is an early test build</b>, so keep a backup of your data and read the <a href="https://github.com/naufaldi/work-time-apps/releases/tag/v0.1.0-alpha.5">install notes and SHA-256 checksums</a> before you run it.</p>
+      <p>Windows or macOS may warn you or block the app, because these builds aren’t signed by a verified publisher yet. If yours is blocked, stop there and leave your security settings on.</p>
       <dl>
         <dt>Windows <small>10 / 11 · x64 · Unsigned</small></dt>
-        <dd><a href="https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.5/WorkTime-0.1.0-alpha.5-windows-x64-setup.exe">Setup .exe</a>
-        <a href="https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.5/WorkTime-0.1.0-alpha.5-windows-x64.exe">Portable .exe</a></dd>
+        <dd><a href="https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.5/WorkTime-0.1.0-alpha.5-windows-x64-setup.exe">Setup .exe <small>17 MB, recommended</small></a>
+        <a href="https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.5/WorkTime-0.1.0-alpha.5-windows-x64.exe">Portable .exe <small>49 MB</small></a></dd>
         <dt>macOS <small>13+ · Apple silicon · Ad hoc signed, not notarized</small></dt>
-        <dd><a href="https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.5/WorkTime-0.1.0-alpha.5-macos-arm64.dmg">Download .dmg</a></dd>
+        <dd><a href="https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.5/WorkTime-0.1.0-alpha.5-macos-arm64.dmg">Download .dmg <small>22 MB</small></a></dd>
         <dt>Linux <small>Ubuntu 24.04 · x64</small></dt>
-        <dd><a href="https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.5/WorkTime-0.1.0-alpha.5-linux-x64.AppImage">Download AppImage</a></dd>
+        <dd><a href="https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.5/WorkTime-0.1.0-alpha.5-linux-x64.AppImage">Download AppImage <small>22 MB</small></a></dd>
       </dl>
     </section>
   </main>

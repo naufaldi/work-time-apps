@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Work Time</title>
+  <clipPath id="tile"><rect width="64" height="64" rx="15"/></clipPath>
+  <g clip-path="url(#tile)">
+    <path fill="#1d1712" d="M0 0h64v45H0z"/>
+    <circle cx="32" cy="31" r="22.5" fill="#ffd452"/>
+    <path d="M32 17v14h11" fill="none" stroke="#1d1712" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M0 48C14 40 24 41.5 34 46S54 51 64 42V64H0Z" fill="#ef4f35"/>
+  </g>
+</svg>
