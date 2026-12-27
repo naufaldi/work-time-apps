@@ -119,6 +119,10 @@ dt {
     sans-serif;
   letter-spacing: -0.035em;
 }
+h1,
+h2 {
+  text-wrap: balance;
+}
 h1 span {
   position: relative;
   white-space: nowrap;
@@ -277,7 +281,7 @@ h2 {
 }
 .line {
   justify-content: space-between;
-  min-height: 62px;
+  min-height: 74px;
   gap: 6px;
   border-bottom: 1px solid #d6cfc1;
   font:
@@ -288,32 +292,70 @@ h2 {
   content: "";
   width: 17px;
   height: 17px;
+  flex-shrink: 0;
   border: 2px solid;
   border-radius: 6px;
   margin-right: 6px;
 }
-.line:after {
-  content: "";
+.line > span {
   flex: 1;
-  order: 1;
 }
-.line s {
-  margin-right: auto;
+.line small {
+  margin: 0;
+  font:
+    500 15px / 1.4 Figtree,
+    sans-serif;
+  letter-spacing: 0;
 }
-.line:has(s):before {
+.done:before {
   background: var(--yellow);
-}
-.line:has(s):after {
-  display: none;
 }
 .current {
   background: #ffe77a;
+  margin-inline: -12px;
+  padding-inline: 12px;
 }
 .current a {
-  order: 2;
   font:
     550 20px / 48px Fredoka,
     sans-serif;
+}
+#app {
+  padding-bottom: 100px;
+}
+figure {
+  margin: 36px 0 56px;
+}
+picture img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 14px;
+  box-shadow:
+    0 0 0 1px #24191426,
+    0 24px 50px #24191424;
+}
+figcaption {
+  margin-top: 16px;
+  font-size: 15px;
+}
+.facts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 40px 10%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+h3 {
+  margin: 0;
+  font:
+    750 24px / 1.15 Bricolage,
+    sans-serif;
+  letter-spacing: -0.02em;
+}
+.facts p {
+  margin: 8px 0 0;
 }
 #download,
 footer {
@@ -346,6 +388,13 @@ dt small {
 dd {
   justify-content: end;
   font-weight: 700;
+}
+dd a {
+  white-space: nowrap;
+}
+dd small {
+  margin: 0;
+  font-weight: 500;
 }
 .hero small {
   margin-left: 20px;
@@ -462,6 +511,13 @@ button:focus-visible {
   #download {
     padding: 64px 0;
   }
+  #app {
+    padding-bottom: 64px;
+  }
+  .facts {
+    grid-template-columns: 1fr;
+    gap: 28px;
+  }
   dl {
     grid-template-columns: 1fr;
   }
@@ -472,6 +528,8 @@ button:focus-visible {
     border: 0;
     padding: 6px 0 18px;
     justify-content: start;
+    flex-wrap: wrap;
+    gap: 0 20px;
   }
 }
 @media (max-width: 365px) {
@@ -485,5 +543,10 @@ button:focus-visible {
   }
   .paper {
     padding-inline: 4%;
+  }
+}
+@media (scripting: none) {
+  .live {
+    display: none;
   }
 }
