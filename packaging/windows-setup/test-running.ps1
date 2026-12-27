@@ -163,6 +163,7 @@ function Invoke-TrayQuit {
     Assert-True ($app.WaitForExit(20000)) "Quit in the tray menu ends Work Time"
 }
 
+Assert-True (-not (Test-Path -LiteralPath $startupLink)) "no Work Time startup shortcut exists before the running checks"
 try {
     Assert-Equal (Invoke-WaitProcess $setupPath $installArgs) 0 "install before the running checks"
     # Trailing bytes make the installed program an older version that still runs.
