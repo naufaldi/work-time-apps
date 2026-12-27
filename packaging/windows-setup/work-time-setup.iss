@@ -65,8 +65,53 @@ Name: "{group}\Work Time"; Filename: "{app}\work-time.exe"; WorkingDir: "{app}";
 Name: "{group}\Uninstall Work Time"; Filename: "{uninstallexe}"
 
 [Code]
+const
+  GENERIC_WRITE = $40000000;
+  FILE_SHARE_ALL = 7;
+  OPEN_EXISTING = 3;
+  INVALID_HANDLE_VALUE = $FFFFFFFF;
+  ERROR_SHARING_VIOLATION = 32;
+
 var
   OpenNow, StartAtSignIn: TNewCheckBox;
+
+function CreateFile(Name: String; Access, Share, Security, Disposition, Flags, Template: DWORD): DWORD;
+  external 'CreateFileW@kernel32.dll stdcall';
+function CloseHandle(Handle: DWORD): BOOL;
+  external 'CloseHandle@kernel32.dll stdcall';
+
+{ Windows refuses to open a running program for writing, whichever version it is. The retries
+  let a program that is just ending, or a brief status line command, finish. }
+function AppInUse: Boolean;
+var
+  Handle: DWORD;
+  Attempt: Integer;
+begin
+  Result := False;
+  for Attempt := 1 to 5 do begin
+    Handle := CreateFile(ExpandConstant('{app}\work-time.exe'), GENERIC_WRITE, FILE_SHARE_ALL, 0, OPEN_EXISTING, 0, 0);
+    Result := (Handle = INVALID_HANDLE_VALUE) and (DLLGetLastError = ERROR_SHARING_VIOLATION);
+    if Handle <> INVALID_HANDLE_VALUE then CloseHandle(Handle);
+    if not Result then Exit;
+    Sleep(200);
+  end;
+end;
+
+function AppClosed: Boolean;
+begin
+  Result := not AppInUse;
+  while not Result do begin
+    Log('Work Time is still open; nothing was replaced.');
+    if WizardSilent then Exit;
+    if SuppressibleTaskDialogMsgBox('Work Time is still open',
+      'Setup can''t replace Work Time while it''s running. Closing its window only hides it.' + #13#10#13#10 +
+      '1. Find the Work Time icon near the clock. It may be behind the ^ arrow.' + #13#10 +
+      '2. Right-click the icon and choose Quit.' + #13#10#13#10 +
+      'Quitting during a focus ends it early, so you may want to finish it first. Nothing has changed yet.',
+      mbInformation, MB_RETRYCANCEL, ['&Try again', '&Go back'], 0, IDCANCEL) <> IDRETRY then Exit;
+    Result := not AppInUse;
+  end;
+end;
 
 function StartupPath: String;
 begin
@@ -114,6 +159,7 @@ var
   ExitCode: Integer;
 begin
   Result := True;
+  if CurPageID = wpReady then Result := AppClosed;
   if (CurPageID <> wpFinished) or WizardSilent then Exit;
   if OpenNow = nil then Exit;
   if StartAtSignIn.Enabled and (StartAtSignIn.Checked <> OwnsShortcut) then begin

@@ -132,7 +132,7 @@ Back up any existing Work Time data and quit older builds before testing a new o
 
 1. {windows_verify_signing}
 2. Back up `%APPDATA%\\dev.naufaldi.worktime` before running, and quit older Work Time builds. Work Time stores its profile database in `profiles\\local\\work-time.db` under that folder.
-3. Recommended setup: run `{names["windows_setup"]}`. It installs for the current user under `%LOCALAPPDATA%\\Programs\\Work Time`, adds `Work Time` and `Uninstall Work Time` Start menu shortcuts, and upgrades an older per-user setup in place (same application id). Setup does not close a running Work Time, so quit it first. It leaves `%APPDATA%\\dev.naufaldi.worktime` untouched; remove Work Time later from Windows Settings → Apps or the Start menu uninstall shortcut.
+3. Recommended setup: run `{names["windows_setup"]}`. It installs for the current user under `%LOCALAPPDATA%\\Programs\\Work Time`, adds `Work Time` and `Uninstall Work Time` Start menu shortcuts, and upgrades an older per-user setup in place (same application id). Setup does not close a running Work Time, so quit it first: closing the window only hides it, so right-click the Work Time icon near the clock and choose **Quit**. It leaves `%APPDATA%\\dev.naufaldi.worktime` untouched; remove Work Time later from Windows Settings → Apps or the Start menu uninstall shortcut.
 4. Portable exe: run `{names["windows_exe"]}` directly; it never installs anything or creates a Start menu entry. Extract `{names["windows_licenses"]}` beside it as `LICENSES\\` for the notices.
 5. To test in isolation, set `WORK_TIME_DATA_DIR` to a fresh folder before launching. Delete `%APPDATA%\\dev.naufaldi.worktime` only if you intend to clear all local profiles, and only after a backup.
 

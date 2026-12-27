@@ -7,6 +7,8 @@ An optional, opt-in setup for Windows x64 that installs Work Time for the curren
 - Removal: Windows Settings → Apps → Work Time → Uninstall, or the Start menu uninstall shortcut. Removal deletes the installed files, shortcuts and per-user uninstall entry, and leaves Work Time app data in `%APPDATA%\dev.naufaldi.worktime` untouched.
 - Notices: the installer copies `LICENSES/` beside the executable. The executable and setup are Authenticode-signed when a reviewed publisher is configured in `packaging/rune/windows-trust.json`; while that list is empty they are unsigned like the portable standalone exe, so SmartScreen may warn. Do not bypass security controls.
 - On Finish, **Open Work Time now** starts the app once. **Start Work Time when I sign in to Windows** is separate and off by default. Neither starts a timer. Silent updates do neither and preserve your choice.
+- Work Time must be closed while setup replaces it, and closing its window only hides it. If it is still open when you choose **Install**, setup stops before changing anything and explains how to quit: right-click the Work Time icon near the clock, choose **Quit**, then **Try again**. **Go back** returns to the wizard, where you can cancel and keep the version you have. Setup never closes Work Time itself, so a running focus is never cut short. While Work Time is open, a silent setup changes nothing and exits with a non-zero code; with `/LOG` it also records the reason.
+- The setup published with 0.1.0-alpha.5 and earlier has no such check. It shows "DeleteFile failed; code 5" instead: quit Work Time from the tray icon, then choose **Try again**. Don't choose **Skip**, which leaves the old program in place.
 - To stop opening at sign-in, press Windows+R, enter `shell:startup` and delete the Work Time shortcut. Uninstall also removes the startup shortcut created by setup. Portable launch never runs setup.
 
 ## Updates from inside the app
@@ -30,7 +32,8 @@ On `windows-latest`, the workflow:
 1. builds Work Time with `packaging/rune/build.py` and packages it with `packaging/windows-setup/build.ps1` using the runner's Inno Setup 6;
 2. runs `test_setup.py` policy checks and `packaging/rune` guard tests;
 3. runs `test-install.ps1` on a fresh runner using the default per-user install folder and Start menu group: portable launch leaves no install or shortcut, the setup installs the exact exe and notices, creates the shortcut and per-user uninstall entry with an as-invoker manifest, launches the installed app from the shortcut, and then uninstalls while preserving an app-data sentinel;
-4. captures matched before/after Explorer screenshots of the Start menu group folder and uploads test setup/checksums/evidence (or the encrypted production handoff for production dispatch).
+4. runs `test-running.ps1` with a focus running and with Work Time hidden in the tray: setup stops before replacing anything, going back and silent runs leave the program, focus and data alone, and quitting from the tray menu lets the upgrade finish;
+5. captures matched before/after Explorer screenshots of the Start menu group folder and uploads test setup/checksums/evidence (or the encrypted production handoff for production dispatch).
 
 Interactive Windows Start menu search/indexing is not driven on a hosted runner; the test proves the shortcut is written to the per-user Start Menu Programs path with the correct name, target and working directory, and that launching it starts the installed app. Search indexing itself stays a manual check on a real Windows profile.
 
