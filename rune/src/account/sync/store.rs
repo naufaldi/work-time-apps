@@ -169,27 +169,43 @@ fn claim_account(tx: &Transaction<'_>, account_id: &str) -> StoreResult<()> {
     }
 }
 
-fn read_task_field(tx: &Transaction<'_>, id: &str, field: &str) -> StoreResult<Option<Value>> {
-    type Row = (String, Option<i64>, Option<i64>, i64, i64, Option<i64>);
-    let row: Option<Row> = tx
-        .query_row(
+struct TaskRow {
+    title: String,
+    estimate: Option<i64>,
+    done_at: Option<i64>,
+    deleted: i64,
+    created_at: i64,
+    archived_at: Option<i64>,
+}
+
+impl TaskRow {
+    fn read(tx: &Transaction<'_>, id: &str) -> StoreResult<Option<Self>> {
+        Ok(tx.query_row(
             "SELECT title, estimate, done_at, deleted, created_at, archived_at FROM tasks WHERE id = ?1",
             [id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
+            |r| Ok(Self {
+                title: r.get(0)?,
+                estimate: r.get(1)?,
+                done_at: r.get(2)?,
+                deleted: r.get(3)?,
+                created_at: r.get(4)?,
+                archived_at: r.get(5)?,
+            }),
         )
-        .optional()?;
-    let Some((title, estimate, done_at, deleted, created_at, archived_at)) = row else {
-        return Ok(None);
-    };
-    Ok(match field {
-        "title" => Some(json!(title)),
-        "estimate" => Some(json!(estimate)),
-        "done_at" => Some(json!(done_at)),
-        "deleted" => Some(json!(deleted != 0)),
-        "created_at" => Some(json!(created_at)),
-        "archived_at" => Some(json!(archived_at)),
-        _ => None,
-    })
+        .optional()?)
+    }
+
+    fn field(&self, field: &str) -> Option<Value> {
+        Some(match field {
+            "title" => json!(self.title),
+            "estimate" => json!(self.estimate),
+            "done_at" => json!(self.done_at),
+            "deleted" => json!(self.deleted != 0),
+            "created_at" => json!(self.created_at),
+            "archived_at" => json!(self.archived_at),
+            _ => return None,
+        })
+    }
 }
 
 /// A finished session as one snapshot: the row, its counted segments and its gap.
@@ -363,14 +379,13 @@ fn read_water_deleted(tx: &Transaction<'_>, id: &str) -> StoreResult<Option<Valu
     Ok(gone.then_some(json!(true)))
 }
 
-fn read_field(
+fn read_non_task_field(
     tx: &Transaction<'_>,
     kind: &str,
     id: &str,
     field: &str,
 ) -> StoreResult<Option<Value>> {
     match (kind, field) {
-        ("task", f) => read_task_field(tx, id, f),
         ("session", "core") => read_session_core(tx, id),
         ("session", "extra_min") => read_session_extra(tx, id),
         ("session", "link") => read_session_link(tx, id),
@@ -407,19 +422,33 @@ fn stamp_tx(tx: &Transaction<'_>, account_id: &str) -> StoreResult<usize> {
     };
     let mut last = last_hlc(tx)?;
     let mut ops: BTreeMap<(String, String), BTreeMap<String, FieldValue>> = BTreeMap::new();
-    for (kind, id, field, changed_at) in &dirty {
-        let Some(v) = read_field(tx, kind, id, field)? else {
-            continue;
+    for run in dirty.chunk_by(|a, b| a.0 == b.0 && a.1 == b.1) {
+        let (kind, id, _, _) = &run[0];
+        let task = if kind == "task" {
+            let Some(row) = TaskRow::read(tx, id)? else {
+                continue;
+            };
+            Some(row)
+        } else {
+            None
         };
-        let h = Hlc::next(last.as_ref(), *changed_at, &device);
-        tx.execute(
-            "INSERT OR REPLACE INTO sync_clock (kind, record_id, field, hlc) VALUES (?1, ?2, ?3, ?4)",
-            params![kind, id, field, h.encode()],
-        )?;
-        ops.entry((kind.clone(), id.clone()))
-            .or_default()
-            .insert(field.clone(), FieldValue { v, hlc: h.encode() });
-        last = Some(h);
+        for (_, _, field, changed_at) in run {
+            let Some(v) = (match &task {
+                Some(row) => row.field(field),
+                None => read_non_task_field(tx, kind, id, field)?,
+            }) else {
+                continue;
+            };
+            let h = Hlc::next(last.as_ref(), *changed_at, &device);
+            tx.execute(
+                "INSERT OR REPLACE INTO sync_clock (kind, record_id, field, hlc) VALUES (?1, ?2, ?3, ?4)",
+                params![kind, id, field, h.encode()],
+            )?;
+            ops.entry((kind.clone(), id.clone()))
+                .or_default()
+                .insert(field.clone(), FieldValue { v, hlc: h.encode() });
+            last = Some(h);
+        }
     }
     if let Some(h) = &last {
         set_hlc(tx, h)?;
