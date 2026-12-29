@@ -481,10 +481,18 @@ pub fn run_cycle<H: Host>(
     let (device, bound) = db(host, |c| Ok((store::device_id(c)?, store::epoch(c)?)))?;
     let epoch = ensure_epoch(bound, &mut authed, transport)?;
     let mut report = CycleReport::default();
-    loop {
-        let ops = db(host, |c| store::outbox(c, account, PUSH_BATCH))?;
+    let first_cursor = loop {
+        let (ops, cursor) = db(host, |c| {
+            let ops = store::outbox(c, account, PUSH_BATCH)?;
+            let cursor = if ops.is_empty() && (pull || report.pushed > 0) {
+                Some(store::cursor(c)?)
+            } else {
+                None
+            };
+            Ok((ops, cursor))
+        })?;
         if ops.is_empty() {
-            break;
+            break cursor;
         }
         let ids: Vec<String> = ops.iter().map(|o| o.op_id.clone()).collect();
         if !host.is_current() {
@@ -502,10 +510,12 @@ pub fn run_cycle<H: Host>(
         }
         report.pushed += acked.len();
         db(host, |c| store::ack(c, &acked))?;
-    }
-    if pull || report.pushed > 0 {
+    };
+    if let Some(mut after) = first_cursor {
+        if !host.is_current() {
+            return Err(CycleError::Stale);
+        }
         loop {
-            let after = db(host, |c| store::cursor(c))?;
             let page = authed.call(Some(epoch), |t| transport.pull_at(t, Some(epoch), after))?;
             same_epoch(epoch, page.epoch)?;
             if page.cursor < after {
@@ -521,9 +531,10 @@ pub fn run_cycle<H: Host>(
             if !page.more || page.cursor == after {
                 break;
             }
+            after = db(host, |c| store::cursor(c))?;
         }
     }
-    report.contacted = pull || report.pushed > 0;
+    report.contacted = first_cursor.is_some();
     if report.contacted {
         // Best effort: the sync already happened, so failing to save its time can't undo it.
         let _ = db(host, |c| store::set_last_synced(c, now));

@@ -91,6 +91,7 @@ struct Device {
     account: String,
     tokens: Mutex<Tokens>,
     current: AtomicBool,
+    expire_after_db_steps: Option<AtomicU32>,
     auth: AuthConfig,
     sync: SyncConfig,
 }
@@ -120,7 +121,13 @@ impl Host for Device {
         if !self.is_current() {
             return None;
         }
-        Some(store::open(&self.db).and_then(|mut c| f(&mut c)))
+        let result = store::open(&self.db).and_then(|mut c| f(&mut c));
+        if let Some(steps) = &self.expire_after_db_steps
+            && steps.fetch_sub(1, Ordering::SeqCst) == 1
+        {
+            self.current.store(false, Ordering::SeqCst);
+        }
+        Some(result)
     }
 }
 
@@ -139,6 +146,7 @@ fn device(f: &Fixture, account: &str, tokens: Tokens) -> Device {
         account: account.into(),
         tokens: Mutex::new(tokens),
         current: AtomicBool::new(true),
+        expire_after_db_steps: None,
         auth: AuthConfig::parse(Some(f.issuer.clone()), Some("client_test".into()), None).unwrap(),
         sync: SyncConfig::parse(Some(f.sync.clone())).unwrap().unwrap(),
     }
@@ -510,6 +518,7 @@ fn another_account_never_sees_or_receives_this_accounts_work() {
         engine: Engine::open(&ana.db, T0).unwrap(),
         db: ana.db.clone(),
         current: AtomicBool::new(true),
+        expire_after_db_steps: None,
         auth: ana.auth.clone(),
         sync: ana.sync.clone(),
     };
@@ -532,6 +541,35 @@ fn edits_on_a_deleted_profile_are_not_queued_for_upload() {
     assert_eq!(mac.sync(), Err(CycleError::AccountDeleted));
     assert_eq!(mac.count("SELECT COUNT(*) FROM sync_outbox"), 0);
     assert_eq!(mac.pending(), 1);
+}
+
+#[test]
+fn an_account_that_expires_after_the_empty_outbox_never_starts_the_pull() {
+    let f = fixture();
+    let mut mac = device(&f, "user_ana", f.sign_in("user_ana"));
+    mac.sync().unwrap();
+    mac.expire_after_db_steps = Some(AtomicU32::new(3));
+    assert_eq!(mac.sync_via("http://127.0.0.1:9/"), Err(CycleError::Stale));
+}
+
+#[test]
+fn an_empty_non_pull_does_not_require_a_readable_cursor() {
+    let f = fixture();
+    let mac = device(&f, "user_ana", f.sign_in("user_ana"));
+    mac.sync().unwrap();
+    store::open(&mac.db)
+        .unwrap()
+        .execute("UPDATE sync_state SET cursor = 'broken'", [])
+        .unwrap();
+    let http = HttpTransport::new(&mac.sync);
+    assert_eq!(
+        run_cycle(&mac, &http, false, T0),
+        Ok(CycleReport::default())
+    );
+    assert!(matches!(
+        run_cycle(&mac, &http, true, T0),
+        Err(CycleError::Store(_))
+    ));
 }
 
 #[test]
