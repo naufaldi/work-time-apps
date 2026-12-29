@@ -75,6 +75,40 @@ fn sorted(mut v: Vec<String>) -> Vec<String> {
 }
 
 #[test]
+fn snapshot_and_standalone_lists_keep_their_order_when_timestamps_tie() {
+    let now = at(16, 9, 0);
+    let path = temp_db("list-order");
+    let e = Engine::open(&path, now).unwrap();
+    Connection::open(&path)
+        .unwrap()
+        .execute_batch(
+            "INSERT INTO tasks (id, title, created_at, done_at, archived_at) VALUES
+             ('c', 'Later', 30, NULL, NULL),
+             ('b', 'Second', 20, NULL, NULL),
+             ('a', 'First', 20, NULL, NULL),
+             ('f', 'Done second', 1, 10, NULL),
+             ('e', 'Done first', 2, 10, NULL),
+             ('d', 'Done later', 3, 15, NULL),
+             ('g', 'Older archive', 1, NULL, 40),
+             ('h', 'Created later', 3, NULL, 50),
+             ('j', 'Created second', 2, NULL, 50),
+             ('i', 'Created first', 2, 4, 50),
+             ('k', 'Deleted', 1, NULL, NULL);
+             UPDATE tasks SET deleted = 1 WHERE id = 'k';",
+        )
+        .unwrap();
+    let snap = e.snapshot(now).unwrap();
+    for list in [snap.tasks, e.tasks().unwrap()] {
+        let ids: Vec<_> = list.iter().map(|t| t.id.as_str()).collect();
+        assert_eq!(ids, ["a", "b", "c", "e", "f", "d"]);
+    }
+    for list in [snap.archived, e.archived_tasks().unwrap()] {
+        let ids: Vec<_> = list.iter().map(|t| t.id.as_str()).collect();
+        assert_eq!(ids, ["i", "j", "h", "g"]);
+    }
+}
+
+#[test]
 fn yesterdays_to_dos_are_offered_on_the_next_day_and_never_archived_on_their_own() {
     let mut e = Engine::open_in_memory(at(15, 9, 0)).unwrap();
     let open = e

@@ -1025,17 +1025,14 @@ impl Engine {
     fn task_views_sql(archived: bool) -> String {
         // The current session's to-do keeps its Today row, even when another computer archived
         // it meanwhile, so its controls never disappear mid-focus.
-        let (filter, order) = if archived {
-            (
-                "t.archived_at IS NOT NULL AND t.id IS NOT ?1",
-                "t.archived_at DESC, t.created_at, t.id",
-            )
+        Self::task_query(if archived {
+            "t.archived_at IS NOT NULL AND t.id IS NOT ?1"
         } else {
-            (
-                "(t.archived_at IS NULL OR t.id IS ?1)",
-                "(t.done_at IS NOT NULL), COALESCE(t.done_at, t.created_at), t.id",
-            )
-        };
+            "(t.archived_at IS NULL OR t.id IS ?1)"
+        })
+    }
+
+    fn task_query(filter: &str) -> String {
         format!(
             "WITH listed AS (
                SELECT * FROM tasks t WHERE t.deleted = 0 AND {filter}
@@ -1065,27 +1062,70 @@ impl Engine {
                t.archived_at
              FROM listed t
              LEFT JOIN credited c ON c.task_id = t.id
-             LEFT JOIN spent p ON p.task_id = t.id
-             ORDER BY {order}"
+             LEFT JOIN spent p ON p.task_id = t.id"
         )
     }
 
     fn task_views(&self, archived: bool, keep: Option<&str>) -> CmdResult<Vec<TaskView>> {
         let mut stmt = self.conn.prepare_cached(&Self::task_views_sql(archived))?;
-        let rows = stmt.query_map([keep], |r| {
-            Ok(TaskView {
-                id: r.get(0)?,
-                title: r.get(1)?,
-                estimate: r.get(2)?,
-                done_at: r.get(3)?,
-                created_at: r.get(4)?,
-                pomodoros: r.get(5)?,
-                focus_ms: r.get(6)?,
-                partial_ms: r.get(7)?,
-                archived_at: r.get(8)?,
-            })
-        })?;
-        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+        let rows = stmt.query_map([keep], Self::task_row)?;
+        let mut tasks = rows.collect::<Result<Vec<_>, _>>()?;
+        Self::sort_tasks(&mut tasks, archived);
+        Ok(tasks)
+    }
+
+    fn task_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<TaskView> {
+        Ok(TaskView {
+            id: r.get(0)?,
+            title: r.get(1)?,
+            estimate: r.get(2)?,
+            done_at: r.get(3)?,
+            created_at: r.get(4)?,
+            pomodoros: r.get(5)?,
+            focus_ms: r.get(6)?,
+            partial_ms: r.get(7)?,
+            archived_at: r.get(8)?,
+        })
+    }
+
+    fn sort_tasks(tasks: &mut [TaskView], archived: bool) {
+        if archived {
+            tasks.sort_unstable_by(|a, b| {
+                b.archived_at
+                    .cmp(&a.archived_at)
+                    .then_with(|| a.created_at.cmp(&b.created_at))
+                    .then_with(|| a.id.cmp(&b.id))
+            });
+        } else {
+            tasks.sort_unstable_by(|a, b| {
+                (
+                    a.done_at.is_some(),
+                    a.done_at.unwrap_or(a.created_at),
+                    &a.id,
+                )
+                    .cmp(&(
+                        b.done_at.is_some(),
+                        b.done_at.unwrap_or(b.created_at),
+                        &b.id,
+                    ))
+            });
+        }
+    }
+
+    fn snapshot_tasks(&self, keep: Option<&str>) -> CmdResult<(Vec<TaskView>, Vec<TaskView>)> {
+        let mut stmt = self.conn.prepare_cached(&Self::task_query("1"))?;
+        let (mut tasks, mut archived) = (Vec::new(), Vec::new());
+        for row in stmt.query_map([], Self::task_row)? {
+            let task = row?;
+            if task.archived_at.is_some() && Some(task.id.as_str()) != keep {
+                archived.push(task);
+            } else {
+                tasks.push(task);
+            }
+        }
+        Self::sort_tasks(&mut tasks, false);
+        Self::sort_tasks(&mut archived, true);
+        Ok((tasks, archived))
     }
 
     fn last_session_task(&self, session_id: &str) -> CmdResult<Option<String>> {
@@ -1345,6 +1385,7 @@ impl Engine {
     pub fn snapshot(&self, now: i64) -> CmdResult<Snapshot> {
         let phase = self.phase()?;
         let keep = self.session_task_for(&phase)?;
+        let (tasks, archived) = self.snapshot_tasks(keep.as_deref())?;
         let mut snap = Snapshot {
             profile: self.profile.clone(),
             phase: phase.name(),
@@ -1363,9 +1404,9 @@ impl Engine {
             categories: self.categories()?,
             session_category: None,
             today: self.day_stats(now)?,
-            tasks: self.task_views(false, keep.as_deref())?,
+            tasks,
             older_task_ids: self.older_task_ids_excluding(now, keep.as_deref())?,
-            archived: self.task_views(true, keep.as_deref())?,
+            archived,
             water: crate::water::view(
                 &self.conn,
                 now,
