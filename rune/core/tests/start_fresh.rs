@@ -424,6 +424,39 @@ fn an_archived_to_do_cannot_start_or_take_over_a_focus_from_a_stale_list() {
 }
 
 #[test]
+fn finished_focus_uses_the_last_segment_even_when_it_has_no_task() {
+    let db = temp_db("finished");
+    let start = at(15, 21, 0);
+    let mut e = Engine::open(&db, start).unwrap();
+    let task = e.task_create(start, "Late plan", None).unwrap();
+    e.start_focus(start, Some(task.clone())).unwrap();
+    run(&mut e, start, start + 25 * MIN + SEC);
+    drop(e);
+
+    let conn = Connection::open(&db).unwrap();
+    conn.execute("UPDATE tasks SET archived_at = ?1", [at(15, 22, 0)])
+        .unwrap();
+    let now = at(16, 9, 0);
+    let e = Engine::open(&db, now).unwrap();
+    let kept = e.snapshot(now).unwrap();
+    assert_eq!(kept.phase, "focusOver");
+    assert_eq!(kept.task_id.as_ref(), Some(&task));
+    assert_eq!(kept.tasks[0].id, task);
+    assert!(kept.archived.is_empty() && kept.older_task_ids.is_empty());
+
+    conn.execute(
+        "INSERT INTO segments (session_id, task_id, start, end)
+         SELECT session_id, NULL, end, end FROM segments",
+        [],
+    )
+    .unwrap();
+    let untitled = e.snapshot(now).unwrap();
+    assert_eq!(untitled.task_id, None);
+    assert!(untitled.tasks.is_empty() && untitled.older_task_ids.is_empty());
+    assert_eq!(untitled.archived[0].id, task);
+}
+
+#[test]
 fn a_running_to_do_archived_on_another_computer_stays_in_today_until_its_session_ends() {
     let db = temp_db("incoming");
     let mut e = Engine::open(&db, at(15, 9, 0)).unwrap();

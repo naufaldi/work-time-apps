@@ -969,11 +969,11 @@ impl Engine {
     }
 
     /// The task the current focus or keep/discard question is about, if any.
-    fn task_in_play(&self) -> CmdResult<Option<String>> {
-        Ok(match self.phase()? {
-            Phase::Focus { task_id, .. } | Phase::GapPending { task_id, .. } => task_id,
+    fn task_in_play(phase: &Phase) -> Option<&String> {
+        match phase {
+            Phase::Focus { task_id, .. } | Phase::GapPending { task_id, .. } => task_id.as_ref(),
             _ => None,
-        })
+        }
     }
 
     /// Deletes a to-do as a tombstone (US-128, TRD §6.3): its sessions keep their minutes and
@@ -986,8 +986,9 @@ impl Engine {
     /// Deletes several to-dos as [`Engine::task_delete`] does, all or none: one in the current
     /// focus refuses them all. Any that are already gone are left out (NAU-1345).
     pub fn tasks_delete(&mut self, task_ids: &[String]) -> CmdResult<()> {
-        let in_play = self.task_in_play()?.filter(|id| task_ids.contains(id));
-        if in_play.map_or(Ok(false), |id| self.task_exists(&id))? {
+        let phase = self.phase()?;
+        let in_play = Self::task_in_play(&phase).filter(|id| task_ids.contains(id));
+        if in_play.map_or(Ok(false), |id| self.task_exists(id))? {
             return Err(CommandError::NotAllowed(
                 "This to-do is in the current focus. Finish it or switch to-dos before deleting."
                     .into(),
@@ -1010,12 +1011,12 @@ impl Engine {
 
     /// Effort per task from finished sessions only (D5, US-112). Archived to-dos are left out.
     pub fn tasks(&self) -> CmdResult<Vec<TaskView>> {
-        self.task_views(false)
+        self.task_views(false, self.session_task()?.as_deref())
     }
 
     /// Archived to-dos with the same effort, most recently archived first (NAU-353).
     pub fn archived_tasks(&self) -> CmdResult<Vec<TaskView>> {
-        self.task_views(true)
+        self.task_views(true, self.session_task()?.as_deref())
     }
 
     /// Effort is totalled once per to-do, not looked up again for each one: this runs every
@@ -1069,9 +1070,9 @@ impl Engine {
         )
     }
 
-    fn task_views(&self, archived: bool) -> CmdResult<Vec<TaskView>> {
+    fn task_views(&self, archived: bool, keep: Option<&str>) -> CmdResult<Vec<TaskView>> {
         let mut stmt = self.conn.prepare_cached(&Self::task_views_sql(archived))?;
-        let rows = stmt.query_map([self.session_task()?], |r| {
+        let rows = stmt.query_map([keep], |r| {
             Ok(TaskView {
                 id: r.get(0)?,
                 title: r.get(1)?,
@@ -1102,9 +1103,13 @@ impl Engine {
     /// The to-do the current session is about, while one is showing: a running, paused or
     /// away focus, or a finished focus still waiting for its break.
     fn session_task(&self) -> CmdResult<Option<String>> {
-        match self.phase()? {
-            Phase::FocusOver { session_id, .. } => self.last_session_task(&session_id),
-            _ => self.task_in_play(),
+        self.session_task_for(&self.phase()?)
+    }
+
+    fn session_task_for(&self, phase: &Phase) -> CmdResult<Option<String>> {
+        match phase {
+            Phase::FocusOver { session_id, .. } => self.last_session_task(session_id),
+            _ => Ok(Self::task_in_play(phase).cloned()),
         }
     }
 
@@ -1112,8 +1117,11 @@ impl Engine {
     /// local midnight, not checked off today, without focus time today, and not the to-do of
     /// the current session.
     pub fn older_task_ids(&self, now: i64) -> CmdResult<Vec<String>> {
+        self.older_task_ids_excluding(now, self.session_task()?.as_deref())
+    }
+
+    fn older_task_ids_excluding(&self, now: i64, keep: Option<&str>) -> CmdResult<Vec<String>> {
         let (start, _) = local_midnight_bounds(now);
-        let keep = self.session_task()?;
         let mut stmt = self.conn.prepare(
             "SELECT t.id FROM tasks t
              WHERE t.deleted = 0 AND t.archived_at IS NULL AND t.created_at < ?1
@@ -1336,6 +1344,7 @@ impl Engine {
 
     pub fn snapshot(&self, now: i64) -> CmdResult<Snapshot> {
         let phase = self.phase()?;
+        let keep = self.session_task_for(&phase)?;
         let mut snap = Snapshot {
             profile: self.profile.clone(),
             phase: phase.name(),
@@ -1354,9 +1363,9 @@ impl Engine {
             categories: self.categories()?,
             session_category: None,
             today: self.day_stats(now)?,
-            tasks: self.tasks()?,
-            older_task_ids: self.older_task_ids(now)?,
-            archived: self.archived_tasks()?,
+            tasks: self.task_views(false, keep.as_deref())?,
+            older_task_ids: self.older_task_ids_excluding(now, keep.as_deref())?,
+            archived: self.task_views(true, keep.as_deref())?,
             water: crate::water::view(
                 &self.conn,
                 now,
@@ -1393,8 +1402,7 @@ impl Engine {
                 gap_start,
                 ..
             } => {
-                let task_id = self.last_session_task(&session_id)?;
-                self.fill_session(&mut snap, session_id, task_id)?;
+                self.fill_session(&mut snap, session_id, keep)?;
                 snap.gap_start_ms = Some(gap_start);
                 snap.badge = now >= gap_start + REMIND_AFTER_MS;
             }
