@@ -106,6 +106,9 @@ struct Device {
 }
 
 impl Host for Device {
+    fn is_current(&self) -> bool {
+        self.current.load(Ordering::SeqCst)
+    }
     fn account_id(&self) -> &str {
         &self.account
     }
@@ -124,7 +127,7 @@ impl Host for Device {
         &self,
         f: impl FnOnce(&mut Connection) -> StoreResult<T>,
     ) -> Option<StoreResult<T>> {
-        if !self.current.load(Ordering::SeqCst) {
+        if !self.is_current() {
             return None;
         }
         Some(store::open(&self.db).and_then(|mut c| f(&mut c)))

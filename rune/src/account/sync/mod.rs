@@ -314,6 +314,7 @@ impl HttpTransport {
 /// session; tests bind it to a plain profile folder.
 pub trait Host {
     fn account_id(&self) -> &str;
+    fn is_current(&self) -> bool;
     fn tokens(&self) -> Option<Tokens>;
     /// Renews the access token and stores the rotated pair. `None` if the session moved on.
     fn refresh(&self, tokens: &Tokens) -> Option<Result<Tokens, AuthError>>;
@@ -485,7 +486,9 @@ pub fn run_cycle<H: Host>(
             break;
         }
         let ids: Vec<String> = ops.iter().map(|o| o.op_id.clone()).collect();
-        db(host, |c| store::mark_attempt(c, &ids))?;
+        if !host.is_current() {
+            return Err(CycleError::Stale);
+        }
         let (acked, seen) = authed.call(Some(epoch), |t| {
             transport.push_at(t, &device, Some(epoch), &ops)
         })?;

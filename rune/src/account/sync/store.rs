@@ -455,16 +455,6 @@ pub fn outbox(conn: &Connection, account_id: &str, limit: usize) -> StoreResult<
         .collect()
 }
 
-pub fn mark_attempt(conn: &Connection, op_ids: &[String]) -> StoreResult<()> {
-    for id in op_ids {
-        conn.execute(
-            "UPDATE sync_outbox SET attempts = attempts + 1 WHERE op_id = ?1",
-            [id],
-        )?;
-    }
-    Ok(())
-}
-
 /// Removes operations the service acknowledged.
 pub fn ack(conn: &mut Connection, op_ids: &[String]) -> StoreResult<()> {
     let tx = conn.transaction()?;

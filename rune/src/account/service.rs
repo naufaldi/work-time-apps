@@ -723,13 +723,20 @@ impl Host for AppHost<'_> {
         &self.account_id
     }
 
+    fn is_current(&self) -> bool {
+        self.session
+            .while_current(self.generation, &self.account_id, || ())
+            .is_some()
+    }
+
     fn tokens(&self) -> Option<Tokens> {
         self.session.load_tokens(&self.account_id)
     }
 
     fn refresh(&self, tokens: &Tokens) -> Option<Result<Tokens, AuthError>> {
-        self.session
-            .while_current(self.generation, &self.account_id, || ())?;
+        if !self.is_current() {
+            return None;
+        }
         let Some(rt) = tokens.refresh_token.as_deref() else {
             return Some(Err(AuthError::SessionEnded));
         };

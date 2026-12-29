@@ -96,6 +96,9 @@ struct Device {
 }
 
 impl Host for Device {
+    fn is_current(&self) -> bool {
+        self.current.load(Ordering::SeqCst)
+    }
     fn account_id(&self) -> &str {
         &self.account
     }
@@ -114,7 +117,7 @@ impl Host for Device {
         &self,
         f: impl FnOnce(&mut Connection) -> StoreResult<T>,
     ) -> Option<StoreResult<T>> {
-        if !self.current.load(Ordering::SeqCst) {
+        if !self.is_current() {
             return None;
         }
         Some(store::open(&self.db).and_then(|mut c| f(&mut c)))
@@ -286,6 +289,40 @@ fn a_running_focus_never_leaves_its_computer() {
         win.engine.day_stats(T0 + 10 * MIN).unwrap().partial_ms,
         10 * MIN
     );
+}
+
+#[test]
+fn failed_push_retries_leave_the_bound_outbox_unchanged() {
+    let f = fixture();
+    let mut d = device(&f, "user_ana", f.sign_in("user_ana"));
+    d.sync().unwrap();
+    for i in 0..100 {
+        d.engine
+            .task_create(T0, &format!("Offline {i}"), None)
+            .unwrap();
+    }
+    let mut conn = store::open(&d.db).unwrap();
+    store::stamp(&mut conn, &d.account).unwrap();
+    assert!(store::epoch(&conn).unwrap().is_some());
+    conn.execute("UPDATE sync_outbox SET attempts = 7", [])
+        .unwrap();
+    drop(conn);
+    let snapshot = || {
+        let conn = store::open(&d.db).unwrap();
+        conn.prepare("SELECT op_id, attempts FROM sync_outbox ORDER BY seq")
+            .unwrap()
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap()
+    };
+    let before = snapshot();
+    assert_eq!(before.len(), 100);
+    for _ in 0..2 {
+        let result = d.sync_via("http://127.0.0.1:9/");
+        assert!(matches!(result, Err(CycleError::Offline(_))));
+        assert_eq!(snapshot(), before);
+    }
 }
 
 #[test]
