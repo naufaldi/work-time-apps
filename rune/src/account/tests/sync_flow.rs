@@ -214,6 +214,54 @@ fn pair(f: &Fixture, sub: &str) -> (Device, Device) {
 }
 
 #[test]
+fn an_unchanged_pull_contacts_the_service_without_rewriting_clean_page_state() {
+    let f = fixture();
+    let mac = device(&f, "user_ana", f.sign_in("user_ana"));
+    mac.sync().unwrap();
+    mac.sql(
+        "CREATE TRIGGER reject_page_rewrite BEFORE UPDATE OF applying ON sync_state
+         BEGIN SELECT RAISE(ABORT, 'unexpected page rewrite'); END;",
+    );
+    let report = run_cycle(&mac, &HttpTransport::new(&mac.sync), true, T0 + SEC).unwrap();
+    assert!(report.contacted);
+    assert_eq!((report.applied, report.pending), (0, 0));
+    let c = store::open(&mac.db).unwrap();
+    assert_eq!(store::last_synced(&c, "user_ana").unwrap(), Some(T0 + SEC));
+}
+
+#[test]
+fn an_unchanged_page_waits_for_a_writer_and_stamps_its_edit_before_the_next_one() {
+    let f = fixture();
+    let mac = device(&f, "user_ana", f.sign_in("user_ana"));
+    mac.sql("INSERT INTO tasks (id, title, created_at) VALUES ('t', 'original', 1)");
+    mac.sync().unwrap();
+    let mut c = store::open(&mac.db).unwrap();
+    let cursor = store::cursor(&c).unwrap();
+    let mut writer = Connection::open(&mac.db).unwrap();
+    let edit = writer.transaction().unwrap();
+    edit.execute("UPDATE tasks SET title = 'first' WHERE id = 't'", [])
+        .unwrap();
+    c.busy_timeout(std::time::Duration::ZERO).unwrap();
+    assert!(matches!(
+        store::apply_unchanged_page(&mut c, "user_ana", cursor),
+        Err(StoreError::Storage(_))
+    ));
+    edit.commit().unwrap();
+    store::apply_unchanged_page(&mut c, "user_ana", cursor).unwrap();
+    mac.sql("UPDATE tasks SET title = 'second' WHERE id = 't'");
+    store::stamp(&mut c, "user_ana").unwrap();
+    let ops = store::outbox(&c, "user_ana", 10).unwrap();
+    assert_eq!(ops.len(), 2);
+    assert_eq!(ops[0].fields["title"].v, "first");
+    assert_eq!(ops[1].fields["title"].v, "second");
+    assert!(ops[0].fields["title"].hlc < ops[1].fields["title"].hlc);
+    assert_eq!(
+        store::apply_unchanged_page(&mut c, "user_other", cursor),
+        Err(StoreError::WrongAccount)
+    );
+}
+
+#[test]
 fn a_task_its_completion_and_finished_focus_reach_the_other_computer() {
     let f = fixture();
     let (mut mac, win) = pair(&f, "user_ana");

@@ -1037,6 +1037,37 @@ pub fn apply_page(
     next_cursor: i64,
 ) -> StoreResult<usize> {
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    apply_page_tx(tx, account_id, records, next_cursor)
+}
+
+pub fn apply_unchanged_page(
+    conn: &mut Connection,
+    account_id: &str,
+    cursor: i64,
+) -> StoreResult<usize> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let clean: bool = tx.query_row(
+        "SELECT EXISTS (
+            SELECT 1 FROM sync_state
+            WHERE id = 1 AND account_id = ?1 AND cursor = ?2 AND applying = 0
+              AND NOT EXISTS (SELECT 1 FROM sync_dirty)
+        )",
+        params![account_id, cursor],
+        |r| r.get(0),
+    )?;
+    if !clean {
+        return apply_page_tx(tx, account_id, &[], cursor);
+    }
+    tx.commit()?;
+    Ok(0)
+}
+
+fn apply_page_tx(
+    tx: Transaction<'_>,
+    account_id: &str,
+    records: &[Record],
+    next_cursor: i64,
+) -> StoreResult<usize> {
     stamp_tx(&tx, account_id)?;
     let device = device_id(&tx)?;
     tx.execute("UPDATE sync_state SET applying = 1 WHERE id = 1", [])?;
