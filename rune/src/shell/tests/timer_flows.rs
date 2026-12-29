@@ -8,11 +8,68 @@ use std::time::{Duration, Instant};
 
 use rune::{PowerEvent, QuitReason, QuitResponse, Tx};
 use support::{App, MIN, Rig, T0, temp_dir};
+use work_time_core::commands::{self, TaskCreateArgs};
+use work_time_core::engine::Engine;
 use work_time_core::mini::PrimaryAction;
 use work_time_core::model::Phase;
 use work_time_core::profile;
 use wt_shell::lifecycle;
 use wt_shell::timer::TrayAction;
+
+#[test]
+fn a_reported_refusal_refreshes_but_a_synchronous_error_only_answers_the_caller() {
+    let rig = Rig::start("refusal", T0);
+    let refused = rig.timer.outcome_answer(|e, now| {
+        commands::task_create(
+            e,
+            now,
+            TaskCreateArgs {
+                title: String::new(),
+                estimate: None,
+            },
+        )
+    });
+    assert!(refused.is_err());
+    rig.clock.advance(MIN);
+    rig.timer.apply_outcome(|_, _| None);
+    rig.timer.read_wait(|_, _| ()).unwrap();
+    let mut refreshed = false;
+    for publication in rig.inbox.try_iter() {
+        let wt_shell::Published::Snapshot(snapshot) = publication else {
+            panic!("the refusal was reported twice");
+        };
+        refreshed |= snapshot.now_ms == T0 + MIN;
+    }
+    assert!(refreshed);
+    rig.stop();
+}
+
+#[test]
+fn a_command_publishes_its_answer_and_the_next_tick_sees_a_concurrent_edit() {
+    let rig = Rig::start("concurrent-edit", T0);
+    let db = profile::database(&profile::local_profile(&rig.dir));
+    let mut other = Engine::open(&db, T0).unwrap();
+    let answer = rig
+        .timer
+        .outcome_answer(move |e, now| {
+            let out = commands::task_create(
+                e,
+                now,
+                TaskCreateArgs {
+                    title: "Local".into(),
+                    estimate: None,
+                },
+            )?;
+            other.task_rename(&out.snapshot.tasks[0].id, "Synced")?;
+            Ok(out)
+        })
+        .unwrap();
+    assert_eq!(answer.snapshot.tasks[0].title, "Local");
+    assert_eq!(rig.until(|s| !s.tasks.is_empty()), answer.snapshot);
+    rig.timer.reconcile();
+    assert_eq!(rig.next().tasks[0].title, "Synced");
+    rig.stop();
+}
 
 #[test]
 fn the_tray_starts_pauses_and_finishes_the_same_run_the_windows_show() {

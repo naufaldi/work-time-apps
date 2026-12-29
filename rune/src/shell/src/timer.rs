@@ -1,6 +1,6 @@
 //! The one timer owner. A [`TimerService`] thread holds the profile's [`Engine`], ticks it once a
 //! second, and is the only place any surface (main window, tray, mini window, sleep/wake) changes
-//! it. Every change runs through [`Timer::apply`]: run the command, read the snapshot, hand the
+//! it. Every change runs through one funnel: run the command, take its snapshot, hand the
 //! claimed alerts to the notification adapter and record what it did, then publish the snapshot to
 //! the windows and the tray. Blocking SQLite work never runs on the UI thread.
 
@@ -9,6 +9,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use work_time_core::commands::{self, Outcome};
 use work_time_core::engine::Engine;
 use work_time_core::mini::{PrimaryAction, run_primary};
 use work_time_core::model::{Alert, CmdResult, CommandError, Phase, Snapshot};
@@ -55,7 +56,7 @@ pub struct Answer {
 pub type Publish = Box<dyn Fn(Published) + Send>;
 
 /// A command over the engine, run on the timer thread.
-pub type EngineCommand = Box<dyn FnOnce(&mut Engine, i64) -> CmdResult<Vec<Alert>> + Send>;
+pub type EngineCommand = Box<dyn FnOnce(&mut Engine, i64) -> CmdResult<Outcome> + Send>;
 
 /// A read of the engine, run on the timer thread; it publishes nothing.
 pub type EngineRead = Box<dyn FnOnce(&mut Engine, i64) + Send>;
@@ -106,13 +107,19 @@ impl Timer {
         &mut self,
         f: impl FnOnce(&mut Engine, i64) -> CmdResult<Vec<Alert>>,
     ) -> CmdResult<Snapshot> {
+        self.apply_outcome(|e, now| commands::apply(e, now, f))
+    }
+
+    fn apply_outcome(
+        &mut self,
+        f: impl FnOnce(&mut Engine, i64) -> CmdResult<Outcome>,
+    ) -> CmdResult<Snapshot> {
         let now = self.now();
-        let alerts = f(&mut self.engine, now)?;
-        let snap = self.engine.snapshot(now)?;
+        let Outcome { alerts, snapshot } = f(&mut self.engine, now)?;
         self.deliver(&alerts);
         self.published += 1;
-        (self.publish)(Published::Snapshot(Box::new(snap.clone())));
-        Ok(snap)
+        (self.publish)(Published::Snapshot(Box::new(snapshot.clone())));
+        Ok(snapshot)
     }
 
     /// How many snapshots this timer has published.
@@ -365,7 +372,7 @@ fn run(mut timer: Timer, rx: Receiver<Cmd>) {
         let wait = due.saturating_duration_since(Instant::now());
         match rx.recv_timeout(wait) {
             Ok(Cmd::Apply(f, reply)) => {
-                let out = timer.apply(f).map(|snapshot| Answer {
+                let out = timer.apply_outcome(f).map(|snapshot| Answer {
                     published: timer.published(),
                     snapshot,
                 });
@@ -432,7 +439,19 @@ impl TimerHandle {
         &self,
         f: impl FnOnce(&mut Engine, i64) -> CmdResult<Vec<Alert>> + Send + 'static,
     ) {
-        let _ = self.tx.send(Cmd::Apply(Box::new(f), None));
+        let command = move |e: &mut Engine, now| commands::apply(e, now, f);
+        let _ = self.tx.send(Cmd::Apply(Box::new(command), None));
+    }
+
+    /// Publish the command's immediate outcome, or refresh after a refusal already reported
+    /// to the window. Do not return an outcome after further changes to the engine.
+    pub fn apply_outcome(
+        &self,
+        f: impl FnOnce(&mut Engine, i64) -> Option<Outcome> + Send + 'static,
+    ) {
+        let command =
+            move |e: &mut Engine, now| f(e, now).map_or_else(|| commands::get_snapshot(e, now), Ok);
+        let _ = self.tx.send(Cmd::Apply(Box::new(command), None));
     }
 
     /// Runs a command and waits for its result (for a caller that must show the outcome).
@@ -448,6 +467,14 @@ impl TimerHandle {
     pub fn apply_answer(
         &self,
         f: impl FnOnce(&mut Engine, i64) -> CmdResult<Vec<Alert>> + Send + 'static,
+    ) -> CmdResult<Answer> {
+        self.outcome_answer(move |e, now| commands::apply(e, now, f))
+    }
+
+    /// Wait for the publication of a command's immediate outcome, without reading it again.
+    pub fn outcome_answer(
+        &self,
+        f: impl FnOnce(&mut Engine, i64) -> CmdResult<Outcome> + Send + 'static,
     ) -> CmdResult<Answer> {
         let (reply, answer) = mpsc::channel();
         self.tx
