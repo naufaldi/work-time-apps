@@ -701,6 +701,41 @@ fn sync_urls_must_be_https_outside_local_debug_builds() {
 }
 
 #[test]
+fn interleaved_task_fields_keep_their_edit_clocks_and_distinct_values() {
+    let mut c = store::open(":memory:".as_ref()).unwrap();
+    c.execute_batch(
+        "INSERT INTO meta VALUES ('device_id', 'local');
+         INSERT INTO tasks (id,title,created_at) VALUES ('a','First',1), ('b','Second',2);
+         UPDATE tasks SET deleted=1 WHERE id='b';
+         UPDATE sync_dirty SET changed_at=CASE record_id WHEN 'a' THEN 10 ELSE 20 END;
+         UPDATE tasks SET title='Renamed' WHERE id='a';
+         UPDATE sync_dirty SET changed_at=30 WHERE record_id='a' AND field='title';
+         INSERT INTO water_deleted VALUES ('a');
+         UPDATE sync_dirty SET changed_at=40 WHERE kind='water';
+         INSERT INTO sync_dirty VALUES ('task','a','unknown',10), ('task','missing','title',15);",
+    )
+    .unwrap();
+
+    assert_eq!(store::stamp(&mut c, "user_ana").unwrap(), 3);
+    let ops = store::outbox(&c, "user_ana", 10).unwrap();
+    assert_eq!(ops.len(), 3);
+    let a = &ops[0].fields;
+    let b = &ops[1].fields;
+    assert_eq!(a.len(), 5);
+    assert!(a["estimate"].v.is_null());
+    assert_eq!(a["deleted"].v, false);
+    assert_eq!(b["deleted"].v, true);
+    assert_eq!(a["title"].v, "Renamed");
+    assert_eq!(b["title"].v, "Second");
+    assert!(a["estimate"].hlc < b["created_at"].hlc);
+    assert!(b["title"].hlc < a["title"].hlc);
+    assert_eq!(ops[2].kind, "water");
+    assert_eq!(ops[2].fields["deleted"].v, true);
+    assert_eq!(store::stamp(&mut c, "user_ana").unwrap(), 0);
+    assert_eq!(store::outbox(&c, "user_ana", 10).unwrap(), ops);
+}
+
+#[test]
 fn clocks_order_edits_and_survive_a_round_trip() {
     use crate::account::sync::store::Hlc;
     let a = Hlc::next(None, 1_000, "dev1");
