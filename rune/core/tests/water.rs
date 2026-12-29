@@ -842,6 +842,41 @@ fn timed_nudges_never_stack_or_queue_and_turning_timed_off_retires_the_card() {
 }
 
 #[test]
+fn missing_and_malformed_preferences_fall_back_independently() {
+    let mut db = Connection::open_in_memory().unwrap();
+    work_time_core::db::migrate(&mut db).unwrap();
+    db.execute_batch(
+        "INSERT INTO meta (key, value) VALUES
+            ('water_interval_min', '90'), ('water_target', '13'), ('water_timed_min', '30min')",
+    )
+    .unwrap();
+    assert_eq!(
+        work_time_core::water::settings(&db).unwrap(),
+        WaterSettings {
+            enabled: true,
+            interval_min: 90,
+            target: None,
+            timed_min: None,
+        }
+    );
+    db.execute_batch(
+        "INSERT OR REPLACE INTO meta (key, value) VALUES
+            ('water_enabled', 'yes'), ('water_interval_min', '30'),
+            ('water_target', '4'), ('water_timed_min', '90')",
+    )
+    .unwrap();
+    assert_eq!(
+        work_time_core::water::settings(&db).unwrap(),
+        WaterSettings {
+            enabled: false,
+            interval_min: 60,
+            target: Some(4),
+            timed_min: Some(90),
+        }
+    );
+}
+
+#[test]
 fn timed_settings_validate_persist_and_keep_the_break_opt_out() {
     let path = temp_db("settings");
     {

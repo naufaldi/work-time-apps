@@ -455,20 +455,30 @@ fn next_in_hours(window: Option<(i64, i64)>, due: i64, now: i64) -> i64 {
 }
 
 pub fn settings(conn: &Connection) -> CmdResult<WaterSettings> {
-    let d = WaterSettings::default();
-    let enabled = meta(conn, "water_enabled")?.map_or(d.enabled, |v| v == "1");
-    let interval_min = meta_num::<i64>(conn, "water_interval_min")?
-        .filter(|v| INTERVALS_MIN.contains(v))
-        .unwrap_or(d.interval_min);
-    let target = meta_num::<i64>(conn, "water_target")?.filter(|v| (1..=TARGET_MAX).contains(v));
-    let timed_min =
-        meta_num::<i64>(conn, "water_timed_min")?.filter(|v| TIMED_INTERVALS_MIN.contains(v));
-    Ok(WaterSettings {
-        enabled,
-        interval_min,
-        target,
-        timed_min,
-    })
+    let mut stmt = conn.prepare_cached(
+        "SELECT (SELECT value FROM meta WHERE key = 'water_enabled'),
+                (SELECT value FROM meta WHERE key = 'water_interval_min'),
+                (SELECT value FROM meta WHERE key = 'water_target'),
+                (SELECT value FROM meta WHERE key = 'water_timed_min')",
+    )?;
+    Ok(stmt.query_row([], |row| {
+        let defaults = WaterSettings::default();
+        let number = |i: usize| -> rusqlite::Result<Option<i64>> {
+            Ok(row
+                .get::<_, Option<String>>(i)?
+                .and_then(|v| v.parse().ok()))
+        };
+        Ok(WaterSettings {
+            enabled: row
+                .get::<_, Option<String>>(0)?
+                .map_or(defaults.enabled, |v| v == "1"),
+            interval_min: number(1)?
+                .filter(|v| INTERVALS_MIN.contains(v))
+                .unwrap_or(defaults.interval_min),
+            target: number(2)?.filter(|v| (1..=TARGET_MAX).contains(v)),
+            timed_min: number(3)?.filter(|v| TIMED_INTERVALS_MIN.contains(v)),
+        })
+    })?)
 }
 
 /// Saves the settings. Turning break reminders off retires any open break card, and turning
