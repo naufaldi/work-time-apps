@@ -420,13 +420,14 @@ impl<H: Host> Authed<'_, H> {
 /// profile that was created before the account's last deletion is told the account was
 /// deleted instead of uploading its old work into the generation that followed it.
 fn ensure_epoch<H: Host>(
-    host: &H,
+    bound: Option<i64>,
     authed: &mut Authed<'_, H>,
     transport: &HttpTransport,
 ) -> Result<i64, CycleError> {
-    if let Some(bound) = db(host, |c| store::epoch(c))? {
+    if let Some(bound) = bound {
         return Ok(bound);
     }
+    let host = authed.host;
     let info = authed.call(None, |t| transport.account(t))?;
     if let Some(deleted) = info.deleted_at {
         let created = db(host, |c| store::created_at(c))?.unwrap_or(0);
@@ -457,11 +458,17 @@ pub fn run_cycle<H: Host>(
     pull: bool,
     now: i64,
 ) -> Result<CycleReport, CycleError> {
-    if db(host, |c| store::account_deleted(c))? {
+    let account = host.account_id();
+    let deleted = db(host, |c| {
+        let deleted = store::account_deleted(c)?;
+        if !deleted {
+            store::stamp(c, account)?;
+        }
+        Ok(deleted)
+    })?;
+    if deleted {
         return Err(CycleError::AccountDeleted);
     }
-    let account = host.account_id().to_string();
-    db(host, |c| store::stamp(c, &account))?;
     let tokens = host.tokens().ok_or(CycleError::NeedsSignIn)?;
     let mut authed = Authed {
         host,
@@ -471,17 +478,11 @@ pub fn run_cycle<H: Host>(
     if authed.tokens.expires_at.is_some_and(|t| t <= now + 60_000) {
         authed.renew()?;
     }
-    let device: String = db(host, |c| {
-        Ok(
-            c.query_row("SELECT value FROM meta WHERE key = 'device_id'", [], |r| {
-                r.get(0)
-            })?,
-        )
-    })?;
-    let epoch = ensure_epoch(host, &mut authed, transport)?;
+    let (device, bound) = db(host, |c| Ok((store::device_id(c)?, store::epoch(c)?)))?;
+    let epoch = ensure_epoch(bound, &mut authed, transport)?;
     let mut report = CycleReport::default();
     loop {
-        let ops = db(host, |c| store::outbox(c, &account, PUSH_BATCH))?;
+        let ops = db(host, |c| store::outbox(c, account, PUSH_BATCH))?;
         if ops.is_empty() {
             break;
         }
@@ -511,7 +512,7 @@ pub fn run_cycle<H: Host>(
                 return Err(CycleError::Rejected("the service went back in time".into()));
             }
             report.applied += db(host, |c| {
-                store::apply_page(c, &account, &page.records, page.cursor)
+                store::apply_page(c, account, &page.records, page.cursor)
             })?;
             if !page.more || page.cursor == after {
                 break;
@@ -550,7 +551,7 @@ pub fn delete_account<H: Host>(
     if authed.tokens.expires_at.is_some_and(|t| t <= now + 60_000) {
         authed.renew()?;
     }
-    let epoch = ensure_epoch(host, &mut authed, transport)?;
+    let epoch = ensure_epoch(db(host, |c| store::epoch(c))?, &mut authed, transport)?;
     let request = db(host, |c| store::delete_request(c))?;
     authed.call(Some(epoch), |t| {
         transport.delete_account(t, Some(epoch), &request)

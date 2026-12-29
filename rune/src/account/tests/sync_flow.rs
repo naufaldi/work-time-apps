@@ -475,6 +475,18 @@ fn another_account_never_sees_or_receives_this_accounts_work() {
 }
 
 #[test]
+fn edits_on_a_deleted_profile_are_not_queued_for_upload() {
+    let f = fixture();
+    let mut mac = device(&f, "user_ana", f.sign_in("user_ana"));
+    store::set_account_deleted(&store::open(&mac.db).unwrap()).unwrap();
+    mac.engine.task_create(T0, "Local only", None).unwrap();
+
+    assert_eq!(mac.sync(), Err(CycleError::AccountDeleted));
+    assert_eq!(mac.count("SELECT COUNT(*) FROM sync_outbox"), 0);
+    assert_eq!(mac.pending(), 1);
+}
+
+#[test]
 fn a_sync_that_outlives_its_account_changes_nothing() {
     let f = fixture();
     let (mut mac, win) = pair(&f, "user_ana");

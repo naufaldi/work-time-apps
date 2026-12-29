@@ -131,9 +131,9 @@ pub fn open(path: &Path) -> StoreResult<Connection> {
     Ok(conn)
 }
 
-fn device_id(tx: &Transaction<'_>) -> StoreResult<String> {
+pub(super) fn device_id(conn: &Connection) -> StoreResult<String> {
     Ok(
-        tx.query_row("SELECT value FROM meta WHERE key = 'device_id'", [], |r| {
+        conn.query_row("SELECT value FROM meta WHERE key = 'device_id'", [], |r| {
             r.get(0)
         })?,
     )
