@@ -512,7 +512,11 @@ pub fn run_cycle<H: Host>(
                 return Err(CycleError::Rejected("the service went back in time".into()));
             }
             report.applied += db(host, |c| {
-                store::apply_page(c, account, &page.records, page.cursor)
+                if page.records.is_empty() && !page.more && page.cursor == after {
+                    store::apply_unchanged_page(c, account, after)
+                } else {
+                    store::apply_page(c, account, &page.records, page.cursor)
+                }
             })?;
             if !page.more || page.cursor == after {
                 break;
