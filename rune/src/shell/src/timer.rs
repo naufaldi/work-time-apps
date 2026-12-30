@@ -107,19 +107,21 @@ impl Timer {
         &mut self,
         f: impl FnOnce(&mut Engine, i64) -> CmdResult<Vec<Alert>>,
     ) -> CmdResult<Snapshot> {
-        self.apply_outcome(|e, now| commands::apply(e, now, f))
+        self.apply_outcome(|e, now| commands::apply(e, now, f), Snapshot::clone)
     }
 
-    fn apply_outcome(
+    fn apply_outcome<T>(
         &mut self,
         f: impl FnOnce(&mut Engine, i64) -> CmdResult<Outcome>,
-    ) -> CmdResult<Snapshot> {
+        answer: impl FnOnce(&Snapshot) -> T,
+    ) -> CmdResult<T> {
         let now = self.now();
         let Outcome { alerts, snapshot } = f(&mut self.engine, now)?;
         self.deliver(&alerts);
         self.published += 1;
-        (self.publish)(Published::Snapshot(Box::new(snapshot.clone())));
-        Ok(snapshot)
+        let result = answer(&snapshot);
+        (self.publish)(Published::Snapshot(Box::new(snapshot)));
+        Ok(result)
     }
 
     /// How many snapshots this timer has published.
@@ -141,7 +143,7 @@ impl Timer {
     /// now with the last time it was alive, so a sleep longer than the gap threshold during a
     /// running focus becomes the keep/discard question, and due ends fire once.
     pub fn tick(&mut self) -> CmdResult<Snapshot> {
-        self.apply(|e, now| e.tick(now))
+        self.apply_outcome(commands::tick, Snapshot::clone)
     }
 
     /// Runs a read on the engine without publishing (History's week, an export, the phase).
@@ -372,10 +374,12 @@ fn run(mut timer: Timer, rx: Receiver<Cmd>) {
         let wait = due.saturating_duration_since(Instant::now());
         match rx.recv_timeout(wait) {
             Ok(Cmd::Apply(f, reply)) => {
-                let out = timer.apply_outcome(f).map(|snapshot| Answer {
-                    published: timer.published(),
-                    snapshot,
-                });
+                let out = timer
+                    .apply_outcome(f, Snapshot::clone)
+                    .map(|snapshot| Answer {
+                        published: timer.published(),
+                        snapshot,
+                    });
                 if let (Err(e), None) = (&out, &reply) {
                     timer.fail(e);
                 }
@@ -394,8 +398,8 @@ fn run(mut timer: Timer, rx: Receiver<Cmd>) {
                     timer.fail(&e);
                 }
             }
-            Ok(Cmd::Reconcile) => {
-                let _ = timer.tick();
+            Ok(Cmd::Reconcile) | Err(RecvTimeoutError::Timeout) => {
+                let _ = timer.apply_outcome(commands::tick, |_| ());
                 due = Instant::now() + TICK;
             }
             Ok(Cmd::QuitRequest) => timer.quit_request(),
@@ -410,10 +414,6 @@ fn run(mut timer: Timer, rx: Receiver<Cmd>) {
                 let _ = timer.confirm_quit();
                 let _ = reply.send(());
                 return;
-            }
-            Err(RecvTimeoutError::Timeout) => {
-                let _ = timer.tick();
-                due = Instant::now() + TICK;
             }
             Err(RecvTimeoutError::Disconnected) => return,
         }
