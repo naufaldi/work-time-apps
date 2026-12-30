@@ -2,7 +2,7 @@
 # Isolated native smoke for the packaged macOS DMG: mounts it, copies the app out, opens it through
 # LaunchServices on a fresh profile, quits and relaunches it, then upgrades a profile written by the
 # previous public app. Never touches /Applications or the real app data folder.
-# Usage: macos-smoke.sh <dmg> <previous dmg> <work dir> <evidence dir>
+# Usage: macos-smoke.sh <dmg> <previous dmg> <work dir> <evidence dir> <previous schema> <new schema>
 set -euo pipefail
 DMG=$(realpath "$1")
 PREVIOUS=$(realpath "$2")
@@ -10,6 +10,8 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$3" "$4"
 WORK=$(realpath "$3")
 OUT=$(realpath "$4")
+OLD_SCHEMA=$5
+NEW_SCHEMA=$6
 PID=""
 MOUNT=""
 pass=0
@@ -35,18 +37,24 @@ install() {
   MOUNT=""
   codesign --verify --deep --strict "$2/Work Time.app"
 }
-app_pid() { pgrep -f "^$1/Contents/MacOS/work-time" | head -1 || true; }
+app_pid() { pgrep -f "^$1/Contents/MacOS/work-time" || true; }
 windows() { "$WORK/macos-app" windows "$PID"; }
 running() { kill -0 "$PID" 2>/dev/null; }
 launch() {
+  [ -z "$(app_pid "$1")" ] || die "$3 was already running"
   open -n --env "WORK_TIME_DATA_DIR=$2" "$1"
   wait_for '[ -n "$(app_pid "'"$1"'")" ]' || die "$3 did not start"
   PID=$(app_pid "$1")
+  [[ "$PID" =~ ^[0-9]+$ ]] || die "$3 started more than once: $PID"
   wait_for '[ -n "$(windows)" ]' || die "$3 opened no window"
   sleep 3
   running || die "$3 stopped after opening"
-  echo "$3 window: $(windows | head -1)"
-  screencapture -x -o -l"$(windows | head -1 | cut -d' ' -f1)" "$OUT/$4" || true
+  local window
+  window=$(windows | head -1)
+  [ -n "$window" ] || die "$3 closed its window"
+  echo "$3 window: $window"
+  screencapture -x -o -l"${window%% *}" "$OUT/$4" || die "$3 window could not be captured"
+  [ -s "$OUT/$4" ] || die "$3 window capture is empty"
 }
 quit() {
   "$WORK/macos-app" quit "$PID"
@@ -57,6 +65,8 @@ sql() { sqlite3 "$1/profiles/local/work-time.db" "$2"; }
 version() { sql "$1" "PRAGMA user_version"; }
 schema() { sql "$1" "SELECT type, name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name"; }
 records() {
+  echo "[meta]"
+  sql "$1" "SELECT key, value FROM meta WHERE key IN ('device_id', 'created_at') ORDER BY key"
   for table in tasks sessions segments gaps breaks water sync_dirty; do
     echo "[$table]"
     sql "$1" "SELECT * FROM $table ORDER BY 1, 2, 3"
@@ -73,6 +83,7 @@ FRESH="$WORK/fresh-data"
 mkdir -p "$FRESH"
 launch "$NEW" "$FRESH" "the new app" macos-fresh.png
 [ "$(sql "$FRESH" "PRAGMA integrity_check")" = ok ] || die "the fresh profile is damaged"
+[ "$(version "$FRESH")" = "$NEW_SCHEMA" ] || die "a fresh profile is not at schema $NEW_SCHEMA"
 ok "the copied app opens a window on a fresh profile"
 quit "the new app"
 ok "the app quits when asked"
@@ -81,7 +92,7 @@ DATA="$WORK/upgrade-data"
 mkdir -p "$DATA"
 launch "$OLD" "$DATA" "the previous app" macos-previous.png
 quit "the previous app"
-before=$(version "$DATA")
+[ "$(version "$DATA")" = "$OLD_SCHEMA" ] || die "the previous profile is not at schema $OLD_SCHEMA"
 now=$(($(date +%s) * 1000))
 sql "$DATA" "
 INSERT INTO tasks (id, title, estimate, created_at, done_at) VALUES
@@ -101,16 +112,18 @@ INSERT INTO water (id, at, kind, ml) VALUES ('smoke-water', $now - 4000000, 'dra
 "
 records "$DATA" >"$WORK/before.txt"
 grep -q smoke-water "$WORK/before.txt" || die "the previous profile was not filled"
+[ "$(grep -cE '^(device_id|created_at)\|.' "$WORK/before.txt")" = 2 ] || die "the previous profile has no identity"
 
 launch "$NEW" "$DATA" "the upgraded app" macos-upgraded.png
 quit "the upgraded app"
 records "$DATA" >"$WORK/after.txt"
 diff "$WORK/before.txt" "$WORK/after.txt" || die "the upgrade changed saved records"
 [ "$(sql "$DATA" "PRAGMA integrity_check")" = ok ] || die "the upgraded profile is damaged"
-[ -z "$(sql "$DATA" "PRAGMA foreign_key_check")" ] || die "the upgraded profile has broken links"
-[ "$(version "$DATA")" = "$(version "$FRESH")" ] || die "the profile was not upgraded"
+links=$(sql "$DATA" "PRAGMA foreign_key_check") || die "the profile links could not be checked"
+[ -z "$links" ] || die "the upgraded profile has broken links"
+[ "$(version "$DATA")" = "$NEW_SCHEMA" ] || die "the profile was not upgraded to schema $NEW_SCHEMA"
 [ "$(schema "$DATA")" = "$(schema "$FRESH")" ] || die "the upgraded profile differs from a new one"
-ok "a profile from the previous app keeps every record (schema $before to $(version "$DATA"))"
+ok "a profile from the previous app keeps every record and its identity (schema $OLD_SCHEMA to $NEW_SCHEMA)"
 
 launch "$NEW" "$DATA" "the reopened app" macos-reopened.png
 quit "the reopened app"

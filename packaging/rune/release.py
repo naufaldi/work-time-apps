@@ -43,6 +43,7 @@ RELEASE_HIGHLIGHTS = {
 RELEASE_HIGHLIGHT_INTROS = {
     "0.1.0-alpha.4": "The seven audit fixes in this build:",
 }
+NO_UPDATE_CHECK = {"0.1.0-alpha.4", "0.1.0-alpha.5"}
 DEFAULT_HIGHLIGHT_INTRO = "Highlights in this alpha build:"
 
 
@@ -87,6 +88,12 @@ def install_notes(version, publisher_subject=None):
 
 Windows release builds use the GUI subsystem (no console window), and the optional per-user setup adds Start menu shortcuts.
 """
+    updates = (
+        "There are no auto-updates."
+        if version in NO_UPDATE_CHECK
+        else "Nothing installs updates by itself: an installed Windows copy only shows "
+        "that a newer version is out."
+    )
     if publisher_subject is None:
         windows_setup_signing = "Not code-signed."
         windows_exe_signing = "Not code-signed."
@@ -97,9 +104,7 @@ Windows release builds use the GUI subsystem (no console window), and the option
         )
         windows_signing_limits = (
             "Windows is unsigned and macOS is ad hoc signed only (not notarized); "
-            "Linux is unsigned. Nothing installs updates by itself: an installed Windows "
-            "copy only shows that a newer version is out. Keep backups of your Work Time "
-            "data."
+            f"Linux is unsigned. {updates} Keep backups of your Work Time data."
         )
     else:
         windows_setup_signing = f"Authenticode-signed by {publisher_subject}."

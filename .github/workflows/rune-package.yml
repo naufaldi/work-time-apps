@@ -920,7 +920,7 @@ jobs:
           previous="$RUNNER_TEMP/previous.dmg"
           curl -fsSL -o "$previous" https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.5/WorkTime-0.1.0-alpha.5-macos-arm64.dmg
           echo "af23d9e4e59c9f89654428bc5f0f353e91c098af6b10e20cd2cef82b905645ae  $previous" | shasum -a 256 -c -
-          bash packaging/rune/macos-smoke.sh rune-bundle-out/work-time-macos-aarch64.dmg "$previous" "$RUNNER_TEMP/macos-smoke" rune-bundle-out/macos-smoke 2>&1 | tee rune-bundle-out/macos-smoke.txt
+          bash packaging/rune/macos-smoke.sh rune-bundle-out/work-time-macos-aarch64.dmg "$previous" "$RUNNER_TEMP/macos-smoke" rune-bundle-out/macos-smoke 8 10 2>&1 | tee rune-bundle-out/macos-smoke.txt
 
       - name: Upload macOS app window evidence
         if: ${{ always() }}

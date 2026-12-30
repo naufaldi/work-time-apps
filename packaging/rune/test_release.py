@@ -218,9 +218,14 @@ class ReleaseAssets(unittest.TestCase):
         self.assertIn("The seven audit fixes in this build:", alpha4)
         for fix in ALPHA4_FIXES:
             self.assertIn(fix, alpha4)
-        for highlight in HIGHLIGHTS:
+        for highlight in HIGHLIGHTS + ALPHA5_HIGHLIGHTS:
             self.assertNotIn(highlight, alpha4)
         alpha5 = release.install_notes("0.1.0-alpha.5")
+        self.assertIn("Highlights in this alpha build:", alpha5)
+        self.assertNotIn("The seven audit fixes in this build:", alpha5)
+        for older in (alpha4, alpha5):
+            self.assertIn("There are no auto-updates.", older)
+            self.assertNotIn("Nothing installs updates by itself", older)
         for highlight in ALPHA5_HIGHLIGHTS:
             self.assertIn(highlight, alpha5)
         for highlight in HIGHLIGHTS:
@@ -232,7 +237,7 @@ class ReleaseAssets(unittest.TestCase):
             self.assertNotIn(highlight, alpha6)
         other = release.install_notes("1.2.3-rc.1")
         self.assertNotIn("What's new in this alpha", other)
-        for highlight in HIGHLIGHTS:
+        for highlight in HIGHLIGHTS + ALPHA5_HIGHLIGHTS:
             self.assertNotIn(highlight, other)
         self.assertIn("Windows x64 setup (recommended)", other)
 
