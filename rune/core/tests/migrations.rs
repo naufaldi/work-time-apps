@@ -13,6 +13,8 @@ use work_time_core::engine::{local_day, Engine};
 use baseline_migrations::BASELINE;
 
 const MIN: i64 = 60_000;
+const V9: &str =
+    "CREATE INDEX water_open ON water(break_id, at) WHERE kind = 'nudge' AND answer IS NULL";
 
 /// Local wall time on 2026-12-14, so every row stays on one local day in any zone.
 fn at(h: u32, m: u32) -> i64 {
@@ -51,7 +53,7 @@ fn has_column(conn: &Connection, table: &str, column: &str) -> bool {
 fn baseline_copy(path: &Path, version: usize) {
     let mut conn = Connection::open(path).unwrap();
     conn.pragma_update(None, "foreign_keys", "ON").unwrap();
-    for (i, sql) in BASELINE.iter().enumerate().take(version) {
+    for (i, sql) in BASELINE.into_iter().chain([V9]).enumerate().take(version) {
         let tx = conn.transaction().unwrap();
         if i == 6 && !has_column(&tx, "tasks", "archived_at") {
             tx.execute_batch("ALTER TABLE tasks ADD COLUMN archived_at INTEGER;")
@@ -195,8 +197,8 @@ fn a_fresh_database_has_the_schema_the_baseline_migrations_build() {
     Engine::open(&core, at(9, 0)).unwrap();
 
     assert_eq!(user_version(&baseline), 8);
-    assert_eq!(user_version(&core), 9);
-    assert_eq!(with_open_nudges(schema(&baseline)), schema(&core));
+    assert_eq!(user_version(&core), 10);
+    assert_eq!(upgraded_schema(schema(&baseline)), schema(&core));
     let objects: Vec<String> = schema(&core).into_iter().map(|(_, name, _)| name).collect();
     for expected in [
         "tasks",
@@ -228,7 +230,7 @@ fn a_fresh_database_has_the_schema_the_baseline_migrations_build() {
 fn a_copy_from_every_earlier_version_upgrades_with_every_row_kept() {
     let fresh = temp_dir("reference").join("fresh.db");
     Engine::open(&fresh, at(9, 0)).unwrap();
-    for version in 1..=8 {
+    for version in 1..=9 {
         let dir = temp_dir(&format!("v{version}"));
         let db = dir.join("work-time.db");
         baseline_copy(&db, version);
@@ -249,7 +251,7 @@ fn a_copy_from_every_earlier_version_upgrades_with_every_row_kept() {
 
         let engine = Engine::open(&db, at(11, 10)).unwrap();
 
-        assert_eq!(user_version(&db), 9, "version {version} reached 9");
+        assert_eq!(user_version(&db), 10, "version {version} reached 10");
         assert_eq!(schema(&db), schema(&fresh), "schema from v{version}");
         for (table, n) in &rows {
             assert_eq!(count(&db, table), *n, "{table} in v{version}");
@@ -354,13 +356,17 @@ fn dirty_before(dir: &Path, version: usize) -> Vec<(String, String, String)> {
     dirty(&copy)
 }
 
-fn with_open_nudges(mut objects: Vec<(String, String, String)>) -> Vec<(String, String, String)> {
-    objects.push((
-        "index".into(),
-        "water_open".into(),
-        "CREATE INDEX water_open ON water(break_id, at) WHERE kind = 'nudge' AND answer IS NULL"
-            .into(),
-    ));
+fn upgraded_schema(mut objects: Vec<(String, String, String)>) -> Vec<(String, String, String)> {
+    objects.push(("index".into(), "water_open".into(), V9.into()));
+    let index = objects
+        .iter_mut()
+        .find(|(_, name, _)| name == "segments_session")
+        .unwrap();
+    assert_eq!(
+        index.2,
+        "CREATE INDEX segments_session ON segments(session_id)"
+    );
+    index.2 = "CREATE INDEX segments_session ON segments(session_id, end)".into();
     objects.sort();
     objects
 }
@@ -375,8 +381,8 @@ fn a_current_baseline_copy_opens_unchanged() {
     let engine = Engine::open(&db, at(11, 10)).unwrap();
     drop(engine);
 
-    assert_eq!(user_version(&db), 9);
-    assert_eq!(schema(&db), with_open_nudges(before.0));
+    assert_eq!(user_version(&db), 10);
+    assert_eq!(schema(&db), upgraded_schema(before.0));
     let upgraded = schema(&db);
     Engine::open(&db, at(11, 11)).unwrap();
     assert_eq!(schema(&db), upgraded);
@@ -398,7 +404,30 @@ fn a_failed_open_nudge_index_leaves_version_eight_retryable() {
     assert_eq!((schema(&db), dirty(&db), count(&db, "water")), before);
     conn.execute_batch("DROP TABLE water_open").unwrap();
     Engine::open(&db, at(11, 10)).unwrap();
+    assert_eq!(user_version(&db), 10);
+}
+
+#[test]
+fn a_failed_segment_rebuild_restores_the_old_index_until_retry() {
+    let db = temp_dir("segment-retry").join("work-time.db");
+    baseline_copy(&db, 9);
+    let conn = Connection::open(&db).unwrap();
+    conn.execute_batch("ALTER TABLE segments RENAME COLUMN end TO old_end")
+        .unwrap();
+    let before = (schema(&db), dirty(&db), count(&db, "segments"));
+    assert!(Engine::open(&db, at(11, 10)).is_err());
     assert_eq!(user_version(&db), 9);
+    assert_eq!((schema(&db), dirty(&db), count(&db, "segments")), before);
+    conn.execute_batch("ALTER TABLE segments RENAME COLUMN old_end TO end")
+        .unwrap();
+    Engine::open(&db, at(11, 10)).unwrap();
+    assert_eq!(user_version(&db), 10);
+    let upgraded = schema(&db);
+    conn.pragma_update(None, "user_version", 9).unwrap();
+    Engine::open(&db, at(11, 10)).unwrap();
+    assert_eq!(user_version(&db), 10);
+    assert_eq!(schema(&db), upgraded);
+    assert_eq!(dirty(&db), before.1);
 }
 
 #[test]
@@ -414,7 +443,7 @@ fn a_copy_that_already_has_the_archive_column_upgrades_without_adding_it_twice()
         .unwrap();
 
     let engine = Engine::open(&db, at(11, 10)).unwrap();
-    assert_eq!(user_version(&db), 9);
+    assert_eq!(user_version(&db), 10);
     assert_eq!(count(&db, "tasks"), 2);
     let snap = engine.snapshot(at(11, 10)).unwrap();
     assert_eq!(snap.tasks.len(), 2, "both to-dos are still in Today");
