@@ -53,8 +53,21 @@ launch() {
   window=$(windows | head -1)
   [ -n "$window" ] || die "$3 closed its window"
   echo "$3 window: $window"
-  screencapture -x -o -l"${window%% *}" "$OUT/$4" || die "$3 window could not be captured"
-  [ -s "$OUT/$4" ] || die "$3 window capture is empty"
+  capture "$3" "$4"
+}
+capture() {
+  local window
+  window=$(windows | head -1)
+  [ -n "$window" ] || die "$1 has no window to capture"
+  screencapture -x -o -l"${window%% *}" "$OUT/$2" || die "$1 window could not be captured"
+  [ -s "$OUT/$2" ] || die "$1 window capture is empty"
+}
+# The window buttons leave the header's controls clear, and both work with the pointer.
+header() {
+  local failed=""
+  "$WORK/macos-app" header "$PID" "$1" "$2" || failed=yes
+  capture "the $1 wide window" "macos-header-$1.png"
+  [ -z "$failed" ] || HEADER_FAILED=yes
 }
 quit() {
   "$WORK/macos-app" quit "$PID"
@@ -126,6 +139,11 @@ links=$(sql "$DATA" "PRAGMA foreign_key_check") || die "the profile links could 
 ok "a profile from the previous app keeps every record and its identity (schema $OLD_SCHEMA to $NEW_SCHEMA)"
 
 launch "$NEW" "$DATA" "the reopened app" macos-reopened.png
+HEADER_FAILED=""
+header 1024 640
+header 720 520
+[ -z "$HEADER_FAILED" ] || die "the header and the window buttons get in each other's way"
+ok "Today, History and the window buttons work at 1024 and the minimum width"
 quit "the reopened app"
 records "$DATA" | diff "$WORK/before.txt" - || die "reopening changed saved records"
 ok "the upgraded profile reopens unchanged"

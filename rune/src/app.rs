@@ -27,9 +27,12 @@ pub const NARROW: f32 = 720.0;
 const WIDE_WITH_UPDATE: f32 = 1420.0;
 const TIGHT_WITH_UPDATE: f32 = 820.0;
 
-/// The bar's height at this window width.
-fn bar_height(s: &AppState, ui: &Ui) -> f32 {
-    if ui.width <= NARROW || (ui.width <= TIGHT_WITH_UPDATE && updates::shown(&s.updates)) {
+/// The bar's height at this window width. On macOS the window's own buttons sit over the bar's
+/// leading edge, and `buttons` ([`Cx::titlebar_inset`]) is how far they reach; it is 0 in full
+/// screen and on other platforms.
+fn bar_height(s: &AppState, ui: &Ui, buttons: f32) -> f32 {
+    let width = ui.width - buttons;
+    if width <= NARROW || (width <= TIGHT_WITH_UPDATE && updates::shown(&s.updates)) {
         2.0 * BAR_HEIGHT
     } else {
         BAR_HEIGHT
@@ -64,7 +67,8 @@ fn activity_body(s: &AppState, cx: &mut Cx<AppState>) -> El {
 /// Scene lays out for the height it gets: the window less the narrow bar's second row.
 fn scene_body(s: &AppState, cx: &mut Cx<AppState>) -> El {
     let mut ui = Ui::install(cx);
-    ui.height = (ui.height - (bar_height(s, &ui) - BAR_HEIGHT)).max(0.0);
+    let below = bar_height(s, &ui, cx.titlebar_inset()) - BAR_HEIGHT;
+    ui.height = (ui.height - below).max(0.0);
     scene::view(s, &ui)
 }
 
@@ -90,11 +94,12 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     let mut layer = Vec::new();
     let on_scene = s.surface == Surface::Scene && s.snapshot().is_some();
     let full = under_bar(s);
+    let height = bar_height(s, &ui, cx.titlebar_inset());
     let bar = header(s, cx, &ui, on_scene, &mut layer);
     let body = body(s, cx);
     let mut app = col().key("app").w_full().h_full().fill(ui.c.paper);
     if full {
-        let below = bar_height(s, &ui) - BAR_HEIGHT;
+        let below = height - BAR_HEIGHT;
         app = app
             .child(
                 body.absolute(0.0, below)
@@ -113,14 +118,14 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         layer.push(
             col()
                 .key("notice-layer")
-                .absolute(0.0, bar_height(s, &ui))
+                .absolute(0.0, height)
                 .w_full()
                 .child(notice_bar(notice, &ui)),
         );
     }
     if let Some(snap) = s.snapshot() {
         if s.surface != Surface::Water {
-            water::overlay(s, &ui, &mut layer);
+            water::overlay(s, &ui, height, &mut layer);
         }
         if snap.phase == "gapPending" {
             layer.push(gap_prompt(snap, &ui));
@@ -190,13 +195,17 @@ fn header(s: &AppState, cx: &mut Cx<AppState>, ui: &Ui, on_scene: bool, layer: &
     let sky = Sky::of(mood(s.snapshot()));
     let ink = if on_scene { sky.ink } else { c.ink };
     let update = updates::shown(&s.updates);
-    let wide = ui.width > if update { WIDE_WITH_UPDATE } else { 1240.0 };
-    let narrow = bar_height(s, ui) > BAR_HEIGHT;
+    let buttons = cx.titlebar_inset();
+    let width = ui.width - buttons;
+    let wide = width > if update { WIDE_WITH_UPDATE } else { 1240.0 };
+    let narrow = bar_height(s, ui, buttons) > BAR_HEIGHT;
+    let pad = if wide { 18.0 } else { 12.0 };
     let mut bar = row()
         .key("bar/row")
         .w_full()
         .h(BAR_HEIGHT)
-        .px(if wide { 18.0 } else { 12.0 })
+        .pl(if narrow { 0.0 } else { buttons } + pad)
+        .pr(pad)
         .gap(if wide { 14.0 } else { 10.0 })
         .items_center();
     if wide {
@@ -244,7 +253,8 @@ fn header(s: &AppState, cx: &mut Cx<AppState>, ui: &Ui, on_scene: bool, layer: &
                 .key("bar/switch")
                 .w_full()
                 .h(BAR_HEIGHT)
-                .px(12.0)
+                .pl(buttons + 12.0)
+                .pr(12.0)
                 .items_center()
                 .child(switch),
         )
@@ -277,7 +287,7 @@ fn header(s: &AppState, cx: &mut Cx<AppState>, ui: &Ui, on_scene: bool, layer: &
         .gap(4.0)
         .child(el().size(9.0, 9.0).radius(4.5).fill(c.pip).a11y_hidden())
         .child(
-            text(if wide || (!update && ui.width > 1000.0) {
+            text(if wide || (!update && width > 1000.0) {
                 format!("{n} {noun} today")
             } else {
                 n.to_string()
@@ -291,7 +301,7 @@ fn header(s: &AppState, cx: &mut Cx<AppState>, ui: &Ui, on_scene: bool, layer: &
         bar = bar.child(el().grow(1.0));
     }
     bar = bar.children(updates::chip(s, ui, layer));
-    bar = bar.child(mini_button(ui, on_scene));
+    bar = bar.child(mini_button(ui, width, on_scene));
     bar = bar.child(notifications::bell(s, ui, layer));
     if s.snapshot().is_some() {
         bar = bar.child(water::header(s, ui));
@@ -303,9 +313,9 @@ fn header(s: &AppState, cx: &mut Cx<AppState>, ui: &Ui, on_scene: bool, layer: &
 }
 
 /// The header button that opens the mini window (US-122).
-fn mini_button(ui: &Ui, on_scene: bool) -> El {
+fn mini_button(ui: &Ui, bar_width: f32, on_scene: bool) -> El {
     let c = ui.c;
-    let labelled = ui.width > 1100.0;
+    let labelled = bar_width > 1100.0;
     let side = ui.target(34.0);
     let mut face = row()
         .key("mini-open")

@@ -1479,6 +1479,48 @@ fn the_water_card_at_a_break_shows_on_today_and_drank_logs_without_touching_the_
 }
 
 #[test]
+fn the_water_card_stays_below_a_two_row_bar() {
+    let mut rig = launch();
+    rig.timer()
+        .apply_wait(|e, now| e.start_focus(now, None))
+        .unwrap();
+    rig.advance(25 * MIN);
+    rig.timer().apply_wait(|e, now| e.start_break(now)).unwrap();
+    rig.sync();
+    for (width, buttons, bar) in [
+        (1024.0, 0.0, 56.0),
+        (760.0, 0.0, 56.0),
+        (760.0, 61.0, 112.0),
+        (720.0, 0.0, 112.0),
+    ] {
+        rig.rt.set_viewport((width, crate::app::MIN_SIZE.1), 1.0);
+        rig.rt.set_titlebar_inset(buttons);
+        for tab in ["Today", "Scene", "Water"] {
+            click(&mut rig, "radio", tab);
+            rig.settle();
+            let card = rig
+                .rt
+                .elements()
+                .into_iter()
+                .find(|e| {
+                    !e.exiting
+                        && e.role == "region"
+                        && e.key
+                            .as_deref()
+                            .is_some_and(|k| k.starts_with("water/nudge/"))
+                })
+                .unwrap();
+            assert_eq!(
+                card.rect[1],
+                bar + 12.0,
+                "{tab} at {width} with {buttons} reserved"
+            );
+        }
+    }
+    rig.quit();
+}
+
+#[test]
 fn scene_and_water_fill_the_window_under_the_bar_as_on_main() {
     let mut rig = launch();
     let top = |rt: &Runtime<AppState>, key: &str| {
@@ -1831,6 +1873,71 @@ fn bar_controls_are_clear(rig: &Rig, width: f32) {
             );
         }
     }
+}
+
+#[test]
+fn the_bar_leaves_room_for_the_macos_window_buttons() {
+    const BUTTONS: f32 = 70.0;
+    let mut rig = launch();
+    signed_in(&mut rig, crate::account::sync::SyncStatus::Synced, None);
+    let tab = |rig: &Rig, name: &str| {
+        rig.rt
+            .elements()
+            .into_iter()
+            .find(|e| !e.exiting && e.role == "radio" && e.accessible_name.as_deref() == Some(name))
+            .unwrap()
+            .rect
+    };
+    let controls = |rig: &Rig| -> Vec<[f32; 4]> {
+        rig.rt
+            .elements()
+            .into_iter()
+            .filter(|e| {
+                !e.exiting
+                    && e.rect[2] > 0.0
+                    && e.rect[1] < 2.0 * crate::app::BAR_HEIGHT
+                    && e.key.as_deref().is_some_and(|k| {
+                        k.starts_with("nav-item")
+                            || k == "mini-open"
+                            || k.starts_with("account")
+                            || k == "brand"
+                    })
+            })
+            .map(|e| e.rect)
+            .collect()
+    };
+    for width in [1440.0, 1311.0, 1100.0, 1024.0, 791.0, 790.0, 721.0, 720.0] {
+        rig.rt.set_viewport((width, crate::app::MIN_SIZE.1), 1.0);
+        rig.rt.set_titlebar_inset(0.0);
+        rig.settle();
+        let without = controls(&rig);
+        rig.rt.set_titlebar_inset(BUTTONS);
+        rig.settle();
+        for [x, y, w, h] in controls(&rig) {
+            assert!(
+                y >= crate::app::BAR_HEIGHT || x >= BUTTONS,
+                "a control at {x},{y} sits under the window buttons at width {width}"
+            );
+            assert!(
+                x + w <= width + 0.5,
+                "a control {w}x{h} leaves width {width}"
+            );
+        }
+        let [today, scene] = ["Today", "Scene"].map(|name| tab(&rig, name));
+        assert!(
+            today[0] + today[2] <= scene[0] + 0.5,
+            "tabs overlap at {width}"
+        );
+        click(&mut rig, "radio", "History");
+        assert_eq!(rig.rt.state.surface, Surface::History);
+        click(&mut rig, "radio", "Today");
+        assert_eq!(rig.rt.state.surface, Surface::Today);
+        // Full screen takes the buttons away, and the bar goes back.
+        rig.rt.set_titlebar_inset(0.0);
+        rig.settle();
+        assert_eq!(controls(&rig), without, "width {width}");
+    }
+    rig.quit();
 }
 
 #[test]

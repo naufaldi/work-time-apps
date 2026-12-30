@@ -114,6 +114,8 @@ impl Rig {
         .expect("the app assembles");
         let mut rt = app.headless_runtime(size, Env::new(false, 1.0));
         rt.verify_memos(MemoVerifyMode::STRICT);
+        // Headless Rune reports room for macOS window buttons; Windows and Linux windows never do.
+        rt.set_titlebar_inset(0.0);
         rt.step_headless(0.0);
         let mut rig = Rig {
             rt,

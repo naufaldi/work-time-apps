@@ -131,8 +131,9 @@ pub fn header<S: Host>(s: &S, ui: &Ui) -> El {
 }
 
 /// The quiet "Water?" card (`.water-nudge`), top right under the bar, while one is open. It
-/// never takes focus and never touches the timer. [`super::overlay`] adds it to the layer.
-pub fn nudge<S: Host>(s: &S, ui: &Ui) -> Option<El> {
+/// never takes focus and never touches the timer. `bar` is how much of the layer the bar covers.
+/// [`super::overlay`] adds it to the layer.
+pub fn nudge<S: Host>(s: &S, ui: &Ui, bar: f32) -> Option<El> {
     let c = &ui.c;
     let w = &s.snapshot().water;
     let n = w.nudge.as_ref()?;
@@ -237,7 +238,7 @@ pub fn nudge<S: Host>(s: &S, ui: &Ui) -> Option<El> {
             .w_full()
             .h_full()
             .items_end()
-            .pt(68.0)
+            .pt(bar + 12.0)
             .pr(18.0)
             .child(card),
     )
