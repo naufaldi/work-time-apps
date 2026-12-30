@@ -453,7 +453,9 @@ fn stamp_tx(tx: &Transaction<'_>, account_id: &str) -> StoreResult<usize> {
     if let Some(h) = &last {
         set_hlc(tx, h)?;
     }
-    tx.execute("DELETE FROM sync_dirty", [])?;
+    if !dirty.is_empty() {
+        tx.execute("DELETE FROM sync_dirty", [])?;
+    }
     let count = ops.len();
     for ((kind, id), fields) in ops {
         let op = Op {

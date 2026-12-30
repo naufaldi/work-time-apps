@@ -222,6 +222,27 @@ fn pair(f: &Fixture, sub: &str) -> (Device, Device) {
 }
 
 #[test]
+fn a_clean_stamp_leaves_the_database_unchanged_but_stale_edits_are_drained() {
+    let f = fixture();
+    let mac = device(&f, "user_ana", f.sign_in("user_ana"));
+    let mut c = store::open(&mac.db).unwrap();
+    store::stamp(&mut c, "user_ana").unwrap();
+    let observer = Connection::open(&mac.db).unwrap();
+    let version = || {
+        observer
+            .query_row("PRAGMA data_version", [], |r| r.get::<_, i64>(0))
+            .unwrap()
+    };
+    let before = version();
+    assert_eq!(store::stamp(&mut c, "user_ana").unwrap(), 0);
+    assert_eq!(version(), before);
+
+    mac.sql("INSERT INTO sync_dirty VALUES ('task', 'missing', 'title', 1)");
+    assert_eq!(store::stamp(&mut c, "user_ana").unwrap(), 0);
+    assert_eq!(mac.count("SELECT COUNT(*) FROM sync_dirty"), 0);
+}
+
+#[test]
 fn an_unchanged_pull_contacts_the_service_without_rewriting_clean_page_state() {
     let f = fixture();
     let mac = device(&f, "user_ana", f.sign_in("user_ana"));
