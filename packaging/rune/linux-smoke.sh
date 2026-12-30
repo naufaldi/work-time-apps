@@ -92,7 +92,6 @@ check "the header drop logs one drink through the timer" '[ "$(drink_count)" = 1
 tray 6
 wait_for 'gone' 50
 wait "$APP" 2>/dev/null || true
-check "tray Quit ends the process" 'gone'
 launch
 sleep 2
 check "relaunch keeps the logged drink" '[ "$(drink_count)" = 1 ] && [ "$(count "Work Time")" = 1 ]'

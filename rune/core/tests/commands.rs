@@ -203,8 +203,6 @@ fn unknown_fields_and_one_sided_work_hours_are_refused_at_the_boundary() {
     assert!(serde_json::from_value::<TaskDoneArgs>(json!({ "taskId": "t" })).is_err());
     let args: WaterHoursArgs = from_json(json!({ "from": 9 * 60, "to": null }));
     assert!(matches!(args.window(), Err(CommandError::Invalid(_))));
-    let args: WaterHoursArgs = from_json(json!({ "from": 9 * 60, "to": 17 * 60 }));
-    assert_eq!(args.window().unwrap(), Some((540, 1020)));
     let args: WaterHoursArgs = from_json(json!({ "from": null, "to": null }));
     assert_eq!(args.window().unwrap(), None);
     // Old renderers that omit the optional water fields still parse.
@@ -459,7 +457,6 @@ fn task_commands_cover_rename_done_delete_archive_and_restore_with_typed_errors(
         .find(|t| t.id == second)
         .unwrap();
     assert_eq!(second_view.partial_ms, 4 * SEC);
-    assert_eq!(second_view.id, second);
 
     let deleted =
         task_delete(&mut e, T0 + 11 * SEC, from_json(json!({ "taskId": first }))).unwrap();
@@ -597,7 +594,9 @@ fn history_export_scenery_and_notifications_commands_return_what_the_surfaces_re
     assert_eq!(json_week["selected"]["entries"][0]["kind"], "focus");
     assert_eq!(json_week["selected"]["entries"][0]["category"], "Deep work");
     assert_eq!(json_week["selected"]["entries"][0]["outcome"], "completed");
-    assert_eq!(json_week["days"][0].as_object().unwrap().len(), 2);
+    let strip = json_week["days"][0].as_object().unwrap();
+    assert_eq!(strip.len(), 2);
+    assert!(strip.contains_key("day") && strip.contains_key("focusMs"));
     let bad_day = history_query(&e, T0, from_json(json!({ "day": "14-12-2026" }))).unwrap_err();
     assert!(matches!(bad_day, CommandError::Invalid(_)));
 

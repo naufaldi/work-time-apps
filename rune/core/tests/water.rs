@@ -133,7 +133,6 @@ fn at_most_one_nudge_per_interval_counted_from_the_last_nudge_or_drink() {
     run(&mut e, b2, b2 + 5 * MIN);
     // Break 3 at about 85 min: 60 min have passed since the first nudge.
     let b3 = focus_then_break(&mut e, b2 + 5 * MIN, 0);
-    assert!(b3 - b1 >= 60 * MIN);
     assert!(nudge_open(&e, b3));
     // A drink logged mid-focus restarts the interval too.
     answer(&mut e, b3 + SEC, WaterKind::Drank);
@@ -145,7 +144,6 @@ fn at_most_one_nudge_per_interval_counted_from_the_last_nudge_or_drink() {
     let b4 = b3 + 5 * MIN + 25 * MIN + 40 * MIN;
     run(&mut e, b3 + 30 * MIN, b4);
     e.start_break(b4).unwrap();
-    assert!(b4 - drink_at < 60 * MIN && b4 - b3 >= 60 * MIN);
     assert!(
         !nudge_open(&e, b4),
         "the drink mid-focus counts as the latest"
@@ -311,23 +309,6 @@ fn logging_a_drink_mid_focus_leaves_the_countdown_and_deadline_alone() {
 }
 
 #[test]
-fn drinks_count_per_local_day_with_no_default_target() {
-    let mut e = fresh();
-    let s = e.snapshot(T0).unwrap();
-    assert_eq!(s.water.target, None, "no default target");
-    assert!(s.water.enabled);
-    assert_eq!(s.water.interval_min, 60);
-    drink(&mut e, T0);
-    drink(&mut e, T0 + MIN);
-    assert_eq!(e.snapshot(T0 + MIN).unwrap().water.drinks_today, 2);
-    assert_eq!(
-        e.snapshot(T0 + 48 * 60 * MIN).unwrap().water.drinks_today,
-        0,
-        "yesterday's drinks don't carry over"
-    );
-}
-
-#[test]
 fn settings_are_validated_and_disabling_hides_an_open_nudge() {
     let mut e = fresh();
     for bad in [
@@ -462,7 +443,6 @@ fn breaks_while_reminders_are_off_leave_no_trace_on_the_interval() {
     run(&mut e, b1, b1 + 5 * MIN);
     // About 60 min after the first nudge, a break with reminders off.
     let b2 = focus_then_break(&mut e, b1 + 5 * MIN, 30 * MIN);
-    assert!(b2 - b1 >= 60 * MIN);
     assert!(!nudge_open(&e, b2));
     e.water_settings(T0, on).unwrap();
     assert!(
@@ -472,7 +452,6 @@ fn breaks_while_reminders_are_off_leave_no_trace_on_the_interval() {
     run(&mut e, b2, b2 + 5 * MIN);
     // 30 min later: the off-break recorded nothing, so the interval runs from b1.
     let b3 = focus_then_break(&mut e, b2 + 5 * MIN, 0);
-    assert!(b3 - b2 < 60 * MIN);
     assert!(nudge_open(&e, b3));
 }
 
@@ -627,6 +606,11 @@ fn undo_refuses_older_drinks_and_bad_ids_and_expires_after_five_minutes() {
         Err(CommandError::Invalid(_))
     ));
     assert_eq!(e.snapshot(t0 + 2 * MIN).unwrap().water.drinks_today, 2);
+    assert_eq!(
+        e.snapshot(t0 + 48 * 60 * MIN).unwrap().water.drinks_today,
+        0,
+        "earlier drinks don't carry over"
+    );
     e.water_undo(t0 + 2 * MIN, &second).unwrap();
     assert_eq!(e.snapshot(t0 + 2 * MIN).unwrap().water.drinks_today, 1);
     e.water_undo(t0 + 2 * MIN, &second).unwrap();

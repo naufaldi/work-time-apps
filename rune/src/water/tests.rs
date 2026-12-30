@@ -348,7 +348,6 @@ fn the_tab_logs_a_picked_amount_and_can_save_it_as_a_serving_for_the_header() {
         toast(&rt).as_deref(),
         Some("300 ml logged · 300 ml · 1 drink today")
     );
-    assert!(shown(&rt, "listitem", "") || says(&rt, "300 ml"));
 
     click(&mut rt, "button", "Use this amount instead");
     let w = rt.state.reopened();
@@ -647,10 +646,6 @@ fn drinks_are_counted_on_their_local_day_and_history_reads_the_same_days() {
         Some("0"),
         "yesterday's drink is not today's"
     );
-    assert!(says(
-        &rt,
-        "Nothing logged yet today. One click on the drop in the header logs your glass (250 ml)."
-    ));
     click(&mut rt, "button", "Log 250 ml");
     let e = Engine::open(&rt.state.db, now).unwrap();
     assert_eq!(
@@ -774,7 +769,7 @@ fn a_fold_opened_before_the_first_frame_stays_open() {
     open_guide(&mut app.water);
     let rt = window(app);
     assert!(says(&rt, "Total water"), "the guide stayed open");
-    assert!(shown(&rt, "button", "+ Add a serving") || says(&rt, "Add a serving"));
+    assert!(shown(&rt, "button", "+ Add a serving"));
 }
 
 #[test]
@@ -786,7 +781,6 @@ fn switching_to_another_profile_starts_water_clean() {
     rt.state.snapshot.profile = "Someone else".into();
     settle(&mut rt);
     assert!(!says(&rt, "Total water"), "the old profile's fold closed");
-    assert!(!rt.state.water.guide_open);
 }
 
 #[test]

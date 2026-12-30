@@ -1,6 +1,6 @@
 //! Sync between two computers against the real sync service and a local fake Clerk, over HTTP.
 //! The fixture (e2e/sync-fixture.ts) runs under Bun.
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
@@ -608,7 +608,7 @@ fn a_sync_that_outlives_its_account_changes_nothing() {
 #[test]
 fn an_expired_access_token_is_renewed_and_the_rotated_pair_kept() {
     let f = fixture();
-    let (mut mac, _) = pair(&f, "user_ana");
+    let mut mac = device(&f, "user_ana", f.sign_in("user_ana"));
     let old = mac.tokens.lock().unwrap().clone();
     f.post("/expire", serde_json::json!({ "token": old.access_token }));
     mac.engine.task_create(T0, "After expiry", None).unwrap();
@@ -625,7 +625,7 @@ fn an_expired_access_token_is_renewed_and_the_rotated_pair_kept() {
 #[test]
 fn a_revoked_sign_in_pauses_sync_and_keeps_local_work() {
     let f = fixture();
-    let (mut mac, _) = pair(&f, "user_ana");
+    let mut mac = device(&f, "user_ana", f.sign_in("user_ana"));
     let t = mac.tokens.lock().unwrap().clone();
     f.post("/expire", serde_json::json!({ "token": t.access_token }));
     f.post("/revoke", serde_json::json!({ "token": t.refresh_token }));
@@ -767,7 +767,6 @@ fn clocks_order_edits_and_survive_a_round_trip() {
     );
     assert_eq!(Hlc::parse(&b.encode()), Some(b.clone()));
     assert!(Hlc::parse("tomorrow").is_none());
-    let _ = std::io::stdout().flush();
 }
 
 #[test]
@@ -940,7 +939,7 @@ fn a_page_that_fails_to_store_is_rolled_back_whole_and_retried() {
     use crate::account::sync::store::{FieldValue, Record};
     use std::collections::BTreeMap;
     let f = fixture();
-    let (mut mac, _) = pair(&f, "user_ana");
+    let mut mac = device(&f, "user_ana", f.sign_in("user_ana"));
     mac.pomodoro(T0, None);
     let taken_gap: String = Connection::open(&mac.db)
         .unwrap()

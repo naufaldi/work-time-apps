@@ -136,39 +136,6 @@ const LINK: &str =
 const CATEGORY: &str = "SELECT category FROM sessions WHERE id = 'session-remote'";
 
 #[test]
-fn a_pulled_link_and_category_apply_to_a_finished_session() {
-    let p = profile();
-    p.apply(
-        &[
-            task_record(1),
-            session_record(
-                2,
-                2,
-                T0 + 26 * MIN,
-                None,
-                Some((serde_json::json!("task-remote"), serde_json::json!("Study"))),
-            ),
-        ],
-        2,
-    );
-
-    assert_eq!(
-        p.text(LINK),
-        "task-remote",
-        "the link field re-attributes the session"
-    );
-    assert_eq!(p.text(CATEGORY), "Study", "the category field tags it");
-    let t = p.task("task-remote");
-    assert_eq!((t.pomodoros, t.focus_ms), (1, 25 * MIN));
-    assert_eq!(
-        p.count("SELECT COUNT(*) FROM sessions"),
-        1,
-        "no duplicate session"
-    );
-    assert_eq!(p.count("SELECT COUNT(*) FROM segments"), 1);
-}
-
-#[test]
 fn a_newer_snapshot_keeps_this_computers_link() {
     let p = profile();
     p.apply(
@@ -184,6 +151,20 @@ fn a_newer_snapshot_keeps_this_computers_link() {
         ],
         2,
     );
+    assert_eq!(
+        p.text(LINK),
+        "task-remote",
+        "the link field re-attributes the session"
+    );
+    assert_eq!(p.text(CATEGORY), "Study", "the category field tags it");
+    let t = p.task("task-remote");
+    assert_eq!((t.pomodoros, t.focus_ms), (1, 25 * MIN));
+    assert_eq!(
+        p.count("SELECT COUNT(*) FROM sessions"),
+        1,
+        "no duplicate session"
+    );
+    assert_eq!(p.count("SELECT COUNT(*) FROM segments"), 1);
     // A newer snapshot of the same session, with the same link clock and no to-do on its
     // segments: the snapshot wins on timing, the link must stay.
     p.apply(

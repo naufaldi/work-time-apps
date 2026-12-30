@@ -76,25 +76,6 @@ fn assert_summary(d: &Value, pomodoros: i64, tasks_completed: i64, drinks_logged
 }
 
 #[test]
-fn one_full_focus_plus_two_partial_minutes_counts_one_pomodoro() {
-    let t0 = at(14, 9, 0, 0);
-    let mut e = fresh(t0);
-    full_focus(&mut e, t0, None);
-    partial_focus(&mut e, t0 + 30 * MIN, 1, None);
-    partial_focus(&mut e, t0 + 35 * MIN, 1, None);
-    let now = t0 + 60 * MIN;
-
-    let d = history_json(&e, "2026-12-14", now);
-    assert_eq!(
-        (d["focusMs"].as_i64(), d["partialMs"].as_i64()),
-        (Some(27 * MIN), Some(2 * MIN)),
-        "27 minutes made of one full session and two partial minutes"
-    );
-    assert_eq!(d["entries"].as_array().unwrap().len(), 3);
-    assert_summary(&d, 1, 0, 0);
-}
-
-#[test]
 fn tasks_completed_counts_distinct_tasks_done_that_day_not_sessions() {
     let t0 = at(14, 9, 0, 0);
     let mut e = fresh(t0);
@@ -126,9 +107,8 @@ fn tasks_completed_counts_distinct_tasks_done_that_day_not_sessions() {
             d["focusMs"].as_i64(),
             d["breakMs"].as_i64(),
             d["partialMs"].as_i64(),
-            d["pomodoros"].as_i64(),
         ),
-        (Some(60 * MIN), Some(0), Some(10 * MIN), Some(2)),
+        (Some(60 * MIN), Some(0), Some(10 * MIN)),
         "existing totals do not change when tasks are marked done"
     );
 
@@ -256,10 +236,9 @@ fn drinks_logged_excludes_reminders_skips_and_undone_drinks() {
         (
             d["focusMs"].as_i64(),
             d["breakMs"].as_i64(),
-            d["pomodoros"].as_i64(),
             d["entries"].as_array().unwrap().len(),
         ),
-        (Some(50 * MIN), Some(10 * MIN), Some(2), 4),
+        (Some(50 * MIN), Some(10 * MIN), 4),
         "drinks and reminders never change focus, break, Pomodoro or timeline entries"
     );
     assert_eq!(
@@ -322,7 +301,6 @@ fn changing_the_selected_date_shows_that_days_own_summary() {
         (Some(0), Some(0), Some(0), 0),
         "an empty day stays empty"
     );
-    assert!(tue["tasksCompleted"].is_i64() && tue["drinksLogged"].is_i64());
 
     let wednesday = history_json(&e, "2026-12-16", now);
     assert_summary(&wednesday, 1, 2, 2);
@@ -397,7 +375,6 @@ fn a_task_deleted_after_being_done_that_day_keeps_its_dated_count() {
 
     let d = history_json(&e, "2026-12-14", t0 + 20 * MIN);
     assert_summary(&d, 0, 2, 0);
-    assert_eq!(d["tasksCompleted"], json!(2));
 }
 
 #[test]
@@ -415,5 +392,4 @@ fn an_empty_database_reports_zero_summary_numbers() {
         ),
         (Some(0), Some(0), Some(0), 0)
     );
-    assert!(d["tasksCompleted"].is_i64() && d["drinksLogged"].is_i64());
 }

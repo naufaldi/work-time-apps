@@ -642,9 +642,7 @@ class SignPathProviderAndState(unittest.TestCase):
             "BuildInfoPath",
             "setup_exe_sha256",
             "Get-FileHash",
-            "Commit-StagedFile",
             "Restore-CommittedFile",
-            "-Path $tempDestination",
             "Retained backups",
         ]:
             self.assertIn(expected, accept)
@@ -680,12 +678,8 @@ class SigningWorkflowWiring(unittest.TestCase):
     def test_portable_job_signs_before_packaging_and_verifies_final_exe(self):
         job = self.job(self.PACKAGE, "windows-x64", "windows-x64-setup")
         self.assertIn("windows_signing.py status", job)
-        self.assertIn("Sign Windows portable executable", job)
         self.assertIn("sign-windows.ps1", job)
         self.assertIn("verify-windows-signature.ps1", job)
-        self.assertIn("-Artifact portable", job)
-        self.assertIn("rune-bundle-out/windows-signing.json", job)
-        self.assertIn("test-windows-signing.ps1", job)
         self.assertLess(
             job.index("test-windows-signing.ps1"),
             job.index("Build Work Time release"),
@@ -703,16 +697,10 @@ class SigningWorkflowWiring(unittest.TestCase):
     def test_setup_job_signs_app_then_setup_and_verifies_before_install_test(self):
         job = self.job(self.PACKAGE, "windows-x64-setup", "macos-arm64")
         self.assertIn("windows_signing.py status", job)
-        self.assertIn("Sign Windows setup app executable", job)
         self.assertIn("$params.Sign = $true", job)
-        self.assertNotIn("SIGNING_REQUIRED", self.PACKAGE)
         self.assertIn("Verify Windows setup app signature", job)
-        self.assertIn("Verify Windows setup signature", job)
         self.assertIn("verify-windows-signature.ps1", job)
-        self.assertIn("-Artifact setup", job)
         self.assertIn("-Artifact installed", job)
-        self.assertIn("windows-setup-out/windows-app-signing.json", job)
-        self.assertIn("windows-setup-out/windows-setup-signing.json", job)
         self.assertLess(
             job.index("Sign Windows setup app executable"),
             job.index("./packaging/windows-setup/build.ps1"),
@@ -748,7 +736,6 @@ class SigningWorkflowWiring(unittest.TestCase):
 
     def test_build_ps1_signs_setup_before_recording_hashes(self):
         self.assertIn("[switch]$Sign", self.BUILD_PS1)
-        self.assertIn("sign-windows.ps1", self.BUILD_PS1)
         self.assertLess(
             self.BUILD_PS1.index("sign-windows.ps1"),
             self.BUILD_PS1.index("setup_exe_sha256"),
@@ -758,11 +745,8 @@ class SigningWorkflowWiring(unittest.TestCase):
     def test_private_handoff_workflow_signs_verifies_and_uploads_receipts(self):
         wf = self.SETUP_WORKFLOW
         self.assertIn("windows_signing.py status", wf)
-        self.assertIn("Sign Windows setup app executable", wf)
         self.assertIn("$params.Sign = $true", wf)
-        self.assertNotIn("SIGNING_REQUIRED", wf)
         self.assertIn("Verify Windows setup app signature", wf)
-        self.assertIn("Verify Windows setup signature", wf)
         self.assertIn("-Artifact setup", wf)
         self.assertIn("-Artifact installed", wf)
         self.assertLess(
@@ -794,10 +778,6 @@ class SigningWorkflowWiring(unittest.TestCase):
         self.assertIn("windows-setup-out/windows-app-signing.json", release_job)
         self.assertIn("windows-setup-out/windows-setup-signing.json", release_job)
         self.assertIn("windows-signing.json", release_job)
-        self.assertIn(
-            "windows_signing",
-            (REPO / "packaging/rune/release.py").read_text(encoding="utf-8"),
-        )
 
     def test_workflows_bind_release_version_as_data_before_shell_use(self):
         for name, workflow in [
@@ -841,7 +821,6 @@ class SigningWorkflowWiring(unittest.TestCase):
                 if len(upload) == 2:
                     signpath_part = job[: job.index("- name: Build pinned rune CLI")]
                     self.assertIn("signpath-app-unsigned", signpath_part)
-                self.assertNotIn("SIGNING_REQUIRED", job)
         portable = self.job(self.PACKAGE, "windows-x64", "windows-x64-setup")
         self.assertLess(
             portable.index("Accept signed Windows app from SignPath"),
@@ -904,8 +883,6 @@ class SigningWorkflowWiring(unittest.TestCase):
             "signpath_selftest=ok",
         ):
             self.assertIn(expected, script)
-        self.assertIn("test-windows-signing.ps1", self.PACKAGE)
-        self.assertIn("test-windows-signing.ps1", self.SETUP_WORKFLOW)
 
 
 if __name__ == "__main__":

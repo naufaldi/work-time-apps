@@ -5,7 +5,7 @@ mod support;
 
 use rune::{Cx, El, Key, col, row};
 use support::*;
-use wt_ui::{Button, DoneCheckbox, Switch, Tactile, TactileButton, Ui, icons};
+use wt_ui::{Button, DoneCheckbox, Switch, Tactile, TactileButton, Ui};
 
 #[derive(Default)]
 struct Row {
@@ -193,7 +193,6 @@ fn the_play_button_has_a_name_even_though_it_shows_only_a_glyph() {
     let node =
         a11y_node(&rt, "Start focus on Write the report").expect("icon-only button is named");
     assert_eq!(node["role"], "button");
-    let _ = &icons::PLAY;
 }
 
 #[test]

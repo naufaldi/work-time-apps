@@ -75,7 +75,11 @@ launch() { # <bus> <data dir>
   sleep 1
 }
 gone() { ! kill -0 "$APP" 2>/dev/null; }
-quit_app() { tray 6; wait_for 'gone' 50; wait "$APP" 2>/dev/null; }
+quit_app() {
+  tray 6
+  wait_for 'gone' 50 || { echo "FAIL tray Quit did not exit"; exit 1; }
+  wait "$APP" 2>/dev/null
+}
 
 # The clock moves forward to <ms> in 30 s steps, each seen by the 1 Hz tick, as an awake
 # computer's would (one jump past a minute reads as a sleep, which asks keep or discard).
@@ -161,7 +165,6 @@ shot 04-water-logged
 sleep 3
 BEFORE=$(notifies | wc -l)
 quit_app
-check "tray Quit outside a focus ends the process" 'gone'
 launch "$OK" "$D1"
 sleep 4
 check "relaunch keeps the Pomodoro and the drink" '[ "$(sessions completed)" = 1 ] && [ "$(drinks)" = 1 ]'

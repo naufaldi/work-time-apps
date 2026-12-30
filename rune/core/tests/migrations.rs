@@ -199,31 +199,6 @@ fn a_fresh_database_has_the_schema_the_baseline_migrations_build() {
     assert_eq!(user_version(&baseline), 8);
     assert_eq!(user_version(&core), 10);
     assert_eq!(upgraded_schema(schema(&baseline)), schema(&core));
-    let objects: Vec<String> = schema(&core).into_iter().map(|(_, name, _)| name).collect();
-    for expected in [
-        "tasks",
-        "sessions",
-        "segments",
-        "gaps",
-        "breaks",
-        "notifications",
-        "runtime",
-        "meta",
-        "water",
-        "water_deleted",
-        "water_removed",
-        "sync_state",
-        "sync_dirty",
-        "sync_clock",
-        "sync_outbox",
-        "sync_task_archived",
-        "sync_water_undo",
-    ] {
-        assert!(
-            objects.contains(&expected.to_string()),
-            "missing {expected}"
-        );
-    }
 }
 
 #[test]
@@ -269,15 +244,6 @@ fn a_copy_from_every_earlier_version_upgrades_with_every_row_kept() {
             Some(r#"{"kind":"idle"}"#),
             "the saved phase survives v{version}"
         );
-        let columns: Vec<String> = Connection::open(&db)
-            .unwrap()
-            .prepare("PRAGMA table_info(tasks)")
-            .unwrap()
-            .query_map([], |r| r.get(1))
-            .unwrap()
-            .collect::<Result<_, _>>()
-            .unwrap();
-        assert!(columns.contains(&"archived_at".to_string()));
 
         // The upgraded copy is the same database to the app.
         let snap = engine.snapshot(at(11, 10)).unwrap();

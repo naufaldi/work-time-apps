@@ -605,19 +605,19 @@ fn install_codex(dir: &Path, answer: &serde_json::Value) {
         dir,
         "codex",
         r#"[ "$1" = app-server ] || exit 9
-read -r hello
+read -r hello || exit 1
+: > initializing
 echo '{"method":"configWarning","params":{}}'
 echo '{"id":0,"result":{}}'
-read -r ready; read -r ask
+read -r ready && read -r ask && [ -n "$ask" ] || exit 0
 echo "$ask" > asked
 cat answer.json
 read -r end; exit 0"#,
         r#"set /p hello=
+type nul > initializing
 echo {"method":"configWarning","params":{}}
 echo {"id":0,"result":{}}
-set /p ready=
-type "%~dp0answer.json"
-set /p end="#,
+powershell -NoProfile -NonInteractive -Command "$null = [Console]::ReadLine(); $ask = [Console]::ReadLine(); if ($ask) { [IO.File]::WriteAllText('asked', $ask); Get-Content -LiteralPath answer.json; $null = [Console]::ReadLine() }""#,
     );
 }
 
@@ -648,10 +648,8 @@ fn codex_is_asked_through_app_server_and_read_with_the_time_it_answered() {
             State::Available(Amount::UsedPercent(25.0))
         )
     );
-    if cfg!(unix) {
-        let asked = std::fs::read_to_string(dir.join("asked")).unwrap();
-        assert!(asked.contains("account/rateLimits/read"), "{asked}");
-    }
+    let asked = std::fs::read_to_string(dir.join("asked")).unwrap();
+    assert!(asked.contains("account/rateLimits/read"), "{asked}");
 }
 
 #[test]
@@ -841,12 +839,7 @@ fn switching_off_ends_a_running_tool_and_sends_it_nothing_more() {
 fn codex_answering_just_after_the_switch_goes_off_is_asked_nothing() {
     let dir = folder();
     install_codex(&dir, &json!({"id": 1, "result": codex_result()}));
-    // On when it starts and when the wait for its first answer begins, off once that arrives.
-    let checks = std::cell::Cell::new(0);
-    let on = || {
-        checks.set(checks.get() + 1);
-        checks.get() <= 3
-    };
+    let on = || !dir.join("initializing").exists();
     assert_eq!(tools(&dir).codex(&dir, || NOW, &on), Err(Why::NotChecked));
     assert!(!dir.join("asked").exists());
 }

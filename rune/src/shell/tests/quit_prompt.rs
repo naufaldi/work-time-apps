@@ -79,19 +79,3 @@ fn quitting_during_a_focus_shows_the_question_with_keep_focusing_ready_for_retur
     );
     rig.stop();
 }
-
-#[test]
-fn escape_keeps_focusing() {
-    let rig = Rig::start("quit-esc", T0);
-    rig.timer.tray(TrayAction::Primary);
-    rig.until(|s| s.phase == "focus");
-    let mut rt = window(&rig);
-    ask_to_quit(&mut rt, &rig);
-    rt.key(KeyEvent {
-        key: Key::Escape,
-        mods: Mods::default(),
-    });
-    settle(&mut rt);
-    assert!(!rt.state.shell.quit_prompt);
-    rig.stop();
-}

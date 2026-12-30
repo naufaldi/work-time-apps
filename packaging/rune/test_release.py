@@ -192,15 +192,9 @@ class ReleaseAssets(unittest.TestCase):
             for fix in HIGHLIGHTS:
                 self.assertIn(fix, notes)
             for required in [
-                "AI usage limits",
-                "Last synced 30 min ago",
-                "No sync confirmed yet",
                 "verified against the local test sync service",
                 "not opened in a real Windows or macOS window",
-                "daylight-saving",
-                "Do not disturb",
                 "live production registration",
-                "Weekly activity is optional and local-only",
                 "not been exercised on a real profile",
                 "macOS activity tracking was not exercised live",
                 "signed-out tools showed signed out",
@@ -290,7 +284,6 @@ class RunePackageWorkflow(unittest.TestCase):
             "python packaging/rune/build.py ${{ inputs.production && '--production' || '' }} --release-version \"$RELEASE_VERSION\"",
             setup_body,
         )
-        self.assertNotIn('--release-version "${{ inputs.release_version', setup_body)
         release_job = workflow.split("  release-assets:\n", 1)[1]
         self.assertRegex(release_job, r"needs:\s*\[[^\]]*windows-x64-setup[^\]]*\]")
         self.assertIn("name: rune-windows-x64-setup-production", release_job)

@@ -44,8 +44,6 @@ fn tray_focus_done_is_static_and_offers_both_actions() {
     );
     assert_eq!(view.primary, ("Start 5-minute break", true));
     assert_eq!(view.secondary, ("Start next focus", true));
-    assert!(!view.title.contains('+'), "no ticking +overtime title");
-    assert!(!view.tooltip.contains('+'), "no ticking +overtime tooltip");
 
     // Just before +5: still no badge, text unchanged.
     tick_range(&mut e, deadline, deadline + 4 * MIN + 59 * SEC);

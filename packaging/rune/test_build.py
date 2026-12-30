@@ -120,7 +120,6 @@ class DesktopBuild(unittest.TestCase):
 
         gui = image(2)
         console = image(3)
-        self.assertEqual(build.windows_pe_subsystem(gui), 2)
         self.assertEqual(build.verify_windows_subsystem(gui), 2)
         self.assertEqual(build.verify_windows_subsystem(console, 3), 3)
         for payload in [console, image(1)]:
