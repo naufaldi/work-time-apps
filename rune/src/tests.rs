@@ -1876,10 +1876,16 @@ fn the_bar_leaves_room_for_the_macos_window_buttons() {
                 y >= crate::app::BAR_HEIGHT || x >= BUTTONS,
                 "a control at {x},{y} sits under the window buttons at width {width}"
             );
-            assert!(x + w <= width + 0.5, "a control {w}x{h} leaves width {width}");
+            assert!(
+                x + w <= width + 0.5,
+                "a control {w}x{h} leaves width {width}"
+            );
         }
         let [today, scene] = ["Today", "Scene"].map(|name| tab(&rig, name));
-        assert!(today[0] + today[2] <= scene[0] + 0.5, "tabs overlap at {width}");
+        assert!(
+            today[0] + today[2] <= scene[0] + 0.5,
+            "tabs overlap at {width}"
+        );
         click(&mut rig, "radio", "History");
         assert_eq!(rig.rt.state.surface, Surface::History);
         click(&mut rig, "radio", "Today");
