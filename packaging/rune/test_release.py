@@ -15,6 +15,7 @@ HIGHLIGHTS = [
     "Tidy up on Today deletes one or several to-dos at once, open or done. Focus time already recorded for them stays in History.",
     "Leaving Tidy up by keyboard keeps the focused control in view, and quick-add prompts are easier to read.",
     "The account control stays visible as the window narrows.",
+    "On a Mac, the header leaves room for the close, minimize and zoom buttons. In narrow windows, the water reminder no longer covers the header.",
     "Windows setup asks you to quit Work Time from the tray before it replaces anything, so an upgrade no longer stops with a DeleteFile error.",
     "Windows setup offers two separate choices when it finishes: open Work Time now, and start it when you sign in to Windows (off by default).",
     "Copies installed by the Windows setup read GitHub's public release list at launch and about every 12 hours, and show when a newer version is out. This build opens the release page; it never installs an update itself. Portable, macOS and Linux copies do not check.",
