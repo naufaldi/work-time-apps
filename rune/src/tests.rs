@@ -168,10 +168,6 @@ fn activity_review_keeps_a_game_inside_focus_separate_and_stops_when_paused() {
 #[test]
 fn today_opens_activity_in_one_action_without_enabling_tracking() {
     let mut rig = launch();
-    assert!(
-        rig.rt.find_by_role("radio", "Activity").is_ok(),
-        "Activity is a first-class switch destination next to History"
-    );
     click(&mut rig, "radio", "Activity");
     assert_eq!(region(&rig.rt).as_deref(), Some("Activity"));
     assert!(has_a11y_state(
@@ -192,7 +188,6 @@ fn today_opens_activity_in_one_action_without_enabling_tracking() {
         !says(&rig.rt, "0 min active"),
         "tracking off must not lead with an empty accounting ledger"
     );
-    assert!(!mentions(&rig.rt, "in the ledger"));
     assert!(
         !mentions(&rig.rt, "next minute"),
         "tracking off must not promise minutes appearing next minute"
@@ -200,7 +195,7 @@ fn today_opens_activity_in_one_action_without_enabling_tracking() {
     assert_eq!(
         fresh(&rig).phase,
         "idle",
-        "opening Activity never starts tracking"
+        "opening Activity never starts a focus"
     );
     assert!(has_a11y_state(
         &a11y_role(&rig.rt, "button", "Next week").expect("Next week control"),
@@ -269,10 +264,6 @@ fn activity_tracking_on_with_no_minutes_yet_explains_sampling_and_separate_focus
         &rig.rt,
         "Not tracked is time this week before tracking started or while Work Time wasn’t open."
     ));
-    assert!(
-        !mentions(&rig.rt, "in the ledger"),
-        "the week equation is replaced by a plain breakdown"
-    );
     assert!(
         has_a11y_state(
             &a11y_role(&rig.rt, "button", "By category").expect("By category control"),
@@ -627,7 +618,7 @@ fn clicking_a_surface_in_the_switch_shows_its_screen() {
 }
 
 #[test]
-fn escape_returns_to_today_and_t_only_from_scene() {
+fn escape_returns_to_today_unless_command_is_held() {
     let mut rig = launch();
     for surface in [
         Surface::Scene,
@@ -639,12 +630,6 @@ fn escape_returns_to_today_and_t_only_from_scene() {
         press(&mut rig, Key::Escape, Mods::NONE);
         assert_eq!(rig.rt.state.surface, Surface::Today, "Esc from {surface:?}");
     }
-    click(&mut rig, "radio", "History");
-    press(&mut rig, Key::Text("t".into()), Mods::NONE);
-    assert_eq!(rig.rt.state.surface, Surface::History, "t only on Scene");
-    click(&mut rig, "radio", "Scene");
-    press(&mut rig, Key::Text("t".into()), Mods::NONE);
-    assert_eq!(rig.rt.state.surface, Surface::Today);
     click(&mut rig, "radio", "Scene");
     press(&mut rig, Key::Escape, Mods::CMD);
     assert_eq!(

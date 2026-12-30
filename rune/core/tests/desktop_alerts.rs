@@ -82,6 +82,8 @@ fn tray_badge_shows_after_plus_five_and_clears_on_break_or_new_focus() {
     assert_eq!((snap.phase, snap.badge), ("focusOver", false));
     assert_eq!(tray_icon_kind(&snap), TrayIconKind::Base);
 
+    let snap = e.snapshot(T0 + 29 * MIN).unwrap();
+    assert_eq!((snap.phase, snap.badge), ("focusOver", false));
     let alerts = run(&mut e, T0 + 25 * MIN, T0 + 60 * MIN);
     assert_eq!(reminders(&alerts), 1, "one +5 reminder over 35 minutes");
     assert_eq!(

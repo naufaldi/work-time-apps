@@ -806,12 +806,17 @@ jobs:
           workspaces: rune
           env-vars: ImageOS
 
+      - name: Run core engine and AI limits tests on this host
+        id: core-tests
+        background: true
+        working-directory: rune
+        run: cargo test --locked -p work-time-core -p work-time-quota
+
       - name: Build work-time release
         run: python3 packaging/rune/build.py ${{ inputs.production && '--production' || '' }}
 
-      - name: Run core engine and AI limits tests on this host
-        working-directory: rune
-        run: cargo test --locked -p work-time-core -p work-time-quota
+      - name: Require core engine and AI limits tests
+        wait: core-tests
 
       - name: Build pinned rune CLI
         env:

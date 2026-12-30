@@ -23,15 +23,16 @@ stop() { for p in "$@"; do [[ "$p" =~ ^[0-9]+$ ]] && [ "$p" -gt 1 ] && kill "$p"
 
 export DISPLAY=:${E2E_DISPLAY:-95}
 export XDG_RUNTIME_DIR=$(mktemp -d); chmod 700 "$XDG_RUNTIME_DIR"
-Xvfb "$DISPLAY" -screen 0 1280x800x24 >/dev/null 2>&1 & XVFB=$!
-sleep 1
-openbox >/dev/null 2>&1 & WM=$!
+Xvfb "$DISPLAY" -noreset -screen 0 1280x800x24 >/dev/null 2>&1 & XVFB=$!
 PIDS=()
 APP=""
 DUNSTRC="$XDG_RUNTIME_DIR/dunstrc"
 printf '[global]\n    origin = bottom-left\n    offset = (10, 10)\n' >"$DUNSTRC"
-cleanup() { stop "$APP" "${PIDS[@]}" "$WM" "$XVFB"; }
+cleanup() { stop "$APP" "${PIDS[@]}" "${WM:-}" "$XVFB"; }
 trap cleanup EXIT
+wait_for 'xdotool getdisplaygeometry >/dev/null 2>&1' 100 || { echo "FAIL Xvfb did not start"; exit 1; }
+openbox >/dev/null 2>&1 & WM=$!
+wait_for 'wmctrl -m >/dev/null 2>&1' 100 || { echo "FAIL openbox did not start"; exit 1; }
 
 # bus <name> <extra policy>: a private session bus with no service activation.
 bus() {
@@ -75,7 +76,11 @@ launch() { # <bus> <data dir>
   sleep 1
 }
 gone() { ! kill -0 "$APP" 2>/dev/null; }
-quit_app() { tray 6; wait_for 'gone' 50; wait "$APP" 2>/dev/null; }
+quit_app() {
+  tray 6
+  wait_for 'gone' 50 || { echo "FAIL tray Quit did not exit"; exit 1; }
+  wait "$APP" 2>/dev/null
+}
 
 # The clock moves forward to <ms> in 30 s steps, each seen by the 1 Hz tick, as an awake
 # computer's would (one jump past a minute reads as a sleep, which asks keep or discard).
@@ -161,7 +166,6 @@ shot 04-water-logged
 sleep 3
 BEFORE=$(notifies | wc -l)
 quit_app
-check "tray Quit outside a focus ends the process" 'gone'
 launch "$OK" "$D1"
 sleep 4
 check "relaunch keeps the Pomodoro and the drink" '[ "$(sessions completed)" = 1 ] && [ "$(drinks)" = 1 ]'

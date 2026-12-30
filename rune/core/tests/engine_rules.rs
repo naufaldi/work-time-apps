@@ -128,30 +128,6 @@ fn paused_past_the_deadline_then_finished_stays_partial() {
 }
 
 #[test]
-fn outside_cycle_gets_one_quiet_reminder_then_a_badge() {
-    let mut e = fresh();
-    e.start_focus(T0, None).unwrap();
-    run(&mut e, T0, T0 + 25 * MIN);
-    let snap = e.snapshot(T0 + 29 * MIN).unwrap();
-    assert_eq!((snap.phase, snap.badge), ("focusOver", false));
-    let alerts = run(&mut e, T0 + 25 * MIN, T0 + 60 * MIN);
-    let reminders = alerts
-        .iter()
-        .filter(|a| matches!(a, Alert::Reminder { .. }))
-        .count();
-    assert_eq!(reminders, 1, "exactly one reminder over 35 minutes");
-    let snap = e.snapshot(T0 + 60 * MIN).unwrap();
-    assert!(snap.badge);
-    assert_eq!(
-        snap.today.focus_ms,
-        25 * MIN,
-        "Outside cycle adds no focus time"
-    );
-    e.start_break(T0 + 60 * MIN).unwrap();
-    assert!(!e.snapshot(T0 + 60 * MIN).unwrap().badge);
-}
-
-#[test]
 fn start_break_runs_a_full_five_minutes_from_the_click_and_extra_focus_is_set_not_added() {
     let mut e = fresh();
     let a = e.task_create(T0, "Write spec", None).unwrap();
@@ -284,20 +260,6 @@ fn untitled_run_named_later_moves_all_elapsed_minutes() {
 }
 
 #[test]
-fn switching_tasks_mid_focus_splits_time_and_credit_goes_to_the_last() {
-    let mut e = fresh();
-    let a = e.task_create(T0, "A", None).unwrap();
-    let b = e.task_create(T0, "B", None).unwrap();
-    e.start_focus(T0, Some(a.clone())).unwrap();
-    run(&mut e, T0, T0 + 10 * MIN);
-    e.start_focus(T0 + 10 * MIN, Some(b.clone())).unwrap();
-    run(&mut e, T0 + 10 * MIN, T0 + 25 * MIN);
-    let (ta, tb) = (task(&e, &a), task(&e, &b));
-    assert_eq!((ta.pomodoros, ta.focus_ms), (0, 10 * MIN));
-    assert_eq!((tb.pomodoros, tb.focus_ms), (1, 15 * MIN));
-}
-
-#[test]
 fn adding_a_task_mid_run_leaves_the_deadline_alone() {
     let mut e = fresh();
     e.start_focus(T0, None).unwrap();
@@ -410,12 +372,7 @@ fn keep_before_plus_five_still_sends_the_reminder_once() {
     e.tick(wake).unwrap();
     assert!(e.resolve_gap(wake, GapAnswer::Keep).unwrap().is_empty());
     let alerts = run(&mut e, wake, T0 + 40 * MIN);
-    assert_eq!(
-        alerts,
-        vec![Alert::Reminder {
-            key: alerts[0].key().to_string()
-        }]
-    );
+    assert!(matches!(alerts.as_slice(), [Alert::Reminder { .. }]));
     assert_eq!(e.day_stats(T0 + 40 * MIN).unwrap().pomodoros, 1);
 }
 

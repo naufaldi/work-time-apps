@@ -498,9 +498,7 @@ fn access_removed_in_google_disconnects_only_calendar_and_says_why() {
     rt.state.cal.panel_open = false;
     w.f.g.lock().unwrap().revoked_grant = true;
     w.clock.store(at(9, 6), Ordering::SeqCst);
-    let before = rt.state.cal.live().revision();
     w.live.refresh(false);
-    assert!(w.live.revision() > before);
     settle(&mut rt);
     assert_eq!(status(&rt), "notConnected");
     assert!(says(

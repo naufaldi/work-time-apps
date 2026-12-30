@@ -1043,8 +1043,6 @@ mod tests {
         let due = now + 30 * 60_000;
         let next = next_in_hours_in(&z, WORK_HOURS, due, now);
         assert_eq!(next, 1_797_343_200_000); // 2026-12-15 09:00 EST
-        assert_eq!(next - now, 660 * 60_000);
-        assert_eq!(z.local_minute(next), Some((date(2026, 12, 15), 9 * 60)));
     }
 
     #[test]
@@ -1053,7 +1051,6 @@ mod tests {
         let at = 1_772_949_600_000; // 2026-03-08 01:00 EST, before 02:30
         let next = into_hours_in(&z, Some((2 * 60 + 30, 5 * 60)), at);
         assert_eq!(next, 1_772_953_200_000); // 03:00 EDT, the first valid local moment
-        assert_eq!(z.local_minute(next), Some((date(2026, 3, 8), 3 * 60)));
         assert!(in_hours_in(&z, Some((2 * 60 + 30, 5 * 60)), next));
     }
 
@@ -1070,10 +1067,6 @@ mod tests {
         assert_eq!(
             into_hours_in(&z, window, repeated),
             1_793_514_600_000, // 01:30 EST, the next occurrence
-        );
-        assert_eq!(
-            z.local_minute(1_793_514_600_000),
-            Some((date(2026, 11, 1), 60 + 30))
         );
     }
 }

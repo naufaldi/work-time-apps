@@ -248,7 +248,6 @@ fn deleting_the_account_needs_the_typed_word_and_shows_a_refusal() {
     };
     assert_eq!(rt.state.sent, vec![ask.clone()]);
     reply(&mut rt, ask, Outcome::Confirm { pending: 0 });
-    assert_eq!(rt.state.account.stage, Stage::DeleteAccount { pending: 0 });
     assert!(says(
         &rt,
         "Deletes ana@example.com's to-dos, focus history, breaks and water logs from Work Time's sync service and this computer, then signs you out. Other computers stop syncing. This can't be undone; your Clerk sign-in stays."

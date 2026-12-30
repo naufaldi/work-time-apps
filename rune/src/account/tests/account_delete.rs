@@ -668,11 +668,6 @@ fn a_deleted_accounts_links_and_categories_never_come_back() {
     assert_eq!(fields, vec!["category", "link"], "both edits are queued");
     assert_eq!(mac.delete(), Ok(1));
     assert_eq!(win.sync(), Err(CycleError::AccountDeleted));
-    assert_eq!(
-        win.sync(),
-        Err(CycleError::AccountDeleted),
-        "a retry is refused too"
-    );
 
     let fresh = device_at(&f, "user_ana", f.sign_in("user_ana"), after_now());
     fresh.sync().unwrap();

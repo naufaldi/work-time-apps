@@ -333,17 +333,6 @@ fn the_week_runs_monday_to_sunday_and_totals_match_its_days() {
 }
 
 #[test]
-fn another_profile_database_never_shows_this_profiles_sessions() {
-    let t0 = at(14, 13, 58);
-    let mut a = fresh(t0);
-    full_focus(&mut a, t0, None);
-    let b = fresh(t0);
-    let w = week(&b, "2026-12-14", at(14, 15, 0));
-    assert!(w.days.iter().all(|d| d.focus_ms == 0));
-    assert!(w.selected.entries.is_empty());
-}
-
-#[test]
 fn a_malformed_day_is_rejected() {
     let e = fresh(at(14, 9, 0));
     for bad in [

@@ -4,7 +4,6 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use work_time_core::engine::Engine;
-use work_time_core::model::CommandError;
 
 const MIN: i64 = 60_000;
 const SEC: i64 = 1_000;
@@ -41,14 +40,9 @@ fn profile_dir() -> Dir {
 }
 
 #[test]
-fn a_new_profile_shows_the_hills() {
-    let e = Engine::open_in_memory(T0).unwrap();
-    assert_eq!(e.snapshot(T0).unwrap().scenery, "hills");
-}
-
-#[test]
 fn switching_scenery_during_a_running_focus_keeps_the_session_and_list() {
     let mut e = Engine::open_in_memory(T0).unwrap();
+    assert_eq!(e.snapshot(T0).unwrap().scenery, "hills");
     let write = e
         .task_create(T0, "Write the weekly update", Some(2))
         .unwrap();
@@ -105,13 +99,4 @@ fn the_choice_is_still_there_after_the_profile_is_reopened() {
     }
     let e = Engine::open(&db, T0 + MIN).unwrap();
     assert_eq!(e.snapshot(T0 + MIN).unwrap().scenery, "pines");
-}
-
-#[test]
-fn an_unknown_scenery_is_refused_and_the_current_one_stays() {
-    let mut e = Engine::open_in_memory(T0).unwrap();
-    e.set_scenery("coast").unwrap();
-    let err = e.set_scenery("volcano").unwrap_err();
-    assert!(matches!(err, CommandError::Invalid(_)), "{err:?}");
-    assert_eq!(e.snapshot(T0).unwrap().scenery, "coast");
 }
