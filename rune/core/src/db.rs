@@ -150,6 +150,8 @@ CREATE INDEX water_kind_at ON water(kind, at);
     TASK_ARCHIVE_SCHEMA,
     WATER_AMOUNT_SCHEMA,
     "CREATE INDEX IF NOT EXISTS water_open ON water(break_id, at) WHERE kind = 'nudge' AND answer IS NULL;",
+    "DROP INDEX IF EXISTS segments_session;
+     CREATE INDEX segments_session ON segments(session_id, end);",
 ];
 
 fn has_column(conn: &Connection, table: &str, column: &str) -> rusqlite::Result<bool> {
