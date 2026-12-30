@@ -33,7 +33,7 @@ on:
       release_version:
         description: Release version for asset names and install notes (no leading v)
         type: string
-        default: 0.1.0-alpha.5
+        default: 0.1.0-alpha.6
 
 permissions:
   contents: read
@@ -192,7 +192,7 @@ jobs:
         id: signing
         shell: pwsh
         env:
-          RELEASE_VERSION: ${{ inputs.release_version || '0.1.0-alpha.5' }}
+          RELEASE_VERSION: ${{ inputs.release_version || '0.1.0-alpha.6' }}
         run: |
           $raw = python packaging/rune/windows_signing.py status --format github-output --release-version "$env:RELEASE_VERSION"
           if ($LASTEXITCODE -ne 0) { throw "Windows signing contract check failed" }
@@ -571,7 +571,7 @@ jobs:
         id: signing
         shell: pwsh
         env:
-          RELEASE_VERSION: ${{ inputs.release_version || '0.1.0-alpha.5' }}
+          RELEASE_VERSION: ${{ inputs.release_version || '0.1.0-alpha.6' }}
         run: |
           $raw = python packaging/rune/windows_signing.py status --format github-output --release-version "$env:RELEASE_VERSION"
           if ($LASTEXITCODE -ne 0) { throw "Windows signing contract check failed" }
@@ -913,6 +913,24 @@ jobs:
           shasum -a 256 rune-bundle-out/work-time-macos-aarch64.dmg rune-bundle-out/work-time.bundle.json |
             sed "s#  rune-bundle-out/#  #" > rune-bundle-out/SHA256SUMS.txt
           cat rune-bundle-out/SHA256SUMS.txt
+
+      - name: Open the packaged app and upgrade an alpha.5 profile
+        run: |
+          set -euo pipefail
+          previous="$RUNNER_TEMP/previous.dmg"
+          curl -fsSL -o "$previous" https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.5/WorkTime-0.1.0-alpha.5-macos-arm64.dmg
+          echo "af23d9e4e59c9f89654428bc5f0f353e91c098af6b10e20cd2cef82b905645ae  $previous" | shasum -a 256 -c -
+          bash packaging/rune/macos-smoke.sh rune-bundle-out/work-time-macos-aarch64.dmg "$previous" "$RUNNER_TEMP/macos-smoke" rune-bundle-out/macos-smoke 8 10 2>&1 | tee rune-bundle-out/macos-smoke.txt
+
+      - name: Upload macOS app window evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: rune-macos-arm64-window-${{ inputs.production && 'production' || 'test' }}
+          path: |
+            rune-bundle-out/macos-smoke
+            rune-bundle-out/macos-smoke.txt
+          if-no-files-found: warn
 
       - name: Upload macOS package
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
