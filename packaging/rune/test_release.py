@@ -10,8 +10,17 @@ import linux
 import macos_dmg
 import release
 
-VERSION = "0.1.0-alpha.5"
+VERSION = "0.1.0-alpha.6"
 HIGHLIGHTS = [
+    "Tidy up on Today deletes one or several to-dos at once, open or done. Focus time already recorded for them stays in History.",
+    "Leaving Tidy up by keyboard keeps the focused control in view, and quick-add prompts are easier to read.",
+    "The account control stays visible as the window narrows.",
+    "Windows setup asks you to quit Work Time from the tray before it replaces anything, so an upgrade no longer stops with a DeleteFile error.",
+    "Windows setup offers two separate choices when it finishes: open Work Time now, and start it when you sign in to Windows (off by default).",
+    "Copies installed by the Windows setup read GitHub's public release list at launch and about every 12 hours, and show when a newer version is out. This build opens the release page; it never installs an update itself. Portable, macOS and Linux copies do not check.",
+    "The timer and sync do less work, most noticeably with a long history. Existing profiles are upgraded the first time this build opens them, so back up first.",
+]
+ALPHA5_HIGHLIGHTS = [
     "Activity is a main tab beside History, with clearer off, empty and paused states, week navigation that still reaches saved weeks while tracking is off, and a scrollable weekly ledger.",
     "Today can show optional AI usage limits reported by Codex, Claude Code and agy, off until enabled for each tool; readings appear only while current and never count as focus. Claude Code shares limits only after you add its status-line command.",
     'The Account panel shows "Last synced 30 min ago" from confirmed server contact (or "No sync confirmed yet"), keeps it per account across restarts, and states the automatic sync timing.',
@@ -198,6 +207,7 @@ class ReleaseAssets(unittest.TestCase):
                 "not been exercised on a real profile",
                 "macOS activity tracking was not exercised live",
                 "signed-out tools showed signed out",
+                "Nothing installs updates by itself",
             ]:
                 self.assertIn(required, notes)
 
@@ -210,9 +220,16 @@ class ReleaseAssets(unittest.TestCase):
             self.assertIn(fix, alpha4)
         for highlight in HIGHLIGHTS:
             self.assertNotIn(highlight, alpha4)
-        alpha5 = release.install_notes(VERSION)
-        self.assertIn("Highlights in this alpha build:", alpha5)
-        self.assertNotIn("The seven audit fixes in this build:", alpha5)
+        alpha5 = release.install_notes("0.1.0-alpha.5")
+        for highlight in ALPHA5_HIGHLIGHTS:
+            self.assertIn(highlight, alpha5)
+        for highlight in HIGHLIGHTS:
+            self.assertNotIn(highlight, alpha5)
+        alpha6 = release.install_notes(VERSION)
+        self.assertIn("Highlights in this alpha build:", alpha6)
+        self.assertNotIn("The seven audit fixes in this build:", alpha6)
+        for highlight in ALPHA5_HIGHLIGHTS:
+            self.assertNotIn(highlight, alpha6)
         other = release.install_notes("1.2.3-rc.1")
         self.assertNotIn("What's new in this alpha", other)
         for highlight in HIGHLIGHTS:
@@ -260,7 +277,7 @@ class RunePackageWorkflow(unittest.TestCase):
     def test_one_parallel_workflow_builds_and_assembles_the_windows_setup(self):
         workflow = self.WORKFLOW
         self.assertIn('      - "packaging/windows-setup/**"', workflow)
-        self.assertIn("default: 0.1.0-alpha.5", workflow)
+        self.assertIn("default: 0.1.0-alpha.6", workflow)
         setup_job = workflow.split("  windows-x64-setup:\n", 1)
         self.assertEqual(len(setup_job), 2, "missing windows-x64-setup job")
         setup_body = setup_job[1].split("\n  macos-arm64:\n", 1)[0]
@@ -273,7 +290,7 @@ class RunePackageWorkflow(unittest.TestCase):
             setup_body,
         )
         self.assertIn(
-            "RELEASE_VERSION: ${{ inputs.release_version || '0.1.0-alpha.5' }}",
+            "RELEASE_VERSION: ${{ inputs.release_version || '0.1.0-alpha.6' }}",
             setup_body,
         )
         self.assertIn(
@@ -291,6 +308,13 @@ class RunePackageWorkflow(unittest.TestCase):
         self.assertIn("setup_exe_sha256", release_job)
         self.assertIn("--verify-windows-exe", release_job)
         self.assertIn("python3 packaging/rune/release.py assemble", release_job)
+
+    def test_macos_package_must_open_and_upgrade_a_profile_before_upload(self):
+        body = self.WORKFLOW.split("\n  macos-arm64:\n", 1)[1]
+        body = body.split("\n  release-assets:\n", 1)[0]
+        smoke = body.index("packaging/rune/macos-smoke.sh")
+        self.assertLess(body.index("Verify mounted drag-to-Applications DMG"), smoke)
+        self.assertLess(smoke, body.index("- name: Upload macOS package"))
 
 
 class MacOsDmg(unittest.TestCase):

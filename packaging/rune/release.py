@@ -30,6 +30,15 @@ RELEASE_HIGHLIGHTS = {
         "The notification bell says when Windows Do not disturb is silencing alerts, notifications and Calendar recheck when the window regains focus, and enabled Codex limits recheck on return (at most every 10 minutes).",
         "Windows sign-in completes the local callback before closing the browser connection, so the browser returns without a connection reset.",
     ),
+    "0.1.0-alpha.6": (
+        "Tidy up on Today deletes one or several to-dos at once, open or done. Focus time already recorded for them stays in History.",
+        "Leaving Tidy up by keyboard keeps the focused control in view, and quick-add prompts are easier to read.",
+        "The account control stays visible as the window narrows.",
+        "Windows setup asks you to quit Work Time from the tray before it replaces anything, so an upgrade no longer stops with a DeleteFile error.",
+        "Windows setup offers two separate choices when it finishes: open Work Time now, and start it when you sign in to Windows (off by default).",
+        "Copies installed by the Windows setup read GitHub's public release list at launch and about every 12 hours, and show when a newer version is out. This build opens the release page; it never installs an update itself. Portable, macOS and Linux copies do not check.",
+        "The timer and sync do less work, most noticeably with a long history. Existing profiles are upgraded the first time this build opens them, so back up first.",
+    ),
 }
 RELEASE_HIGHLIGHT_INTROS = {
     "0.1.0-alpha.4": "The seven audit fixes in this build:",
@@ -88,8 +97,9 @@ Windows release builds use the GUI subsystem (no console window), and the option
         )
         windows_signing_limits = (
             "Windows is unsigned and macOS is ad hoc signed only (not notarized); "
-            "Linux is unsigned. There are no auto-updates. Keep backups of your Work "
-            "Time data."
+            "Linux is unsigned. Nothing installs updates by itself: an installed Windows "
+            "copy only shows that a newer version is out. Keep backups of your Work Time "
+            "data."
         )
     else:
         windows_setup_signing = f"Authenticode-signed by {publisher_subject}."
