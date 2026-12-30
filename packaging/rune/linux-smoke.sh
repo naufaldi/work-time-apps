@@ -18,10 +18,10 @@ APP=""
 wait_for() { for _ in $(seq 1 "${2:-50}"); do eval "$1" && return 0; sleep 0.2; done; return 1; }
 check() { if eval "$2"; then echo "PASS $1"; pass=$((pass + 1)); else echo "FAIL $1"; fail=$((fail + 1)); fi; }
 
-Xvfb "$DISPLAY" -screen 0 1280x800x24 >"$WORK/xvfb.log" 2>&1 &
+Xvfb "$DISPLAY" -noreset -screen 0 1280x800x24 >"$WORK/xvfb.log" 2>&1 &
 XVFB=$!
 cleanup() {
-  for p in "$APP" "${PIDS[@]}" "$WM" "$XVFB"; do
+  for p in "$APP" "${PIDS[@]}" "${WM:-}" "$XVFB"; do
     [[ "$p" =~ ^[0-9]+$ ]] && [ "$p" -gt 1 ] && kill "$p" 2>/dev/null || true
   done
 }

@@ -23,15 +23,16 @@ stop() { for p in "$@"; do [[ "$p" =~ ^[0-9]+$ ]] && [ "$p" -gt 1 ] && kill "$p"
 
 export DISPLAY=:${E2E_DISPLAY:-95}
 export XDG_RUNTIME_DIR=$(mktemp -d); chmod 700 "$XDG_RUNTIME_DIR"
-Xvfb "$DISPLAY" -screen 0 1280x800x24 >/dev/null 2>&1 & XVFB=$!
-sleep 1
-openbox >/dev/null 2>&1 & WM=$!
+Xvfb "$DISPLAY" -noreset -screen 0 1280x800x24 >/dev/null 2>&1 & XVFB=$!
 PIDS=()
 APP=""
 DUNSTRC="$XDG_RUNTIME_DIR/dunstrc"
 printf '[global]\n    origin = bottom-left\n    offset = (10, 10)\n' >"$DUNSTRC"
-cleanup() { stop "$APP" "${PIDS[@]}" "$WM" "$XVFB"; }
+cleanup() { stop "$APP" "${PIDS[@]}" "${WM:-}" "$XVFB"; }
 trap cleanup EXIT
+wait_for 'xdotool getdisplaygeometry >/dev/null 2>&1' 100 || { echo "FAIL Xvfb did not start"; exit 1; }
+openbox >/dev/null 2>&1 & WM=$!
+wait_for 'wmctrl -m >/dev/null 2>&1' 100 || { echo "FAIL openbox did not start"; exit 1; }
 
 # bus <name> <extra policy>: a private session bus with no service activation.
 bus() {

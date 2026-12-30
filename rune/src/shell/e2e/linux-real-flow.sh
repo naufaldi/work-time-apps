@@ -17,19 +17,19 @@ check() { if eval "$2"; then echo "PASS $1"; pass=$((pass+1)); else echo "FAIL $
 
 export DISPLAY=:${E2E_DISPLAY:-97}
 export XDG_RUNTIME_DIR=$(mktemp -d); chmod 700 "$XDG_RUNTIME_DIR"
-Xvfb "$DISPLAY" -screen 0 1280x800x24 >/dev/null 2>&1 & XVFB=$!
-sleep 1
+wait_for() { for _ in $(seq 1 ${2:-50}); do eval "$1" && return 0; sleep 0.2; done; return 1; }
+stop() { for p in "$@"; do [[ "$p" =~ ^[0-9]+$ ]] && [ "$p" -gt 1 ] && kill "$p" 2>/dev/null; done; }
+cleanup() { stop "${APP:-}" "${WM:-}" "$XVFB" "${BUS:-}"; }
+Xvfb "$DISPLAY" -noreset -screen 0 1280x800x24 >/dev/null 2>&1 & XVFB=$!
+trap cleanup EXIT
+wait_for 'xdotool getdisplaygeometry >/dev/null 2>&1' 100 || { echo "FAIL Xvfb did not start"; exit 1; }
 openbox >/dev/null 2>&1 & WM=$!
+wait_for 'wmctrl -m >/dev/null 2>&1' 100 || { echo "FAIL openbox did not start"; exit 1; }
 ADDR=$(dbus-daemon --session --fork --print-address=1 --print-pid=3 3>"$XDG_RUNTIME_DIR/bus.pid" | head -1)
 export DBUS_SESSION_BUS_ADDRESS=$ADDR
 BUS=$(cat "$XDG_RUNTIME_DIR/bus.pid" 2>/dev/null)
-[ -n "$ADDR" ] || { echo "no session bus"; kill "$WM" "$XVFB"; exit 1; }
-# Signals only processes this script started, by a positive PID.
-stop() { for p in "$@"; do [[ "$p" =~ ^[0-9]+$ ]] && [ "$p" -gt 1 ] && kill "$p" 2>/dev/null; done; }
-cleanup() { stop "${APP:-}" "$WM" "$XVFB" "${BUS:-}"; }
-trap cleanup EXIT
+[ -n "$ADDR" ] || { echo "no session bus"; exit 1; }
 
-wait_for() { for _ in $(seq 1 ${2:-50}); do eval "$1" && return 0; sleep 0.2; done; return 1; }
 win() { wmctrl -l | awk -v t="$1" '{ $1=$1; id=$1; $1=$2=$3=""; sub(/^ +/,""); if ($0==t) print id }'; }
 count() { win "$1" | wc -l; }
 tray_conn() { for u in $(busctl --user list 2>/dev/null | awk -v p="$APP" '$2==p && $1 ~ /^:/ {print $1}'); do
