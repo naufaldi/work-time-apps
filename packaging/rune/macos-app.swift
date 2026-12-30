@@ -81,7 +81,7 @@ func checkHeader(width: Double, height: Double) {
   AXUIElementSetAttributeValue(
     window, kAXPositionAttribute as CFString, AXValueCreate(.cgPoint, &origin)!)
   AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, AXValueCreate(.cgSize, &size)!)
-  wait("the window did not become \(Int(width)) wide") { frame(window)?.width == width }
+  wait("the window did not become \(Int(width)) wide") { frame(window).map { Double($0.width) } == width }
   wait("no Today tab") { tab(window, "Today") != nil }
   sleep(1)
 
