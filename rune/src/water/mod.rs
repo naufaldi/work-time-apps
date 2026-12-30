@@ -661,8 +661,8 @@ pub fn poll<S: Host>(s: &mut S, tx: &mut Tx) -> bool {
 
 /// The toasts and the "Water?" card, drawn above whichever surface is shown. The root calls
 /// it from every surface's view and passes the layer it hands to `with_layer`.
-pub fn overlay<S: Host>(s: &S, ui: &Ui, layer: &mut Vec<El>) {
-    if let Some(card) = nudge(s, ui) {
+pub fn overlay<S: Host>(s: &S, ui: &Ui, bar: f32, layer: &mut Vec<El>) {
+    if let Some(card) = nudge(s, ui, bar) {
         layer.push(card);
     }
     if let Some(t) = &s.water().toast {
@@ -691,7 +691,7 @@ pub fn view<S: Host>(s: &S, cx: &mut Cx<S>) -> El {
     let ui = Ui::install(cx);
     let mut layer = Vec::new();
     let body = page::page(s, &ui, &mut layer);
-    overlay(s, &ui, &mut layer);
+    overlay(s, &ui, crate::app::BAR_HEIGHT, &mut layer);
     with_layer(body, layer)
 }
 

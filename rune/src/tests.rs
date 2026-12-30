@@ -1479,6 +1479,48 @@ fn the_water_card_at_a_break_shows_on_today_and_drank_logs_without_touching_the_
 }
 
 #[test]
+fn the_water_card_stays_below_a_two_row_bar() {
+    let mut rig = launch();
+    rig.timer()
+        .apply_wait(|e, now| e.start_focus(now, None))
+        .unwrap();
+    rig.advance(25 * MIN);
+    rig.timer().apply_wait(|e, now| e.start_break(now)).unwrap();
+    rig.sync();
+    for (width, buttons, bar) in [
+        (1024.0, 0.0, 56.0),
+        (760.0, 0.0, 56.0),
+        (760.0, 61.0, 112.0),
+        (720.0, 0.0, 112.0),
+    ] {
+        rig.rt.set_viewport((width, crate::app::MIN_SIZE.1), 1.0);
+        rig.rt.set_titlebar_inset(buttons);
+        for tab in ["Today", "Scene", "Water"] {
+            click(&mut rig, "radio", tab);
+            rig.settle();
+            let card = rig
+                .rt
+                .elements()
+                .into_iter()
+                .find(|e| {
+                    !e.exiting
+                        && e.role == "region"
+                        && e.key
+                            .as_deref()
+                            .is_some_and(|k| k.starts_with("water/nudge/"))
+                })
+                .unwrap();
+            assert_eq!(
+                card.rect[1],
+                bar + 12.0,
+                "{tab} at {width} with {buttons} reserved"
+            );
+        }
+    }
+    rig.quit();
+}
+
+#[test]
 fn scene_and_water_fill_the_window_under_the_bar_as_on_main() {
     let mut rig = launch();
     let top = |rt: &Runtime<AppState>, key: &str| {

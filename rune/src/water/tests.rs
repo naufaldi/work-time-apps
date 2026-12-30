@@ -129,7 +129,7 @@ fn view(s: &App, cx: &mut Cx<App>) -> El {
         super::view(s, cx)
     } else {
         let mut layer = Vec::new();
-        overlay(s, &ui, &mut layer);
+        overlay(s, &ui, crate::app::BAR_HEIGHT, &mut layer);
         with_layer(rune::col().w_full().h_full(), layer)
     };
     rune::el()

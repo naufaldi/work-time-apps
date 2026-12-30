@@ -125,7 +125,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     }
     if let Some(snap) = s.snapshot() {
         if s.surface != Surface::Water {
-            water::overlay(s, &ui, &mut layer);
+            water::overlay(s, &ui, height, &mut layer);
         }
         if snap.phase == "gapPending" {
             layer.push(gap_prompt(snap, &ui));
