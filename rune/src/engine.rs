@@ -132,16 +132,16 @@ pub enum Update {
 /// [`Update::Rejected`] through `inbox`; success arrives as the snapshot the funnel publishes.
 pub fn send(timer: &TimerHandle, inbox: &Inbox, command: Command, asked_in: Option<String>) {
     let inbox = inbox.clone();
-    timer.apply(move |engine, now| {
+    timer.apply_outcome(move |engine, now| {
         let kind = command.kind();
         match still_open(engine, asked_in.as_deref()).and_then(|()| command.run(engine, now)) {
-            Ok(outcome) => Ok(outcome.alerts),
+            Ok(outcome) => Some(outcome),
             Err(e) => {
                 inbox.push(Update::Rejected {
                     command: kind,
                     message: e.to_string(),
                 });
-                Ok(Vec::new())
+                None
             }
         }
     });

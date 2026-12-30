@@ -10,9 +10,9 @@
 //! [`wt_shell::Host::published`], which also brings the screens along.
 
 use rune::{Color, El, Key, KeyEvent, TextEdit, Tx};
-use work_time_core::commands::{ExtraFocusArgs, ResolveGapArgs};
+use work_time_core::commands::{ExtraFocusArgs, Outcome, ResolveGapArgs};
 use work_time_core::engine::Engine;
-use work_time_core::model::{Alert, CmdResult, CommandError, GapAnswer, GapEdit, Snapshot};
+use work_time_core::model::{CmdResult, CommandError, GapAnswer, GapEdit, Snapshot};
 use work_time_update::apply::Job;
 use wt_shell::{Published, Shell, TimerHandle};
 use wt_ui::Ui;
@@ -191,13 +191,13 @@ impl AppState {
 
     fn run_now(
         &mut self,
-        f: impl FnOnce(&mut Engine, i64) -> CmdResult<Vec<Alert>> + Send + 'static,
+        f: impl FnOnce(&mut Engine, i64) -> CmdResult<Outcome> + Send + 'static,
     ) -> Result<(), CommandError> {
         let timer = self
             .timer()
             .ok_or_else(|| CommandError::NotAllowed(NOT_CONNECTED.into()))?;
         let asked_in = self.shown_profile();
-        let answer = timer.apply_answer(move |e, now| {
+        let answer = timer.outcome_answer(move |e, now| {
             engine::still_open(e, asked_in.as_deref())?;
             f(e, now)
         })?;
@@ -273,7 +273,6 @@ impl AppState {
         let gap_id = open.gap_id.clone();
         let ran = self.run_now(move |e, now| {
             work_time_core::commands::set_extra_focus(e, now, ExtraFocusArgs { gap_id, minutes })
-                .map(|o| o.alerts)
         });
         match ran {
             Ok(()) => self.extra.open_for = None,
@@ -356,7 +355,7 @@ impl today::Host for AppState {
         &mut self.today
     }
     fn run(&mut self, command: TodayCommand) -> Result<(), CommandError> {
-        self.run_now(move |e, now| today::execute(e, now, &command).map(|o| o.alerts))
+        self.run_now(move |e, now| today::execute(e, now, &command))
     }
     fn open_scene(&mut self) {
         dispatch(self, Event::Navigate(Surface::Scene));
@@ -431,17 +430,17 @@ impl history::Host for AppState {
             }
             HistoryRequest::Edit { seq, .. } => {
                 let asked_in = self.shown_profile();
-                timer.apply(move |e, now| {
+                timer.apply_outcome(move |e, now| {
                     if let Err(refused) = engine::still_open(e, asked_in.as_deref()) {
                         inbox.push(Update::History(HistoryReply::Edited {
                             seq,
                             result: Err(refused.to_string()),
                         }));
-                        return Ok(Vec::new());
+                        return None;
                     }
                     let answer = history::execute(e, now, request);
                     inbox.push(Update::History(answer.reply));
-                    Ok(answer.outcome.map(|o| o.alerts).unwrap_or_default())
+                    answer.outcome
                 })
             }
         }
@@ -481,10 +480,10 @@ impl water::Host for AppState {
             return;
         };
         let inbox = self.inbox.clone();
-        timer.apply(move |e, now| {
+        timer.apply_outcome(move |e, now| {
             let answer = water::execute(e, now, request);
             inbox.push(Update::Water(answer.reply));
-            Ok(answer.outcome.map(|o| o.alerts).unwrap_or_default())
+            answer.outcome
         });
     }
     fn water_shown(&self) -> bool {
