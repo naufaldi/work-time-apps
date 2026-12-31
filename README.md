@@ -4,31 +4,33 @@ A desktop focus timer with an honest ledger of what you actually did. Start a 25
 
 A focus earns one Pomodoro only when the timer reaches 25:00. Stop early and you keep the minutes you worked, but not the Pomodoro. No account is needed, and the app works offline.
 
-![Work Time Scene view: an orange illustrated hills backdrop behind a running 24:59 focus timer for the task "Audit flow gamma", with Pause, Finish now (partial) and Today controls and a quick-add bar.](docs/screenshots/scene-running.png)
+![Work Time Scene view: an orange illustrated hills backdrop behind a running 24:08 focus timer for the task "Sketch a cover", with Pause, Finish now (partial) and Today controls and a quick-add bar.](docs/screenshots/scene-running.png)
 
-_Scene: a running focus with the illustrated backdrop and quick-add bar. All screenshots use synthetic example data. The Scene and Today images show those panels before the Activity tab was added; the current app adds an Activity tab between History and Water._
+_Scene: a running focus with the illustrated backdrop and quick-add bar. All screenshots show v0.1.0-alpha.6 with sample tasks._
 
 ## Try the alpha
 
-The current public build is [v0.1.0-alpha.5](https://github.com/naufaldi/work-time-apps/releases/tag/v0.1.0-alpha.5), a prerelease test build. There is no stable release yet.
+The current public build is [v0.1.0-alpha.6](https://github.com/naufaldi/work-time-apps/releases/tag/v0.1.0-alpha.6), a prerelease test build. There is no stable release yet.
 
-- **Windows x64:** [WorkTime-0.1.0-alpha.5-windows-x64-setup.exe](https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.5/WorkTime-0.1.0-alpha.5-windows-x64-setup.exe) (recommended per-user setup with Start menu shortcuts) or [WorkTime-0.1.0-alpha.5-windows-x64.exe](https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.5/WorkTime-0.1.0-alpha.5-windows-x64.exe) (console-free portable exe)
-- **macOS (Apple silicon):** [WorkTime-0.1.0-alpha.5-macos-arm64.dmg](https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.5/WorkTime-0.1.0-alpha.5-macos-arm64.dmg), macOS 13 or later
-- **Linux x64:** [WorkTime-0.1.0-alpha.5-linux-x64.AppImage](https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.5/WorkTime-0.1.0-alpha.5-linux-x64.AppImage), Ubuntu 24.04 x86_64; Activity tracking is X11-only and unsupported on Wayland
+- **Windows x64:** [WorkTime-0.1.0-alpha.6-windows-x64-setup.exe](https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.6/WorkTime-0.1.0-alpha.6-windows-x64-setup.exe) (recommended per-user setup with Start menu shortcuts) or [WorkTime-0.1.0-alpha.6-windows-x64.exe](https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.6/WorkTime-0.1.0-alpha.6-windows-x64.exe) (console-free portable exe)
+- **macOS (Apple silicon):** [WorkTime-0.1.0-alpha.6-macos-arm64.dmg](https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.6/WorkTime-0.1.0-alpha.6-macos-arm64.dmg), macOS 13 or later
+- **Linux x64:** [WorkTime-0.1.0-alpha.6-linux-x64.AppImage](https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.6/WorkTime-0.1.0-alpha.6-linux-x64.AppImage), Ubuntu 24.04 x86_64; Activity tracking is X11-only and unsupported on Wayland
 
-Install steps, checksums and the Windows license notices are on the [release page](https://github.com/naufaldi/work-time-apps/releases/tag/v0.1.0-alpha.5): [INSTALL.md](https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.5/INSTALL.md), [SHA256SUMS.txt](https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.5/SHA256SUMS.txt) and [WorkTime-0.1.0-alpha.5-windows-x64-LICENSES.zip](https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.5/WorkTime-0.1.0-alpha.5-windows-x64-LICENSES.zip).
+Install steps, checksums and the Windows license notices are on the [release page](https://github.com/naufaldi/work-time-apps/releases/tag/v0.1.0-alpha.6): [INSTALL.md](https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.6/INSTALL.md), [SHA256SUMS.txt](https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.6/SHA256SUMS.txt) and [WorkTime-0.1.0-alpha.6-windows-x64-LICENSES.zip](https://github.com/naufaldi/work-time-apps/releases/download/v0.1.0-alpha.6/WorkTime-0.1.0-alpha.6-windows-x64-LICENSES.zip).
 
-These are early test builds. The Windows setup and exe are unsigned and use the GUI subsystem, so no console window opens; the macOS app is ad-hoc signed and not notarized. SmartScreen or Gatekeeper may block the first launch. If your OS blocks it, don't disable its security controls; build from source or wait for a signed build. See [Code signing policy](#code-signing-policy), [Privacy Policy](PRIVACY.md) and [Release status](#release-status) for signing status, data handling and what is not ready yet.
+These are early test builds. The Windows setup and exe are unsigned and use the GUI subsystem, so no console window opens; the macOS app is ad-hoc signed and not notarized. Expect macOS to block the first launch: Gatekeeper rejected this build when we checked it. SmartScreen may also warn on Windows. If your OS blocks it, stop there and don't disable its security controls; build from source or wait for a signed build.
+
+Back up your Work Time data and quit any older copy first, because this build upgrades an existing profile. On Windows, alpha.5 and older don't announce new versions, so quit Work Time from the tray and run this setup yourself. Live Google sign-in and sync are untested. See [Code signing policy](#code-signing-policy), [Privacy Policy](PRIVACY.md) and [Release status](#release-status) for signing status, data handling and what is not ready yet.
 
 ### Inside the app
 
-![Work Time Today ledger: two open to-dos, Audit flow gamma and Audit flow delta, with partial effort; a completed section with Audit flow alpha and beta marked not started; and the add-to-do bar with an estimate selector.](docs/screenshots/today-ledger.png)
+![Work Time Today ledger mid-focus: Sketch a cover is running at 24:10 and reads took 1 Pomodoro, 43m, 18m partial; three more to-dos wait below the add-to-do bar, beside the Tidy up button.](docs/screenshots/today-ledger.png)
 
 _Today: open to-dos and completed work keep their Pomodoros and partial minutes._
 
-![Work Time Activity tab: tracking off with an Enable tracking button, the main tabs Today, Scene, History, Activity and Water, and the week of 21 to 27 December 2026 with Previous week and Next week controls.](docs/screenshots/activity.png)
+![Work Time Activity tab: tracking off with an Enable tracking button, the main tabs Today, Scene, History, Activity and Water, and the week of 28 December 2026 to 3 January 2027 with Previous week and Next week controls.](docs/screenshots/activity.png)
 
-_Activity on `main`: now a main tab beside Today, Scene, History and Water. Tracking stays off until you press Enable tracking, and saved weeks remain reachable while tracking is off._
+_Activity: a main tab beside Today, Scene, History and Water. Tracking stays off until you press Enable tracking, and saved weeks remain reachable while tracking is off._
 
 ## Code signing policy
 
@@ -92,13 +94,11 @@ The account panel can export your to-dos, focus history, breaks, categories and 
 
 ## Release status
 
-The current public build is v0.1.0-alpha.5. It includes Activity as a main tab with clearer off, empty and paused states and a scrollable weekly ledger; optional AI usage limits on Today for Codex, Claude Code and agy; the Account panel's last-synced time (`Last synced 30 min ago` or `No sync confirmed yet`) with plain-language sync timing; daylight-saving-correct water reminder previews; the notification bell's Windows Do not disturb notice and refresh on return; and a Windows OAuth callback fix so the browser returns cleanly after sign-in. It also includes all seven alpha.4 fixes. `main` matches the alpha.5 app source; later README and documentation changes do not change the app.
-
-The Activity screenshot on this page shows `main`. The Scene and Today screenshots show those panels from alpha.4, before the Activity tab was added. The rest of this README describes `main`.
+The current public build is v0.1.0-alpha.6. It adds Tidy up on Today for deleting one or several to-dos at once; a Mac header that leaves room for the window buttons; a Windows setup that asks you to quit Work Time from the tray before it replaces anything; an update notice for copies installed by the Windows setup, which opens the release page and never installs by itself; and less work for the timer and sync with a long history. The [release notes](https://github.com/naufaldi/work-time-apps/releases/tag/v0.1.0-alpha.6) summarize what changed and what was tested. It includes everything in alpha.5. The rest of this README describes `main`.
 
 Still not ready to rely on:
 
-- Clerk sign-in and registration are configured in alpha.5. The Account panel shows when sync last reached the server (`Last synced 30 min ago` or `No sync confirmed yet`), stored per account on this computer and verified against the local test sync service, but live production registration, the Google registration/sign-in callback, token refresh after expiry and authenticated cross-computer task sync have not been verified end to end. A Windows debug build of `ae40c06` completed two browser callbacks with an existing session; the production alpha.5 package itself was not live-signed-in. The timer, to-do ledger, History, Activity and Water work offline without them.
+- Clerk sign-in and registration are configured in alpha.6. The Account panel shows when sync last reached the server (`Last synced 30 min ago` or `No sync confirmed yet`), stored per account on this computer and verified against the local test sync service, but live production registration, the Google registration/sign-in callback, token refresh after expiry and authenticated cross-computer task sync have not been verified end to end. A Windows debug build of `ae40c06` completed two browser callbacks with an existing session; the production alpha.6 package itself was not live-signed-in. The timer, to-do ledger, History, Activity and Water work offline without them.
 - Google Calendar is not configured in this build and is not ready for general use.
 - Activity is optional and local-only: it stays in `work-time.activity.sqlite3` beside the local profile, is not synced or exported, and is implemented for Windows, macOS and Linux X11. Isolated live flows have been exercised on Linux X11 and a Windows standalone build; macOS Activity tracking was not exercised live, voluntary Windows lock/unlock behavior remains unchecked, and Wayland activity tracking is not supported.
 - AI limits are opt-in and read-only: packaged checks used stand-in tools and separate real signed-out tools showed signed out. Live readings from signed-in provider accounts, screen-reader speech and a full keyboard pass were not verified. Claude Code requires its status-line command.
