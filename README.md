@@ -94,7 +94,7 @@ The account panel can export your to-dos, focus history, breaks, categories and 
 
 ## Release status
 
-The current public build is v0.1.0-alpha.6. It adds Tidy up on Today for deleting one or several to-dos at once; a Mac header that leaves room for the window buttons; a Windows setup that asks you to quit Work Time from the tray before it replaces anything; an update notice for copies installed by the Windows setup, which opens the release page and never installs by itself; and less work for the timer and sync with a long history. The [release notes](https://github.com/naufaldi/work-time-apps/releases/tag/v0.1.0-alpha.6) list every change and what was tested. It includes everything in alpha.5. The rest of this README describes `main`.
+The current public build is v0.1.0-alpha.6. It adds Tidy up on Today for deleting one or several to-dos at once; a Mac header that leaves room for the window buttons; a Windows setup that asks you to quit Work Time from the tray before it replaces anything; an update notice for copies installed by the Windows setup, which opens the release page and never installs by itself; and less work for the timer and sync with a long history. The [release notes](https://github.com/naufaldi/work-time-apps/releases/tag/v0.1.0-alpha.6) summarize what changed and what was tested. It includes everything in alpha.5. The rest of this README describes `main`.
 
 Still not ready to rely on:
 
