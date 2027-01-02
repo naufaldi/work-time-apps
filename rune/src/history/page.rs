@@ -177,9 +177,7 @@ fn week_nav<S: Host>(s: &S, ui: &Ui, day: &str, narrow: bool) -> El {
         .child(
             row()
                 .key("history/week-range")
-                .w(if narrow { 118.0 } else { 150.0 })
-                .shrink()
-                .min_w(0.0)
+                .min_w(if narrow { 118.0 } else { 150.0 })
                 .justify_center()
                 .child(
                     text(week_range(&week))
