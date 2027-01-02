@@ -602,6 +602,43 @@ fn the_week_across_new_year_reads_both_years_and_ends_at_this_week() {
 }
 
 #[test]
+fn the_week_range_stays_clear_of_both_arrows() {
+    fn assert_clear(rt: &Runtime<App>, range: &str) {
+        let label = rt
+            .elements()
+            .into_iter()
+            .find(|e| !e.exiting && e.text.as_deref() == Some(range))
+            .unwrap_or_else(|| panic!("no {range:?} on screen"))
+            .rect;
+        let prev = rect_of(rt, "history/prev-week");
+        let next = rect_of(rt, "history/next-week");
+        let today = rect_of(rt, "history/today");
+        let left = label[0] - (prev[0] + prev[2]);
+        let right = next[0] - (label[0] + label[2]);
+        assert!(
+            left >= 8.0 && right >= 8.0,
+            "{range:?} sits {left}pt and {right}pt from the arrows"
+        );
+        assert!(next[0] + next[2] < today[0], "Today stays past the arrows");
+    }
+    for size in [(1240.0, 720.0), crate::app::MIN_SIZE] {
+        let now = on(2027, 1, 2, 9, 0);
+        let mut rt = window_with(App::new(Engine::open_in_memory(now).unwrap(), now), size);
+        assert_clear(&rt, "28 Dec 2026 – 3 Jan 2027");
+        assert!(disabled(&rt, "button", "Next week"));
+        assert!(disabled(&rt, "button", "Today"));
+        click(&mut rt, "button", "Previous week");
+        assert_clear(&rt, "21–27 Dec 2026");
+        assert!(!disabled(&rt, "button", "Next week"));
+        click(&mut rt, "button", "Next week");
+        assert_clear(&rt, "28 Dec 2026 – 3 Jan 2027");
+        assert!(disabled(&rt, "button", "Next week"));
+        click(&mut rt, "button", "Today");
+        assert_eq!(heading(&rt), "Saturday, 2 January 2027");
+    }
+}
+
+#[test]
 fn arrow_keys_home_and_end_move_through_the_days_without_wrapping() {
     let (mut rt, _) = worked();
     rt.focus_by_role("tab", "Thursday 17 December, 25min focus, today");
